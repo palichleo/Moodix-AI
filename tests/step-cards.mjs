@@ -1,31 +1,29 @@
 /**
- * Où va chaque chose d'une réponse de Moodix (public/app.js, assistantMessage) : sa ligne et sa trace, puis, pour chaque
+ * Où va chaque chose d'une réponse de Moodix (public/chat/fil/ecrire.mjs, assistantMessage) : sa ligne et sa trace, puis, pour chaque
  * passage du tour, ses mots, sa note et ses créations ; ce qu'il fait en ce moment reste en dernier.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { noeud } from '../public/composants/noeud.mjs';
 import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
-import { traceDeReponse } from '../public/chat/trace/trace.mjs';
+import { filDuChat } from '../public/chat/fil/ecrire.mjs';
 import { poserPage } from './fixtures/page.mjs';
-
-const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
 
 function page(t, state = { conversationId: 'c1' }) {
   const { $ } = poserPage(t),
     lues = [];
   state.maquettes = maquettesDuChat({});
-  const assistantMessage = new Function(
-    'noeud',
-    'placeVide',
-    'traceDeReponse',
-    'outilsDeTrace',
-    '$',
-    'state',
-    source.slice(source.indexOf('function assistantMessage('), source.indexOf('/** The creations of the project of the conversation open')) + '\nreturn assistantMessage;',
-  )(noeud, placeVide, traceDeReponse, conversation => ({ dire() {}, lire: async appel => (lues.push([conversation, appel]), { nom: 'shell', arguments: '{"command":"ls"}', resultat: 'a.png' }) }), $, state);
+  const { assistantMessage } = filDuChat({
+    $,
+    state,
+    notice() {},
+    // Le contenu exact d'une étape se demande au serveur, à la conversation de cette réponse.
+    api: async route => {
+      const [, conversation, appel] = /^history\/(.+)\/appels\/(.+)$/.exec(route);
+      lues.push([conversation, appel]);
+      return { json: async () => ({ nom: 'shell', arguments: '{"command":"ls"}', resultat: 'a.png' }) };
+    },
+  });
   return { assistantMessage, messages: $('messages'), ailleurs: $('mise-de-cote'), lues };
 }
 const noms = article => article.children.map(enfant => enfant.className);

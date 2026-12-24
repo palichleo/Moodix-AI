@@ -1,10 +1,11 @@
-import { readFile } from 'node:fs/promises';
-import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setupProjectNavigation, projectGroups, projectLabel, shortDate } from '../public/project-navigation.mjs';
 import { bulleDe } from '../public/fenetre/barre.mjs';
-import * as sessionCopies from '../public/session-copies.mjs';
+import { RESUME, restauration } from '../public/conversations/restaurer.mjs';
+import { vues } from '../public/fenetre/vues.mjs';
+import { versLeServeur } from '../public/page/serveur.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 
 function fixture(t, patch = {}) {
@@ -390,9 +391,8 @@ test('outside any project, the conversations are « Default project », whatever
   assert.equal(projectLabel(undefined), 'Default project');
 });
 
-test('the Pellicule keeps the current messages and draft', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = {
+test('the Pellicule keeps the current messages and draft', async t => {
+  const state = {
       projectWorking: false,
       status: {},
       view: 'chat',
@@ -406,12 +406,10 @@ test('the Pellicule keeps the current messages and draft', async () => {
     saves = 0,
     renders = 0;
   const context = {
-    ...sessionCopies,
     requestSettingsClose: action => context.settingsGuard.requestClose(action),
     updateControls() {},
     notice() {},
     state,
-    document,
     $: id => (id === 'prompt' ? prompt : { setAttribute: (name, value) => (attributes[name] = value) }),
     assetsUI: { flush: async () => true },
     dejaGardee: () => false,
@@ -431,12 +429,8 @@ test('the Pellicule keeps the current messages and draft', async () => {
   };
   let shows = 0,
     said = 0;
-  runInNewContext(
-    source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
-      ';this.show=showLibrary;',
-    context,
-  );
-  context.show();
+  poserLeMonde({ document }, t);
+  vues(context).showLibrary();
   await pending;
   assert.equal(state.view, 'library');
   assert.equal(shows, 1);
@@ -476,22 +470,20 @@ test('the Pellicule on screen: the conversation unchanged, its tab says « Proje
   assert.equal(state.conversationId, 'current');
 });
 
-test('the library locks navigation while pending descriptions and saves complete', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = { status: {}, view: 'chat' },
+test('the library locks navigation while pending descriptions and saves complete', async t => {
+  const state = { status: {}, view: 'chat' },
     document = { body: { dataset: {} } };
   let release, pending;
   const gate = new Promise(resolve => {
       release = resolve;
     }),
     context = {
-      ...sessionCopies,
       requestSettingsClose: action => context.settingsGuard.requestClose(action),
       state,
-      document,
       $: () => ({ setAttribute() {} }),
       updateControls() {},
       notice() {},
+      sayInput() {},
       assetsUI: { flush: () => gate },
       dejaGardee: () => false,
       persistConversation: async () => true,
@@ -503,13 +495,9 @@ test('the library locks navigation while pending descriptions and saves complete
       projectUI: { render() {} },
       libraryUI: { show() {} },
     };
-  runInNewContext(
-    source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
-      ';this.home=showLibrary;',
-    context,
-  );
+  poserLeMonde({ document }, t);
   try {
-    context.home();
+    vues(context).showLibrary();
     assert.equal(state.loadingHistory, true);
   } finally {
     release(true);
@@ -518,22 +506,16 @@ test('the library locks navigation while pending descriptions and saves complete
   assert.equal(state.loadingHistory, false);
   assert.equal(state.view, 'library');
 });
-test('an action clicked before the page knows its token waits for it instead of being refused', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = { token: '' },
+test('an action clicked before the page knows its token waits for it instead of being refused', async t => {
+  const state = { token: '' },
     sent = [];
-  const context = {
-    state,
+  const context = versLeServeur({ state });
+  poserLeMonde({
     fetch: async (url, options) => {
       sent.push([url, options.headers.Authorization]);
       return { ok: true };
     },
-  };
-  runInNewContext(
-    source.slice(source.indexOf('let tokenKnown;'), source.indexOf('let historyWrite')) +
-      ';this.api=api;this.tokenKnown=tokenKnown;',
-    context,
-  );
+  }, t);
   // The first answer of the server takes seconds while the model loads; the page is already usable.
   const clicked = context.api('studio');
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -543,9 +525,8 @@ test('an action clicked before the page knows its token waits for it instead of 
   await clicked;
   assert.deepEqual(sent, [['/api/studio', 'Bearer abc']]);
 });
-test('Chat and Studio are two views of one conversation: switching is immediate, even during an answer', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = { status: {}, view: 'chat', conversationId: 'kept', generating: true },
+test('Chat and Studio are two views of one conversation: switching is immediate, even during an answer', async t => {
+  const state = { status: {}, view: 'chat', conversationId: 'kept', generating: true },
     document = { body: { dataset: {} } };
   let loaded,
     opened,
@@ -558,10 +539,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       loaded = resolve;
     }),
     context = {
-      ...sessionCopies,
       requestSettingsClose: action => action(),
       state,
-      document,
       $: id => ({ id, setAttribute() {}, focus() {}, replaceChildren: (...nodes) => drawn.push([id, ...nodes]) }),
       updateControls: () => synced++,
       // (0.6.841) The words of the small window are those of the Studio as it comes.
@@ -583,32 +562,29 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
         bobine: () => ({ desk: () => ({ desk: 'bobine' }) }),
       },
     };
-  runInNewContext(
-    source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
-      ';this.studio=showStudio;this.chat=showChat;',
-    context,
-  );
+  poserLeMonde({ document }, t);
+  const { showStudio, showChat } = vues(context);
   try {
     // An answer is being written: the Studio still opens, nothing is locked.
-    context.studio();
+    showStudio();
     assert.equal(state.view, 'studio');
     assert.equal(opened, undefined, 'the tools load without locking the page');
     assert.equal(synced, 1);
     assert.deepEqual(said, ['studio']);
     // (0.6.600) The bobine under it, drawn at once; (0.6.939) its name on its band, nothing of it in the bar.
     assert.deepEqual(drawn, [['bobine-body', { desk: 'bobine' }]]);
-    context.chat();
+    showChat();
     assert.equal(state.view, 'chat');
     assert.equal(synced, 2);
   } finally {
     loaded();
   }
 });
-test('a deferred library action opens the Pellicule though an answer began meanwhile; an update begun meanwhile holds it', async () => {
+test('a deferred library action opens the Pellicule though an answer began meanwhile; an update begun meanwhile holds it', async t => {
   // Until 0.6.80 nothing opened while an answer was written: the page held its navigation. Since
   // 0.6.81 any page opens during a work (it goes on in its conversation, the miniature shows it);
   // what still holds the page (an update, a load) is looked at again when the action comes.
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  poserLeMonde({ document: { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden' } }, t);
   for (const [began, opens] of [
     ['generating', true],
     ['updating', false],
@@ -618,10 +594,8 @@ test('a deferred library action opens the Pellicule though an answer began meanw
       flushes = 0,
       shown = 0;
     const context = {
-      ...sessionCopies,
       requestSettingsClose: action => context.settingsGuard.requestClose(action),
       state,
-      document: { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden' },
       $: () => ({ setAttribute() {} }),
       updateControls() {},
       notice() {},
@@ -643,12 +617,7 @@ test('a deferred library action opens the Pellicule though an answer began meanw
       // (0.6.841) The words of the small window for the page that comes.
       sayInput() {},
     };
-    runInNewContext(
-      source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
-        ';this.home=showLibrary;',
-      context,
-    );
-    context.home();
+    vues(context).showLibrary();
     state[began] = true;
     await deferred();
     assert.equal(state.view, opens ? 'library' : 'chat', began);
@@ -656,18 +625,16 @@ test('a deferred library action opens the Pellicule though an answer began meanw
     assert.equal(shown, opens ? 1 : 0, began);
   }
 });
-test('failed library preparation keeps the chat visible and releases navigation controls', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+test('failed library preparation keeps the chat visible and releases navigation controls', async t => {
+  poserLeMonde({ document: { body: { dataset: {} } } }, t);
   for (const failure of [false, new Error('Description save failed')]) {
     const state = { status: {}, view: 'chat' };
     let pending,
       renders = 0,
       notices = [];
     const context = {
-      ...sessionCopies,
       requestSettingsClose: action => context.settingsGuard.requestClose(action),
       state,
-      document: { body: { dataset: {} } },
       $: () => ({ setAttribute() {} }),
       updateControls() {},
       notice: text => notices.push(text),
@@ -689,12 +656,7 @@ test('failed library preparation keeps the chat visible and releases navigation 
       projectUI: { render: () => renders++ },
       libraryUI: { show: () => assert.fail('nothing shown when the conversation could not be kept') },
     };
-    runInNewContext(
-      source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
-        ';this.home=showLibrary;',
-      context,
-    );
-    context.home();
+    vues(context).showLibrary();
     await pending;
     assert.equal(state.view, 'chat');
     assert.equal(state.loadingHistory, false);
@@ -770,17 +732,14 @@ test('« Nouveau projet », at the foot: its name in its place; the project made
 });
 
 // The requests of the page, with what serverRestarted needs: the answers of a server started again.
-async function restartedServer({ token = 'old', version = '0.5.128', next = { token: 'new', version: '0.5.128' }, updating = false, valid = next.token } = {}) {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = { token, version, updating, closingApp: false, messages: [], images: [], videos: [], thinking: true, view: 'chat', historyItems: [] },
+async function restartedServer(t, { token = 'old', version = '0.5.128', next = { token: 'new', version: '0.5.128' }, updating = false, valid = next.token } = {}) {
+  const state = { token, version, updating, closingApp: false, messages: [], images: [], videos: [], thinking: true, view: 'chat', historyItems: [] },
     sent = [],
     kept = new Map(),
     reloads = [];
   let asked = 0;
-  const context = {
-    state,
-    AbortSignal,
-    $: id => (id === 'prompt' ? { value: 'Un brouillon' } : { textContent: 'Une conversation' }),
+  const context = { state, $: id => (id === 'prompt' ? { value: 'Un brouillon' } : { textContent: 'Une conversation' }) };
+  poserLeMonde({
     sessionStorage: { setItem: (key, value) => kept.set(key, value) },
     location: { reload: () => reloads.push(true) },
     fetch: async (url, options = {}) => {
@@ -794,18 +753,14 @@ async function restartedServer({ token = 'old', version = '0.5.128', next = { to
       // The server knows its key only.
       return key === valid ? { ok: true, status: 200 } : { ok: false, status: 401, json: async () => ({ error: 'Accès refusé. Rechargez la page.' }) };
     },
-  };
-  runInNewContext(
-    source.slice(source.indexOf('let tokenKnown;'), source.indexOf('let historyWrite')) +
-      ';this.api=api;this.tokenKnown=tokenKnown;this.RESUME=RESUME;',
-    context,
-  );
+  }, t);
+  assembler(context, versLeServeur, restauration);
   context.tokenKnown();
   return { context, state, sent, kept, reloads, asked: () => asked };
 }
 
-test('a page left open through a restart takes the new key itself and asks again (the same version)', async () => {
-  const page = await restartedServer();
+test('a page left open through a restart takes the new key itself and asks again (the same version)', async t => {
+  const page = await restartedServer(t);
   // Two requests refused at once: one question to the server, both asked again with the new key.
   await Promise.all([page.context.api('status'), page.context.api('history')]);
   assert.equal(page.state.token, 'new');
@@ -817,23 +772,23 @@ test('a page left open through a restart takes the new key itself and asks again
   assert.deepEqual(page.reloads, [], 'no reload: the media keep their keys');
 });
 
-test('a refusal with the key still valid is a refusal; during an update, the update reloads the page', async () => {
-  const same = await restartedServer({ next: { token: 'old', version: '0.5.128' }, valid: 'other' });
+test('a refusal with the key still valid is a refusal; during an update, the update reloads the page', async t => {
+  const same = await restartedServer(t, { next: { token: 'old', version: '0.5.128' }, valid: 'other' });
   await assert.rejects(same.context.api('status'), { status: 401 });
-  const updating = await restartedServer({ updating: true });
+  const updating = await restartedServer(t, { updating: true });
   await assert.rejects(updating.context.api('status'), { status: 401 });
   assert.equal(updating.asked(), 0);
 });
 
-test('a page of an older version reloads, its draft kept in its tab for the page that replaces it', async () => {
-  const page = await restartedServer({ next: { token: 'new', version: '0.5.129' } });
+test('a page of an older version reloads, its draft kept in its tab for the page that replaces it', async t => {
+  const page = await restartedServer(t, { next: { token: 'new', version: '0.5.129' } });
   let settled = false;
   void page.context.api('status').finally(() => (settled = true));
   await new Promise(resolve => setTimeout(resolve, 40));
   assert.deepEqual(page.reloads, [true]);
   assert.equal(page.state.updateReload, true, 'no « Quitter la page ? »');
   assert.equal(settled, false, 'what asked waits: the page goes');
-  const kept = JSON.parse(page.kept.get(page.context.RESUME));
+  const kept = JSON.parse(page.kept.get(RESUME));
   assert.equal(kept.prompt, 'Un brouillon');
   assert.equal(kept.title, 'Une conversation');
   assert.equal(kept.view, 'chat');

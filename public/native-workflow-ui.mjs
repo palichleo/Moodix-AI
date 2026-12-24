@@ -204,7 +204,7 @@ export function setupNativeWorkflows(options) {
           root === $('settings-form') &&
           ![
             // (0.6.826) « Vérifier l'environnement » is not locked here any more (it was greyed without a word):
-            // the page greys it with its reason (app.js, engineControls), and a click then asks nothing.
+            // the page greys it with its reason (parametres/moteurs.mjs, engineControls), and a click then asks nothing.
             'native-convert-root',
             'native-convert-root-browse',
             'generation-vae-root',

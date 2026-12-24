@@ -1,7 +1,7 @@
 /**
  * Ce que la page garde pour elle-même quand Moodix redémarre (une mise à jour, « Redémarrer »), et ce qu'elle reprend au
  * retour : la promesse « tout ce que vous faites est enregistré ». La conversation ouverte et son brouillon sont tenus par
- * app.js (`sessionOfPage`) ; ici, les brouillons des autres conversations et l'endroit où l'utilisateur en était.
+ * conversations/restaurer.mjs (`sessionOfPage`) ; ici, les brouillons des autres conversations et l'endroit où l'utilisateur en était.
  */
 
 /** Les images d'une saisie, sans le fichier d'où elles viennent : il ne s'écrit pas. */

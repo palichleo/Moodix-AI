@@ -38,7 +38,7 @@ async function returned(name, seen = new Set()) {
   return names;
 }
 
-// Each module's interface as app.js uses it: a name it calls that the module no longer gives is a
+// Each module's interface as app.js and the parts of the page (moodix) use it: a name it calls that the module no longer gives is a
 // button that stops half-way (« Nouvelle conversation » and workflowsUI.reset, gone in 0.5.87).
 const MODULES = {
   workflowsUI: ['native-workflow-ui.mjs'],
@@ -53,8 +53,10 @@ const MODULES = {
   contextMeter: ['context-meter.mjs'],
 };
 
-test('app.js calls only what its modules give', async () => {
-  const app = await read('app.js');
+test('app.js and the parts of the page call only what their modules give', async () => {
+  const parties = [...(await read('app.js')).matchAll(/ from '\.\/([^']+)';/g)].map(match => match[1]),
+    sources = await Promise.all(parties.map(read)),
+    app = [await read('app.js'), ...sources.filter(source => source.includes('(moodix) {'))].join('\n');
   for (const [name, files] of Object.entries(MODULES)) {
     const given = new Set();
     for (const file of files) for (const key of await returned(file)) given.add(key);

@@ -4,17 +4,24 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
-import { DICTATING } from '../public/dictation.mjs';
-import { whereLine } from '../public/dictation-settings.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
-import { etatDeLEnvoi } from '../public/chat/envoi.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
-import { suivreLaCarteOccupee } from '../public/chat/carte-occupee.mjs';
-import { suivreLeDossierDesModeles } from '../public/dossier-modeles.mjs';
+import { shortDate } from '../public/project-navigation.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
-import * as transcript from '../public/transcript.mjs';
-import * as llmLines from '../public/llm-lines.mjs';
-import * as llamaVersions from '../public/parametres/llama.mjs';
+import { poserLeMonde } from './fixtures/moodix.mjs';
+
+/**
+ * Les parties de la page (ses modules qui prennent `moodix`, et ce qui se partage sans la page), telles quelles : app.js les pose ici
+ * comme chez l'utilisateur. Le reste de ses imports, chaque lieu, est à l'essai.
+ */
+const APP = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+  parties = {};
+for (const [, noms, module] of APP.matchAll(/^import \{ ([^}]+) \} from '(\.\/[^']+)';/gm)) {
+  const adresse = new URL('../public/' + module, import.meta.url);
+  if (module !== './page/dessins.mjs' && !(await readFile(adresse, 'utf8')).includes('(moodix) {')) continue;
+  const rendu = await import(adresse);
+  for (const nom of noms.split(', ')) parties[nom] = rendu[nom];
+}
 
 const tick = () => new Promise(setImmediate);
 const savedConfig = {
@@ -33,6 +40,8 @@ const savedGeneration = {
   tokenizerPath: '',
   modelRoot: '',
 };
+// Ce que dit la Corbeille du jour où ses essais ont tout supprimé.
+const SUPPRIMEE = shortDate('2026-12-12T08:00:00.000Z');
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((yes, no) => {
@@ -50,7 +59,6 @@ async function settingsUI({
   // (0.6.791) A test's own pieces of the page, in place of those below (the sub-pages, the remote models).
   pieces = {},
 } = {}) {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const nodes = new Map();
   const $ = id => {
     if (!nodes.has(id))
@@ -125,23 +133,18 @@ async function settingsUI({
   };
   const generationFields = { ...savedGeneration };
   const context = {
+    ...parties,
     ...sessionCopies,
-    ...transcript,
-    // (0.6.656) What the lines of « Vos LLM » say, and their pages.
-    ...llmLines,
+    // Un tour du chat, une image à joindre, un modèle à attendre : rien de ces essais.
+    ...Object.fromEntries(['partir', 'prepareImages', 'waitForModel', 'conversationGardee', 'reprendreLeTour', 'tourParLeServeur', 'tourVivant'].map(nom => [nom, () => null])),
     // (0.6.659) Ajouter un LLM: nothing advised here.
     setupLlmAdd: () => ({ load: async () => ({}), paint() {}, view: () => ({ advice: null }) }),
-    console,
-    AbortController,
-    AbortSignal,
     // (What the page defers while a generation runs: the button that stops, 0.6.180.)
     queueMicrotask,
     // (0.6.790) The mark of a line just added goes after a moment: never here.
     setTimeout: () => 0,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
-    // (0.6.474) The words of the card held, in the Chat as in the Studio.
-    HELD_WORDS,
     seraitPerdu,
     // La file des créations du serveur (studio/file.mjs, studio/lancer.mjs) : rien n'y attend ici.
     fileDesCreations: () => ({ ecouter: () => () => {}, suivre: async () => {}, elements: () => [], attendent: () => [], enCours: () => null }),
@@ -152,21 +155,8 @@ async function settingsUI({
     icone: nom => ({ nom }),
     vif: nom => ({ nom }),
     avancer() {},
-    pillView: () => ({ state: 'rest', text: '', fraction: null }),
-    lookedWords: () => '',
-    // (0.6.811) What was looked at, on the screen now or no longer: nothing is looked at here.
-    lookedBubble: () => '',
-    lookedOnScreen: () => false,
-    lookedSent: (looked, now, studioScreen = null) => ({ screen: studioScreen, before: null }),
-    sameLook: (a, b) => a === b,
-    markTakes: body => body,
-    takeMark: () => '',
-    DONE_MS: 1000,
     // (22/12) La mise à jour (fenetre/mise-a-jour.mjs) : ses propres essais, tests/mise-a-jour.mjs.
     setupMiseAJour: () => ({ chercher: async () => {}, ouverts() {}, reprendre: async () => {}, annoncee: () => false, redemarre() {}, installeeDite: async () => {}, revenue() {} }),
-    outputActions: () => () => null,
-    // (0.6.906) What the microphone of the bar holds, put by the tiles' own piece (take-tile.mjs).
-    put: (parent, elements) => parent.replaceChildren(...elements),
     setupAssets: () => ({ setBusy() {}, pause() {}, hasDraft: () => false, quitterLaMaquette() {}, maquettesChangees() {}, dire() {} }),
     maquettesDuChat: () => ({ versions: { ecouter() {} } }),
     setupStudio: () => ({ open: async () => {}, render() {}, busy: () => false, fileChanged() {}, letGo() {}, watch() {}, busyChanged() {} }),
@@ -179,34 +169,25 @@ async function settingsUI({
     // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
     setupExternalLinks() {},
     setupChemins() {},
-    vignette: image => image,
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
     // (20/12) The chapters of the conversation (chat/chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
     filLeger() {},
-    suivreLaCarteOccupee,
-    suivreLeDossierDesModeles,
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
     demandesDuChat: () => ({ enCours: () => null, question: () => null, accord() {}, suivre() {}, debloquer() {}, bloquee: () => false, carte: (...dit) => (carte = dit) }),
-    blocageDit: () => ({}),
     // Remettre les fichiers d'une réponse (chat/remettre.mjs) : rien de ces essais.
     remisesDuChat: () => ({ regarder() {}, suivre() {}, suit() {}, repond() {}, relire() {} }),
-    estUneNote: () => false,
-    pasParti: () => null,
     // (21/12) The messages written during an answer, waiting (chat/attente.mjs): nothing of these tests.
     messagesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
-    texteEnAttente: () => '',
     // (21/12) The sub-agents: their lines and their view (chat/sous-agents.mjs, chat/vue-sous-agent.mjs): nothing of these tests.
     // (24/12) Les programmes que l'agent laisse tourner (chat/programmes.mjs) : aucun ne tourne.
     bandeDuChat: () => ({ source: () => () => {} }),
     programmesDuChat: () => ({ brancher() {}, suivre() {}, relire: async () => {}, laisserPartir: async () => true }),
     registreDesSousAgents: () => ({ brancher() {}, suivre() {}, enFond: () => false, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
     vueSousAgent: () => ({ ouverte: () => false, suivre() {}, peindre() {}, touche: () => false, arreter: () => false }),
-    estUnSousAgent: () => false,
     lecturesDuChat: () => ({ brancher() {}, relire: async () => {}, toutRelire() {}, deLAppel: () => null }),
-    estUneLecture: () => false,
     quiDemande: () => '',
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     // (21/12) Les Autorisations de Moodix AI (autorisations.mjs) : rien de ces essais.
@@ -243,16 +224,11 @@ async function settingsUI({
       reset() {},
       page: tab => subPages[tab] || '',
     }),
-    cloudAmount: async () => '0,00 $',
     // (0.6.685) Paramètres › Cloud, its accounts.
     setupCloudSettings: () => ({ load: async () => {}, amount: async () => '0,00 $', render() {}, shown() {} }),
     // (0.6.663) The computer, live: never measured here.
     setupComputerLive: () => ({ open: async () => {}, close() {}, running: false }),
     setupInterfaceSettings: () => ({ load() {}, dirty: () => false, save: async () => {}, revert() {} }),
-    // The dictation (0.6.452): no microphone here, and its settings keep nothing of their own.
-    DICTATING,
-    etatDeLEnvoi,
-    whereLine,
     setupDictation: () => ({ adopt() {}, watch() {}, busy: () => false }),
     setupDictationSettings: () => ({
       load: async () => {},
@@ -264,8 +240,6 @@ async function settingsUI({
     }),
     // Application › Cartes graphiques: no card here, nothing kept of its own (tests/graphics-cards.mjs).
     setupGraphicsCards: () => ({ load() {}, show() {}, dirty: () => false, save: async () => null, revert() {} }),
-    namedCards: () => [],
-    generationPlace: () => 'local',
     // (0.6.800) The settings save themselves: the real queue and the real watch of their fields.
     setupSettingsGuard,
     setupSettingsAutosave,
@@ -292,10 +266,7 @@ async function settingsUI({
         observe() {},
       };
     },
-    setupMaterialLighting() {},
     setupModelCopies: () => ({ load: async () => {} }),
-    // (24/12) La version de llama.cpp (parametres/llama.mjs).
-    ...llamaVersions,
     setupCoquille: ({ $ }) => ({ montrer: () => $('settings').showModal() }),
     setupTokenControls: () => ({ setValues() {}, values: () => ({ contextSize: 4096, maxOutputTokens: 2048 }) }),
     setupComputeControls: () => ({
@@ -365,15 +336,10 @@ async function settingsUI({
     },
     ...pieces,
   };
-  const application = source.slice(0, source.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
-  runInNewContext(
-    application +
-      '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
-      ' requestSettingsClose, changePreferences, persistConversation, saveBeforeLeaving, refreshHistory, updateControls,' +
-      ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
-      ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication, restartApplication, refreshTrash };',
-    context,
-  );
+  // (Ses modules lisent la page, l'heure et le serveur par leurs noms : ceux de l'essai.)
+  poserLeMonde({ document: context.document, fetch: (...args) => context.fetch(...args) });
+  const application = APP.slice(0, APP.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
+  runInNewContext(application + '\nthis.app = moodix;', context);
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
   // What the page does once its first request has answered: its actions stop waiting.
   context.app.tokenKnown();
@@ -1731,7 +1697,7 @@ test('la température d’un LLM se garde pour lui seul, aussi pendant qu’il t
   assert.deepEqual(ui.kept(), []);
   // Le modèle tourne : sa mémoire est verrouillée, sa température non.
   ui.state.status = { ...ui.state.status, state: 'ready' };
-  ui.context.updateControls();
+  ui.updateControls();
   assert.deepEqual([ui.$('config-fields').disabled, ui.$('llm-answer-fields').disabled], [true, false]);
   const envoyee = temperature => ({ llms: { [active.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature } } });
   ui.temperature.choisie = 1.2;
@@ -1767,7 +1733,6 @@ test('(Léo, 12/12) the bin of « Corbeille » asks first; « Supprimer définit
     ];
   const ui = await settingsUI({
     demander: async () => (asked++, true),
-    pieces: { shortDate: () => 'à l’instant' },
     request: async call => {
       if (call.route === 'history/trash') return Response.json({ conversations: trash });
       if (call.route === 'history/erase') {
@@ -1813,7 +1778,6 @@ test('(0.6.871) the bin lists the takes deleted alone beside the conversations, 
     ],
   };
   const ui = await settingsUI({
-    pieces: { shortDate: () => 'à l’instant' },
     request: async call => {
       if (call.route === 'history/trash') return Response.json(trash);
       if (call.route === 'takes/restore' || call.route === 'takes/erase') {
@@ -1828,7 +1792,7 @@ test('(0.6.871) the bin lists the takes deleted alone beside the conversations, 
     titles = () => list.children.map(row => row.children[0].children[0].textContent);
   // The most recently deleted first, takes and conversations mixed; a take says where it comes from.
   assert.deepEqual(titles(), ['Prise 65', 'Un phare', 'Prises 66, 67']);
-  assert.equal(list.children[0].children[0].children[1].textContent, 'De « Le renard » · à l’instant');
+  assert.equal(list.children[0].children[0].children[1].textContent, 'De « Le renard » · ' + SUPPRIMEE);
   assert.equal(ui.$('history-trash-count').textContent, '1 conversation, 2 prises · vidées après 30 jours');
   // « Restaurer » and « Supprimer définitivement » of a take go to its own routes.
   list.children[0].children[1].onclick();
@@ -1850,7 +1814,6 @@ test('(22/12) une bobine supprimée attend dans la Corbeille, avec les conversat
     montages: [bobine('b1', 'Le gardien', '09'), bobine('b2', 'Le port', '06')],
   };
   const ui = await settingsUI({
-    pieces: { shortDate: () => 'à l’instant' },
     request: async call => {
       if (call.route === 'history/trash') return Response.json(trash);
       if (call.route.startsWith('montages/')) {
@@ -1864,10 +1827,10 @@ test('(22/12) une bobine supprimée attend dans la Corbeille, avec les conversat
   const list = ui.$('history-trash-list'),
     lignes = () => list.children.map(row => row.children[0].children.map(item => item.textContent));
   assert.deepEqual(lignes(), [
-    ['Le gardien', 'Bobine supprimée par vous · à l’instant'],
-    ['Un phare', 'Supprimée par vous · à l’instant'],
-    ['Prise 65', 'De « Le renard » · à l’instant'],
-    ['Le port', 'Bobine supprimée par vous · à l’instant'],
+    ['Le gardien', 'Bobine supprimée par vous · ' + SUPPRIMEE],
+    ['Un phare', 'Supprimée par vous · ' + SUPPRIMEE],
+    ['Prise 65', 'De « Le renard » · ' + SUPPRIMEE],
+    ['Le port', 'Bobine supprimée par vous · ' + SUPPRIMEE],
   ]);
   // Le même dessin, les mêmes gestes.
   assert.deepEqual(list.children.map(row => row.children.slice(1).map(item => item.textContent)), Array(4).fill(['Restaurer', 'Supprimer définitivement']));
@@ -1999,8 +1962,8 @@ test('a local LLM chosen while a remote model answers takes the chat back in one
     lines: () => [],
     local: async item => {
       try {
-        const models = item.found && (await (await ui.context.api('models/add', { modelPath: item.modelPath })).json()).models;
-        return { ...(await (await ui.context.api('models/select', { id: item.id, chat: true })).json()), ...(models ? { models } : {}) };
+        const models = item.found && (await (await ui.context.app.api('models/add', { modelPath: item.modelPath })).json()).models;
+        return { ...(await (await ui.context.app.api('models/select', { id: item.id, chat: true })).json()), ...(models ? { models } : {}) };
       } catch (error) {
         erreurs['local:' + item.id] = error.message;
         return false;

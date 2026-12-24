@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
-import * as sessionCopies from '../public/session-copies.mjs';
-import * as chatVideos from '../public/chat-videos.mjs';
-import { etatDeLEnvoi } from '../public/chat/envoi.mjs';
+import { registre } from '../public/conversations/registre.mjs';
+import { RESUME, restauration } from '../public/conversations/restaurer.mjs';
+import { commandes } from '../public/page/commandes.mjs';
+import { modelesLocaux } from '../public/parametres/llm/modele.mjs';
+import { moteurs } from '../public/parametres/moteurs.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 
 /** Une page de rien : ce que le module lit et écrit d'un élément. */
 class Faux {
@@ -399,8 +401,7 @@ test('la place dans le fil est celle du message lu, pas un nombre de pixels', ()
   assert.deepEqual(placeDuFil({ ...zone, clientHeight: 0 }, messages, false), { colle: true });
 });
 
-test('what an update or « Redémarrer » keeps of the page: the revision read, and without the history the conversations set aside (0.6.103)', async () => {
-  const source = await page('app.js');
+test('what an update or « Redémarrer » keeps of the page: the revision read, and without the history the conversations set aside (0.6.103)', async t => {
   const fields = {
     prompt: { value: 'un brouillon' },
     'conversation-title': { textContent: 'Un chat roux' },
@@ -439,13 +440,10 @@ test('what an update or « Redémarrer » keeps of the page: the revision read, 
     $: id => fields[id],
     allAsides: () => [...state.asides.values()],
     assetsUI: { shownTake: () => prise },
-    document: { body: { dataset: {} } },
-    brouillonsAilleurs,
-    compactSession,
-    placeDuFil,
   };
-  runInNewContext(source.slice(source.indexOf('function sessionOfPage('), source.indexOf('/**', source.indexOf('function sessionOfPage('))) + ';this.sessionOfPage=sessionOfPage;', context);
-  const garde = () => JSON.parse(JSON.stringify(context.sessionOfPage()));
+  poserLeMonde({ document: { body: { dataset: {} } } }, t);
+  const { sessionOfPage } = restauration(context),
+    garde = () => JSON.parse(JSON.stringify(sessionOfPage()));
   const kept = garde();
   assert.equal(kept.revision, 3);
   assert.deepEqual(kept.asides.map(cote => [cote.conversationId, cote.prompt, cote.title]), [[aside.conversationId, 'et un loup', 'Un renard']]);
@@ -489,30 +487,17 @@ test('what an update or « Redémarrer » keeps of the page: the revision read, 
   });
 
   // A page of an older version reloaded keeps the same in its tab (keepForReload), its project too (0.6.293).
-  const stored = new Map(),
-    reloading = {
-      state: { ...state, videos: [video], images: [{ ...image, source: {} }], projectId: 'voyage-2', historyItems: [], view: 'chat' },
-      $: id => fields[id],
-      sessionStorage: { setItem: (key, value) => stored.set(key, value) },
-      RESUME: 'reprise',
-    },
-    start = source.indexOf('function keepForReload(');
-  runInNewContext(source.slice(start, source.indexOf('/**', start)) + ';this.keepForReload=keepForReload;', reloading);
-  reloading.keepForReload();
-  const tab = JSON.parse(stored.get('reprise'));
+  const stored = new Map();
+  poserLeMonde({ sessionStorage: { setItem: (key, value) => stored.set(key, value) } }, t);
+  restauration({
+    state: { ...state, videos: [video], images: [{ ...image, source: {} }], projectId: 'voyage-2', historyItems: [], view: 'chat' },
+    $: id => fields[id],
+  }).keepForReload();
+  const tab = JSON.parse(stored.get(RESUME));
   assert.deepEqual([tab.projectId, tab.videos, tab.images], ['voyage-2', [video], [image]]);
 });
 
-test('download failure keeps configuration, file selection and composer controls usable', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const { runInNewContext } = await import('node:vm');
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const controls = source.slice(
-    source.indexOf('function updateControls()'),
-    source.indexOf('/** (0.6.650) The amount spent'),
-  );
-  // (21/12) What another conversation holds (workHeld) and the registry of turns (busyHere, turnOf…): none here.
-  const turns = source.slice(source.indexOf('function workHeld('), source.indexOf('function beginWork('));
+test('download failure keeps configuration, file selection and composer controls usable', async t => {
   const nodes = new Map();
   const get = id => {
     if (!nodes.has(id))
@@ -548,9 +533,6 @@ test('download failure keeps configuration, file selection and composer controls
     token: 'old',
   };
   const context = {
-    ...sessionCopies,
-    ...chatVideos,
-    etatDeLEnvoi,
     projectUI: { sync() {} },
     // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
     tuneFilms() {},
@@ -562,12 +544,6 @@ test('download failure keeps configuration, file selection and composer controls
     reponseQuiPrend: () => false,
     state,
     $: get,
-    document: {
-      // The room reads on the root whether a generation runs (0.6.0).
-      documentElement: { dataset: {} },
-      querySelectorAll: selector => (selector === 'button,input,textarea,select' ? [...nodes.values()] : []),
-    },
-    labels: { stopped: 'Stopped' },
     icon: () => ({}),
     node: () => ({}),
     moodixMark: () => [],
@@ -575,10 +551,14 @@ test('download failure keeps configuration, file selection and composer controls
     notice: () => {},
     refreshStatus: async () => context.updateControls(),
   };
-  runInNewContext(
-    controls + '\n' + turns + '\nthis.updateControls=updateControls;',
-    context,
-  );
+  poserLeMonde({
+    document: {
+      // The room reads on the root whether a generation runs (0.6.0).
+      documentElement: { dataset: {} },
+      querySelectorAll: selector => (selector === 'button,input,textarea,select' ? [...nodes.values()] : []),
+    },
+  }, t);
+  assembler(context, modelesLocaux, registre, moteurs, commandes);
   // Ce que fait `figer` (app.js) : tenue le temps de redémarrer, rendue quand Moodix ne redémarre pas.
   for (const updating of [true, false]) {
     state.updating = updating;

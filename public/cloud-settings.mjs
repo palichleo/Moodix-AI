@@ -507,7 +507,7 @@ export function setupCloudSettings({
       onGo('ai');
       queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
     });
-    // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (app.js, addressLeft).
+    // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (parametres/comptes.mjs, addressLeft).
     address.dataset.opens = 'address';
     rows.push(row('Mistral, OpenAI, Groq…', 'Moodix AI, avec une clé, à l’adresse du service', address));
     return card(
@@ -1291,7 +1291,7 @@ export function setupCloudSettings({
     /** La sous-page montrée : '' (la liste), 'account', 'add'. */
     page: () => page,
     /** (0.6.790) Le compte dont la page est montrée ('' hors de la page d'un compte) : l'éditeur d'un serveur à une
-     *  adresse, ouvert d'ici (« Modifier »), y ramène (app.js, addressLeft). */
+     *  adresse, ouvert d'ici (« Modifier »), y ramène (parametres/comptes.mjs, addressLeft). */
     current: () => (page === 'account' ? current : ''),
     /** L'accord en cours (pour les essais). */
     accord: () => accord,

@@ -414,6 +414,5 @@ export function setupMiseAJour({
     /** De retour, mais sur la version d'avant : la nouvelle n'a pas démarré. Elle n'est plus proposée. */
     revenue: raison => rater('retour', { raison, version: '', sansReprise: true }),
     enCours: () => enCours,
-    annoncee: () => annonce,
   };
 }

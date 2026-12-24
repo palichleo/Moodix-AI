@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { runInNewContext } from 'node:vm';
 import {
   BOBINE_NOTE,
   COPIES_SETTLED,
@@ -20,12 +19,12 @@ import {
   settledNotes,
   spokenText,
 } from '../public/transcript.mjs';
-import * as chatVideos from '../public/chat-videos.mjs';
-import { imageReference } from '../public/reference-tokens.mjs';
-import { leavingQuestion } from '../public/detached-takes.mjs';
+import { repartir } from '../public/chat/saisie/repartir.mjs';
+import { brouillons } from '../public/conversations/brouillons.mjs';
+import { registre } from '../public/conversations/registre.mjs';
+import { modelesLocaux } from '../public/parametres/llm/modele.mjs';
+import { assembler } from './fixtures/moodix.mjs';
 import { pasParti } from '../public/chat/remettre.mjs';
-import { beforeSending } from '../public/model-ready.mjs';
-import { withoutCopies } from '../public/session-copies.mjs';
 
 const call = (name, id = 'c1') => ({ id, type: 'function', function: { name, arguments: '{}' } });
 const result = (content, id = 'c1') => ({ role: 'tool', tool_call_id: id, content: JSON.stringify(content) });
@@ -168,20 +167,13 @@ test('the last message the user wrote can be taken back, not one the application
 // `fichiers` : ce que dit chat/remettre.mjs des fichiers changés par la réponse qui partirait (vrai : elle le peut), et ce qui arrive
 // dans la page pendant sa question ; sans lui, rien n'est demandé.
 async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque, fichiers, dictee = false, garde, refus } = {}) {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
   const done = [],
     debloquees = [],
     bloques = [];
   let enregistree = true;
   const context = {
-    ...chatVideos,
-    imageReference,
-    lastExchange,
-    withoutCopies,
-    beforeSending,
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
-    leavingQuestion,
     // (`pendant` : ce qui arrive dans la page pendant que la question attend.)
     demander: async (titre, { mots }) => (done.push('question : ' + mots), pendant(context.state), yes),
     state: {
@@ -195,11 +187,10 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
       generating: Boolean(busy),
       turns: new Map(busy === 'answer' ? [['c1', {}]] : busy === 'elsewhere' ? [['c2', {}]] : []),
       // Le bloc d'un message resté sans réponse s'en va avec lui (chat/demandes/).
-      demandes: { debloquer: id => debloquees.push(id), bloquee: id => bloques.some(([une]) => une === id) },
+      demandes: { debloquer: id => debloquees.push(id), bloquee: id => bloques.some(([une]) => une === id), bloquer: (id, { titre }) => bloques.push([id, titre]) },
       dictation: { busy: () => dictee },
       ...(fichiers && { remises: { avantDePartir: async ({ depuis, geste }) => (done.push(`fichiers : ${geste} depuis ${depuis}`), fichiers(context)) } }),
     },
-    DICTATING: 'La dictée n’a pas encore écrit son texte.',
     $: id => fields[id] ?? (fields[id] = { requestSubmit: () => done.push('envoi') }),
     notice: text => done.push('avis : ' + text),
     redessiner: () => done.push('affiche ' + context.state.messages.length),
@@ -212,7 +203,6 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
     sendMessage: async ({ refaire }) => void done.push('renvoie ' + (refaire.content[0].text ?? refaire.content)),
     // Nothing set aside beside it (0.6.90): « Régénérer » may begin.
     mayBeginBeside: () => true,
-    bloquer: (id, raison) => bloques.push([id, raison.erreur]),
     // Le serveur : ce qu'il garde quand on repart d'un message (`garde` ; sinon, ce qui le précède), ce message le dernier.
     api: async (route, corps) => {
       done.push(route);
@@ -230,19 +220,7 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
     contextMeter: { schedule() {} },
     persistConversation: async () => (done.push('enregistre'), enregistree),
   };
-  // The functions that read a saved message back, or see one without an answer, then the one under test.
-  const whole = name => source.slice(source.indexOf(name), source.indexOf('\n}', source.indexOf(name)) + 2);
-  runInNewContext(
-    whole('function savedUser(') +
-      whole('function remettreDansLaSaisie(') +
-      whole('const resteSeul =').split('\n')[0] + '\n' +
-      whole('async function sansReponse(') +
-      source.slice(source.indexOf('async function takeBack('), source.indexOf('function assistantMessage(')) +
-      // (21/12) The registry of turns (busyHere, answering…).
-      source.slice(source.indexOf('function beginTurn('), source.indexOf('function beginWork(')) +
-      ';this.takeBack=takeBack;this.sansReponse=sansReponse;',
-    context,
-  );
+  assembler(context, modelesLocaux, registre, brouillons, repartir);
   return { ...context, fields, done, debloquees, bloques, gardeeAuServeur: oui => (enregistree = oui) };
 }
 const exchange = () => [

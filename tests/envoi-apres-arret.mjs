@@ -1,25 +1,19 @@
 // Un message écrit juste après « Arrêter », ou avant que celui d'avant soit au serveur : il part, dans l'ordre, chez lui.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import vm from 'node:vm';
+import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
+import { tourDuServeur } from '../public/chat/tour.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
-const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-/** La fonction `nom` de app.js, telle quelle. */
-const fonction = nom => {
-  const debut = SOURCE.indexOf(`async function ${nom}(`);
-  assert.ok(debut >= 0, nom);
-  return SOURCE.slice(debut, SOURCE.indexOf('\n}\n', debut) + 3);
-};
-
+// (L'heure des essais, quand la page attend la sienne.)
+const delai = setTimeout;
 function page() {
   const fait = [],
     champs = { prompt: { value: '', focus() {} }, messages: { replaceChildren() {} }, 'chat-form': { requestSubmit: () => fait.push(['envoyé', state.conversationId]) } },
     state = { conversationId: 'A', projectId: 'inbox', view: 'chat', turns: new Map(), messages: [], images: [], videos: [], status: {}, config: { enginePath: 'x', modelPath: 'y' }, demandes: { debloquer() {} }, arrivees: { ajouter: arrivee => fait.push(['attend', arrivee.id]) } };
-  const contexte = vm.createContext({
+  const contexte = {
     state,
-    Promise,
-    setTimeout: suite => void contexte.pendantLAttente?.() || setImmediate(suite),
     $: id => champs[id],
     turnOf: id => state.turns.get(id) ?? null,
     answering: id => state.turns.has(id),
@@ -32,8 +26,12 @@ function page() {
     notice: mots => fait.push(['dit', mots]),
     busyHere: () => false,
     updateControls() {},
-  });
-  for (const nom of ['mettreEnAttente', 'envoyerApres']) if (SOURCE.includes(`async function ${nom}(`)) vm.runInContext(fonction(nom), contexte);
+    conversationGardee: async () => {
+      throw new Error('serveur muet');
+    },
+  };
+  poserLeMonde({ setTimeout: suite => void contexte.pendantLAttente?.() || setImmediate(suite) });
+  assembler(contexte, messagesQuiAttendent, tourDuServeur);
   const tour = (plus = {}) => {
     const controller = new AbortController(),
       un = { controller, ...plus };
@@ -43,7 +41,7 @@ function page() {
   };
   return { state, champs, contexte, fait, tour };
 }
-const souffle = () => new Promise(suite => setTimeout(suite, 5));
+const souffle = () => new Promise(suite => delai(suite, 5));
 
 test('écrit juste après « Arrêter », le message part seul dès que la réponse a fini et que sa conversation est relue', async () => {
   const { champs, contexte, fait, tour } = page();
@@ -102,18 +100,12 @@ test('un deuxième message n’arrive jamais au serveur avant le premier', async
   assert.deepEqual(fait, [['serveur', 'Second'], ['attend', 7]]);
 });
 
-test('coupée ou arrêtée après un outil, la réponse dit pourquoi une seule fois', async () => {
+test('coupée ou arrêtée après un outil, la réponse dit pourquoi une seule fois', async t => {
+  poserPage(t);
   const { contexte } = page(),
     poses = [];
-  Object.assign(contexte, {
-    noeud: (_, { texte }) => texte,
-    conversationGardee: async () => {
-      throw new Error('serveur muet');
-    },
-  });
-  vm.runInContext(fonction('keptByServer'), contexte);
   for (const mots of ['La connexion a été coupée.', '']) {
-    const view = { body: { replaceChildren() {} }, note: { textContent: mots }, placer: quoi => poses.push(quoi === view.note ? mots : quoi) };
+    const view = { body: { replaceChildren() {} }, note: { textContent: mots }, placer: quoi => poses.push(quoi === view.note ? mots : quoi.textContent) };
     await contexte.keptByServer('A', { output: '', reasoning: '', usedTool: true, nothing: false, complete: false, view });
   }
   assert.deepEqual(poses, ['La connexion a été coupée.', 'Interrompu.']);

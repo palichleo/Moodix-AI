@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const STUDIO_ID = '57ad1000-0000-4000-8000-000000000001';
 import { setupCitedTakes } from '../public/cited-takes.mjs';
+import { node } from '../public/page/dessins.mjs';
+import { creationsALaMain } from '../public/studio/creer.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
 const ENGINE = 2_300_676_470;
@@ -13077,15 +13080,7 @@ test('the resolution chosen for Animer: the size of that step in the format of t
   }
 });
 
-test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversation, elle, est écrite par le serveur', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const { runInNewContext } = await import('node:vm');
-  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const fonction = debut => {
-    const de = app.indexOf(debut);
-    assert.ok(de >= 0, debut);
-    return app.slice(de, app.indexOf('\n}', de) + 2);
-  };
+test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversation, elle, est écrite par le serveur', async t => {
   const { clip, request } = proposalOf({ prompt: lighthouse.prompt });
   const source = {
     id: 'image', conversationId: 'c1', mediaType: 'image',
@@ -13099,20 +13094,24 @@ test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversati
   studio.watchTake(source);
   studio.lookAtBobine();
   const dialog = { open: true, close() { this.open = false; } };
-  const state = { studio, view: 'archives', historyItems: [{ id: 'c1' }], messages: [{ role: 'user', content: 'Une image' }] };
+  const state = {
+    studio, view: 'archives', historyItems: [{ id: 'c1' }], messages: [{ role: 'user', content: 'Une image' }], config: { projectorPath: 'vision.gguf' },
+    // Ce qui occupe la page un instant : la prise est déjà refermée, et rien n'a commencé.
+    get preparing() {
+      if (!waiting) return false;
+      assert.equal(dialog.open, false);
+      assert.equal(state.generating, undefined);
+      waiting = false;
+      return true;
+    },
+  };
   let resolution = null, made = 0, fail = false, ratee = false, size, waiting = false, retirees = 0;
   const notices = [], accueils = [], parties = [];
   const noop = () => {};
   const context = {
-    AbortController, state, studioUI: studio, windowMakeHeld: () => '', windowMakeWaits: () => waiting,
+    state, studioUI: studio, node,
     notice: message => notices.push(message),
-    setTimeout: resolve => {
-      assert.equal(dialog.open, false);
-      assert.equal(state.generating, undefined);
-      waiting = false;
-      resolve();
-    },
-    askAnimateResolution: () => resolution, shownHere: id => id === 'c1', mayBeginBeside: () => true,
+    shownHere: id => id === 'c1', mayBeginBeside: () => true,
     $: id => id === 'original-dialog' ? dialog : {}, closeChat: noop,
     revealStudio: () => { state.view = 'studio'; }, beginWork: noop, endWork: noop,
     updateControls: noop, turnActions: noop, waitForModel: async () => {
@@ -13182,7 +13181,20 @@ test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversati
     syncGenerating: () => (state.generating = Boolean(state.creating)),
   });
   try {
-    const make = runInNewContext(fonction('async function runInStudio(') + '\nconst creerParLaFile = runInStudio;\n' + fonction('async function makeFromWindow(') + '\nmakeFromWindow', context);
+    const choisies = new Map();
+    poserLeMonde({ localStorage: { getItem: cle => choisies.get(cle) ?? null, setItem: (cle, valeur) => choisies.set(cle, valeur) } }, t);
+    assembler(context, creationsALaMain);
+    context.creerParLaFile = context.runInStudio;
+    globalThis.document.removeEventListener ??= noop;
+    // La liste des résolutions s'ouvre aussitôt : `resolution` y est choisie, ou Échap la ferme.
+    const make = (...args) => {
+      const faite = context.makeFromWindow(...args),
+        menu = globalThis.document.body.find('studio-take-menu').at(-1),
+        choix = menu.find('glass-menu-item').find(un => un.textContent.startsWith(resolution));
+      if (choix) choix.onclick();
+      else menu.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+      return faite;
+    };
     assert.equal(await make('animate', source, 2), null);
     assert.equal(dialog.open, true, 'fermer le menu laisse la prise ouverte');
     assert.equal(made, 0);

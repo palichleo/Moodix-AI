@@ -8,6 +8,9 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
 import { blocDeQuestion } from '../public/chat/demandes/question.mjs';
+import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
+import { envoi } from '../public/chat/saisie/envoyer.mjs';
+import { assembler } from './fixtures/moodix.mjs';
 import { attendre, poserPage } from './fixtures/page.mjs';
 
 const mots = zone => zone.querySelectorAll('.interroge-mot').map(mot => mot.textContent);
@@ -333,13 +336,6 @@ test('une dictée en cours finit avant que la question prenne la place ; dicter 
   assert.equal(page.question().getAttribute('aria-label'), 'Continuer ?');
 });
 
-const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-/** Une fonction de app.js, telle quelle. */
-const fonction = nom => {
-  const debut = SOURCE.search(new RegExp(`^(?:async )?function ${nom}\\(`, 'm'));
-  assert.ok(debut >= 0, nom);
-  return SOURCE.slice(debut, SOURCE.indexOf('\n}\n', debut) + 3);
-};
 /** L'envoi de la page, une question à la place de la saisie ; `fait` : tout ce qui part, dans l'ordre. */
 function lEnvoi({ entend = true, mots = true, sousAgent = null, refus = null, images = [], fond = false } = {}) {
   const fait = [],
@@ -347,9 +343,8 @@ function lEnvoi({ entend = true, mots = true, sousAgent = null, refus = null, im
     question = { saisie: { mots }, entend: () => entend, occuper: oui => fait.push(['occupée', oui]), enMots: () => fait.push(['répondue']) },
     vue = { ouverte: () => Boolean(sousAgent), envoyer: async texte => (fait.push(['au sous-agent', texte]), sousAgent === 'prend' && (prompt.value = ''), true) },
     state = { demarree: true, conversationId: 'A', view: 'chat', images, videos: [], demandes: { enCours: () => ({ demande: { kind: 'continuer', fond } }), question: () => question }, vueSousAgent: vue, arrivees: { ajouter: () => fait.push(['attend']) }, turns: new Map([['A', { atServer: true, controller: new AbortController() }]]) },
-    contexte = vm.createContext({
+    contexte = {
       state,
-      Boolean,
       $: id => ({ prompt, send: { disabled: true } })[id],
       turnOf: id => state.turns.get(id),
       holderOf: () => state,
@@ -363,8 +358,8 @@ function lEnvoi({ entend = true, mots = true, sousAgent = null, refus = null, im
         if (refus) throw new Error(refus);
         return { json: async () => ({ enAttente: { id: 7 } }) };
       },
-    });
-  for (const nom of ['peutAttendre', 'reponseQuiPrend', 'repondreEnMots', 'mettreEnAttente', 'sendMessage']) vm.runInContext(fonction(nom), contexte);
+    };
+  assembler(contexte, messagesQuiAttendent, envoi);
   return { fait, prompt, state, envoyer: async () => (await contexte.sendMessage({ preventDefault() {} }), await attendre()) };
 }
 
@@ -418,7 +413,8 @@ test('« Continuer ? » d’un agent en fond : vos mots sont pour Moodix et ne l
 });
 
 test('les prises d’une question ont leur image : ce qui la lit dans la page se sert de noms que la page connaît', async () => {
-  const debut = SOURCE.indexOf('prisesDe: async talkId => {') + 'prisesDe: '.length,
+  const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n'),
+    debut = SOURCE.indexOf('prisesDe: async talkId => {') + 'prisesDe: '.length,
     lire = SOURCE.slice(debut, SOURCE.indexOf('\n  },\n', debut) + 4),
     contexte = { projectTakes: async () => [{ mediaType: 'image', prompt: 'Lune basse', outputs: [{ take: 3, thumbUrl: '/v/3.webp' }] }] };
   for (const [, noms, module] of SOURCE.matchAll(/^import \{([^}]+)\} from '(\.\/[^']+)';/gm))

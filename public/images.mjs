@@ -18,7 +18,7 @@ function imageName(name, fallback = 'image') {
   if (typeof name !== 'string' || !name.trim() || name.length > 255) throw new Error('Nom d’image invalide.');
   return name;
 }
-/** The image a « data: » address holds, read here: never asked of the network (see storeAttachments, app.js). */
+/** The image a « data: » address holds, read here: never asked of the network (see storeAttachments, chat/saisie/joindre.mjs). */
 export function dataBlob(url) {
   const header = typeof url === 'string' && /^data:image\/(png|jpeg|webp);base64,/.exec(url);
   if (!header) throw new Error('Utilisez une image locale PNG, JPEG ou WebP.');
@@ -93,7 +93,7 @@ export async function compressImage(blob, { name, count = 1 } = {}) {
 
 /**
  * (0.6.292) `among`: how many images the message has in all, when some of them are not prepared here (those
- * the history already keeps, addFiles of app.js): each copy has the size its share of the message allows.
+ * the history already keeps, addFiles of chat/saisie/joindre.mjs): each copy has the size its share of the message allows.
  */
 export async function prepareImages(items, { among } = {}) {
   if (!items || typeof items[Symbol.iterator] !== 'function') throw new Error('Liste d’images invalide.');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mono, setupMontage } from '../public/montage.mjs';
 import { KINDS } from '../public/prises/rangees.mjs';
+import { vues } from '../public/fenetre/vues.mjs';
 import { FORMATS } from '../public/formats.mjs';
 import { poserLesPoints } from '../public/studio/format.mjs';
 
@@ -3159,25 +3160,21 @@ test('a bobine of the Archives is not opened in a project the Studio does not ho
   // (0.6.81: a work keeps the Studio, and the Bobine with it, in its project while the page shows
   // another. The card of a bobine of that other project asked it there: « Bobine illisible : Cette
   // bobine n’existe plus. », of a bobine that exists.)
-  const { readFile } = await import('node:fs/promises');
-  const { runInNewContext } = await import('node:vm');
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    begin = source.indexOf('async function openBobine('),
-    end = source.indexOf('const TABS = {', begin);
   const done = [],
     state = { projectId: 'p2' };
   let held = 'p1';
   const sandbox = {
     state,
-    studioUI: { heldProject: () => held, bobine: () => ({ wanted: id => done.push(['wanted', id]) }) },
+    $: () => ({}),
+    studioUI: { heldProject: () => held, bobine: () => ({ wanted: id => done.push(['wanted', id]) }), lookAtBobine: () => done.push(['shown']) },
+    requestSettingsClose() {},
     notice: text => done.push(['notice', text]),
     newConversation: async project => {
       done.push(['new', project]);
       state.projectId = project;
     },
-    showBobine: () => done.push(['shown']),
   };
-  runInNewContext(source.slice(begin, end) + '\nthis.open = openBobine;', sandbox);
+  sandbox.open = vues(sandbox).openBobine;
   await sandbox.open('p2', 'b1');
   assert.deepEqual(done.splice(0), [['notice', 'Une création est en cours dans un autre projet : cette bobine s’ouvrira après elle, d’un nouveau clic.']]);
   // Of the project the work is in: opened, as before.

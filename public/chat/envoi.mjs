@@ -1,6 +1,6 @@
 /**
  * « Que se passe-t-il si j'envoie, et pourquoi est-ce grisé ? » Une seule réponse, lue par le bouton, sa bulle, Entrée et la
- * dictée (app.js, `lEnvoi`) : aucun d'eux ne la refait.
+ * dictée (page/commandes.mjs, `lEnvoi`) : aucun d'eux ne la refait.
  */
 import { HELD_WORDS } from '../creation-mots.mjs';
 

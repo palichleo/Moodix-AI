@@ -438,7 +438,7 @@ export function setupProjectNavigation({
    * The bar greyed: never by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason said; as the page
    * ends (an update, « Fermer »). (0.6.942) Never by what holds the page for an instant (the conversation kept as the
    * Archives open or as another one does, a message leaving, a project being saved): its tabs and its pastille went
-   * out to 46 % and came back, at each of them. What is pressed in it meanwhile waits for its end (app.js, goTo).
+   * out to 46 % and came back, at each of them. What is pressed in it meanwhile waits for its end (fenetre/vues.mjs, goTo).
    */
   function sync() {
     const setting = Boolean(state.studio?.settingUp?.()),
@@ -467,7 +467,7 @@ export function setupProjectNavigation({
     refresh,
     recevoir,
     sync,
-    /** (0.6.942) Whether something holds the page now, be it for an instant (app.js, goTo). */
+    /** (0.6.942) Whether something holds the page now, be it for an instant (fenetre/vues.mjs, goTo). */
     held: () => Boolean(moving()),
     renderResume,
     /** (0.6.937) The takes changed (one made, one deleted): read again for the pastille and the panel. */

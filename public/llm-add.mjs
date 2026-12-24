@@ -5,9 +5,9 @@
  *   download from Moodix; « Mettre à jour llama.cpp » in the place of « Télécharger » when the llama.cpp in use is too
  *   old for it, the download started once it is updated. Nothing advised (the table holds only what its publisher puts
  *   out): the block is not shown.
- * - three gestures (0.6.790), each a row clicked whole: « Un fichier .gguf » (app.js, addLLM: the window of the
+ * - three gestures (0.6.790), each a row clicked whole: « Un fichier .gguf » (parametres/llm/garder.mjs, addLLM: the window of the
  *   system, the file added at once), its folder an icon beside it; « Un compte », a sub-page of Moodix AI where an
- *   account is connected (0.6.791, app.js openAccountPage: the fiches of remote-llm-ui.mjs; before, a page of
+ *   account is connected (0.6.791, parametres/comptes.mjs openAccountPage: the fiches of remote-llm-ui.mjs; before, a page of
  *   Paramètres › Cloud), whose « ‹ » comes back here; « Un serveur à une adresse » (the editor of « Autre service »,
  *   remote-llm-ui.mjs). What is connected already is in « Vos LLM », not repeated here.
  */

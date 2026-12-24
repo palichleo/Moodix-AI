@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { runInNewContext } from 'node:vm';
-import { vueDuTourEnCours } from '../public/tours.mjs';
-import { poserLesLivres } from '../public/chat/attente.mjs';
+import { filDuChat } from '../public/chat/fil/ecrire.mjs';
+import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
+import { tourDuServeur } from '../public/chat/tour.mjs';
+import { brouillons } from '../public/conversations/brouillons.mjs';
+import { conversationsDeCote } from '../public/conversations/de-cote.mjs';
+import { ouverture } from '../public/conversations/ouvrir.mjs';
+import { registre } from '../public/conversations/registre.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 
 /**
  * (21/12) A node of the page as the conversations set aside move them: appended, it leaves its parent; a fragment
@@ -53,19 +57,12 @@ class Box {
 }
 
 /**
- * (21/12) The page around the conversations set aside (public/app.js), run as the page runs it: where each one's
+ * (21/12) The page around the conversations set aside (public/conversations/), run as the page runs it: where each one's
  * messages are (holderOf, messagesOf), the registry of turns, setAside and its kin, the end of a work (worksOver),
  * loadConversation and followServerTurn. `stored`: what the history gives of each conversation; `lives`: the turns
  * the server leads in them (tourVivant); `reprendre`: what follows one (reprendreLeTour).
  */
-async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {}, lives = {}, reprendre = null, kept = {} } = {}) {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const piece = (from, end) => {
-    const rest = source.slice(source.indexOf(from)),
-      found = rest.match(end);
-    assert.ok(source.includes(from) && found, from);
-    return rest.slice(0, found.index);
-  };
+async function pageOfAsides(t, { enregistrer = null, saveHistory = true, stored = {}, lives = {}, reprendre = null, kept = {} } = {}) {
   const fields = {
     messages: new Box('messages'),
     prompt: { value: '', focus() {} },
@@ -98,21 +95,18 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
   const context = {
     state,
     $: id => fields[id],
-    document: { createDocumentFragment: () => new Box('', true) },
-    AbortController,
     api: async route => ({ json: async () => stored[decodeURIComponent(route.replace('history/', ''))] }),
     tourVivant: async (api, id) => (seen.asked.push(id), lives[id] ?? null),
     reprendreLeTour: reprendre ?? (async () => {}),
-    vueDuTourEnCours,
     readAgain: async (id, { dit, dessinee }) => void seen.relues.push([id, dit, dessinee]),
-    setTimeout: suite => suite(),
     conversationGardee: async (api, id) => kept[id],
-    followServerTurn: null,
+    // What loadConversation follows (a turn of the opened conversation), noted.
+    followServerTurn: async (...args) => seen.followed.push(args),
     demander: async (titre, { mots }) => (seen.confirms.push(mots), answer),
     // `enregistrer` : la conversation quittée n'est pas encore dans l'historique, et quand elle y est.
     saveBeforeLeaving: () => (enregistrer ? ((state.historyDirty = true), enregistrer()) : Promise.resolve(true)),
     noterGardee() {},
-    leaveLibrary() {},
+    tabLine() {},
     projectUI: { render() {} },
     turnActions() {},
     renderAttachments() {},
@@ -127,8 +121,6 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
     rememberConversation() {},
     contextMeter: { schedule() {} },
     citedTakes: { forget() {} },
-    closedCalls: messages => [...messages],
-    savedUser: message => ({ text: message.content, images: [], videos: [] }),
     setConversationTitle: title => (fields['conversation-title'].textContent = title),
     // Une création lancée à la main qui se fait encore dans la conversation ouverte : son cadre (app.js).
     suivreCelleQuiSeFait: async () => {},
@@ -138,50 +130,25 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
       return new Map();
     },
     rerender: id => (seen.rerendered.push(id), new Map()),
-    UNTITLED: 'Nouvelle conversation',
     // A message of the user drawn (userMessage): its words as the name of its node.
     node: (tag, className, text) => new Box(text ?? tag),
-    markReferences: body => body,
-    texteEnAttente: message => message.content,
-    poserLesLivres,
     assistantMessage: (parent, { host }) => {
       const article = new Box('next');
       host.append(article);
       return { article };
     },
   };
-  runInNewContext(
-    [
-      piece('/** Who holds the fields of conversation', /\nfunction workHeld\(/),
-      piece('function workHeld(', /\/\*\*\r?\n \* A work begins in the conversation on screen/),
-      piece('function beginWork(', /\/\*\*\r?\n \* The take of the Chat being made/),
-      piece('function setAside(', /\/\*\*\r?\n \* \(0\.6\.514\) « Envoyer » or Entrée/),
-      piece('async function newConversation(', /\ndocument\.addEventListener\('keydown'/),
-      piece('async function loadConversation(', /\/\*\* Les appels dont la création se fait encore/),
-      piece('async function followServerTurn(', /\/\*\*\r?\n \* The end of a turn the server led/),
-      // A message of the user, those that waited at the server (toursUI.livres, suivreLaSuite).
-      piece('function userMessage(', /\/\*\*\r?\n \* Under the last exchange/),
-      piece('async function suivreLaSuite(', /\/\*\* The verbs of a creation/),
-      piece('const toursUI = {', /\/\*\*\r?\n \* The turn `tour` of conversation/),
-      'this.toursUI = toursUI; this.suivreLaSuite = suivreLaSuite;',
-      'this.newConversation = newConversation; this.brouillonDuProjetRetire = globalThis.brouillonDuProjetRetire;',
-      'this.loadConversation = loadConversation; this.followServerTurn = followServerTurn; this.holderOf = holderOf;',
-      'this.messagesOf = messagesOf; this.beginTurn = beginTurn; this.endTurn = endTurn; this.worksOver = worksOver;',
-      'this.syncGenerating = syncGenerating; this.asideAtStake = asideAtStake; this.mayBeginBeside = mayBeginBeside;',
-    ].join('\n'),
-    context,
-  );
-  const follow = context.followServerTurn;
-  // What loadConversation follows (a turn of the opened conversation), noted; the real one kept for those that ask it.
-  context.followServerTurn = async (...args) => seen.followed.push(args);
+  poserLeMonde({ document: { createDocumentFragment: () => new Box('', true) }, setTimeout: suite => void suite() }, t);
+  assembler(context, registre, brouillons, conversationsDeCote, filDuChat, messagesQuiAttendent, tourDuServeur, ouverture);
+  const follow = tourDuServeur(context).followServerTurn;
   return { ...context, follow, fields, seen, state, refuse: () => (answer = false), accept: () => (answer = true) };
 }
 // Made in the page's own realm: compared as plain values.
 const plain = value => JSON.parse(JSON.stringify(value));
 const record = (title, content) => ({ messages: [{ role: 'user', content }], revision: 1, instructions: '', projectId: 'inbox', title });
 
-test('(21/12) two conversations answering, the user goes to a third: both stay set aside, their pages alive', async () => {
-  const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
+test('(21/12) two conversations answering, the user goes to a third: both stay set aside, their pages alive', async t => {
+  const page = await pageOfAsides(t, { stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
   const { fields, seen, state } = page;
   // Moodix AI answers in A; the user opens B, and writes there: B answers too.
   page.beginTurn('A');
@@ -206,8 +173,8 @@ test('(21/12) two conversations answering, the user goes to a third: both stay s
   assert.deepEqual([seen.asked, seen.followed], [['B', 'C'], []]);
 });
 
-test('(23/12) la réponse aux messages en attente, finie avant d’être trouvée : la conversation est relue', async () => {
-  const page = await pageOfAsides({ stored: {} });
+test('(23/12) la réponse aux messages en attente, finie avant d’être trouvée : la conversation est relue', async t => {
+  const page = await pageOfAsides(t, { stored: {} });
   let restent = [];
   Object.assign(page.state.arrivees, { charger: async () => {}, de: () => restent });
   await page.suivreLaSuite('A');
@@ -218,9 +185,9 @@ test('(23/12) la réponse aux messages en attente, finie avant d’être trouvé
   assert.equal(page.seen.relues.length, 1);
 });
 
-test('(22/12) une autre conversation s’ouvre sans attendre que la première soit enregistrée ; rien n’en est perdu', async () => {
+test('(22/12) une autre conversation s’ouvre sans attendre que la première soit enregistrée ; rien n’en est perdu', async t => {
   let fini;
-  const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') }, enregistrer: () => new Promise(suite => (fini = suite)) }),
+  const page = await pageOfAsides(t, { stored: { B: record('B', 'b1'), C: record('C', 'c1') }, enregistrer: () => new Promise(suite => (fini = suite)) }),
     { fields, state, seen } = page;
   fields.prompt.value = 'un brouillon';
   await page.loadConversation('B');
@@ -244,8 +211,8 @@ test('(22/12) une autre conversation s’ouvre sans attendre que la première so
   assert.deepEqual([state.conversationId, fields.messages.names(), seen.confirms], ['B', ['b1'], []]);
 });
 
-test('le brouillon d’une nouvelle conversation attend dans son projet, et le suit quand on supprime ce projet', async () => {
-  const page = await pageOfAsides(),
+test('le brouillon d’une nouvelle conversation attend dans son projet, et le suit quand on supprime ce projet', async t => {
+  const page = await pageOfAsides(t),
     { fields, state } = page;
   Object.assign(state, { conversationId: null, messages: [], projectId: 'inbox' });
   fields.prompt.value = 'Un texte pas fini';
@@ -262,8 +229,8 @@ test('le brouillon d’une nouvelle conversation attend dans son projet, et le s
   assert.equal(fields.prompt.value, 'Mon idée de film');
 });
 
-test('« + » dans le projet de la nouvelle conversation commencée : texte, images et vidéos restent ; ailleurs, rien ne passe', async () => {
-  const page = await pageOfAsides(),
+test('« + » dans le projet de la nouvelle conversation commencée : texte, images et vidéos restent ; ailleurs, rien ne passe', async t => {
+  const page = await pageOfAsides(t),
     { fields, state } = page,
     saisie = () => plain([fields.prompt.value, state.images.map(un => un.name), state.videos.map(un => un.id)]);
   const images = [{ name: 'phare.png' }],
@@ -287,8 +254,8 @@ test('« + » dans le projet de la nouvelle conversation commencée : texte, ima
   assert.equal(state.draftsLeft.get('A').text, 'La suite de A');
 });
 
-test('(21/12) a conversation set aside whose answer ends while it is not shown leaves the page (history on), its draft kept', async () => {
-  const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
+test('(21/12) a conversation set aside whose answer ends while it is not shown leaves the page (history on), its draft kept', async t => {
+  const page = await pageOfAsides(t, { stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
   const { state } = page;
   page.beginTurn('A');
   page.beginTurn('B');
@@ -310,7 +277,7 @@ test('(21/12) a conversation set aside whose answer ends while it is not shown l
   assert.deepEqual([...state.asides.keys()], []);
 
   // Without the history it stays: nothing else keeps it.
-  const off = await pageOfAsides({ saveHistory: false, stored: { B: record('B', 'b1') } });
+  const off = await pageOfAsides(t, { saveHistory: false, stored: { B: record('B', 'b1') } });
   off.beginTurn('A');
   await off.loadConversation('B');
   off.endTurn('A');
@@ -318,8 +285,8 @@ test('(21/12) a conversation set aside whose answer ends while it is not shown l
   assert.deepEqual([...off.state.asides.keys()], ['A']);
 });
 
-test('(21/12) without the history, only a conversation set aside that nothing holds any more is asked about, never one that answers', async () => {
-  const page = await pageOfAsides({ saveHistory: false, stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
+test('(21/12) without the history, only a conversation set aside that nothing holds any more is asked about, never one that answers', async t => {
+  const page = await pageOfAsides(t, { saveHistory: false, stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
   const { seen, state } = page;
   // A answers, B answers: set aside one after the other, nothing asked (nothing is lost).
   page.beginTurn('A');
@@ -341,9 +308,9 @@ test('(21/12) without the history, only a conversation set aside that nothing ho
   assert.deepEqual([...state.asides.keys()], ['B'], 'B answers still: it stays');
 });
 
-test('(21/12) a conversation opened while another answers: a turn the server leads in it is followed here', async () => {
+test('(21/12) a conversation opened while another answers: a turn the server leads in it is followed here', async t => {
   const live = { id: 't-D', etat: 'genere' };
-  const page = await pageOfAsides({ stored: { D: record('D', 'd1') }, lives: { D: live } });
+  const page = await pageOfAsides(t, { stored: { D: record('D', 'd1') }, lives: { D: live } });
   const { seen, state } = page;
   page.beginTurn('A');
   page.syncGenerating();
@@ -358,7 +325,7 @@ test('(21/12) a conversation opened while another answers: a turn the server lea
   assert.deepEqual([state.conversationId, [...state.asides.keys()]], ['D', ['A']]);
 });
 
-test('(21/12) an answer followed in a conversation set aside is read again there at its end, and drawn once it is shown', async () => {
+test('(21/12) an answer followed in a conversation set aside is read again there at its end, and drawn once it is shown', async t => {
   const finished = [
     { role: 'user', content: 'a' },
     { role: 'assistant', content: 'Voilà.' },
@@ -374,7 +341,7 @@ test('(21/12) an answer followed in a conversation set aside is read again there
       fin();
       await relire(conversationId, { arrete: false });
     };
-    const page = await pageOfAsides({
+    const page = await pageOfAsides(t, {
       saveHistory,
       stored: { C: record('C', 'c1'), A: record('A', 'a') },
       reprendre,
@@ -410,7 +377,7 @@ test('(21/12) an answer followed in a conversation set aside is read again there
   }
 });
 
-test('(23/12) une question écrite pendant une image, la page rechargée : sous l’image, une fois, jamais rendue à la saisie', async () => {
+test('(23/12) une question écrite pendant une image, la page rechargée : sous l’image, une fois, jamais rendue à la saisie', async t => {
   const image = [
     { role: 'user', content: 'Crée une image.' },
     { role: 'assistant', content: '', tool_calls: [{ id: 'i' }] },
@@ -418,7 +385,7 @@ test('(23/12) une question écrite pendant une image, la page rechargée : sous 
   ];
   // Relue avant, puis après que la réponse suivante l'a écrite.
   for (const suite of [[], [{ role: 'user', content: 'Parti de A' }]]) {
-    const page = await pageOfAsides({
+    const page = await pageOfAsides(t, {
       stored: { A: record('A', 'a') },
       lives: { A: { id: 't-A2', etat: 'contexte' } },
       reprendre: async ({ conversationId, debut, fin, relire }) => {
@@ -437,9 +404,9 @@ test('(23/12) une question écrite pendant une image, la page rechargée : sous 
   }
 });
 
-test('un tour suivi qui échoue sans un mot : son message reste dans le fil, et la page dit pourquoi', async () => {
+test('un tour suivi qui échoue sans un mot : son message reste dans le fil, et la page dit pourquoi', async t => {
   const messages = [{ role: 'user', content: 'Note mes idées.' }];
-  const page = await pageOfAsides({
+  const page = await pageOfAsides(t, {
     saveHistory: false,
     stored: { A: record('A', 'a') },
     reprendre: async ({ conversationId, debut, fin, relire }) => {
@@ -455,9 +422,9 @@ test('un tour suivi qui échoue sans un mot : son message reste dans le fil, et 
   assert.deepEqual(seen.bloques, [['A', 'Le moteur s’est arrêté.']]);
 });
 
-test('(21/12) the messages that waited at the server go into the page of their conversation, shown or set aside, never into the one shown', async () => {
+test('(21/12) the messages that waited at the server go into the page of their conversation, shown or set aside, never into the one shown', async t => {
   const live = { id: 't-A2', etat: 'genere' };
-  const page = await pageOfAsides({ stored: { C: record('C', 'c1') }, lives: { A: live } });
+  const page = await pageOfAsides(t, { stored: { C: record('C', 'c1') }, lives: { A: live } });
   const { fields, seen, state } = page;
   const said = box => box.names().map((name, index) => (name === 'article' ? box.childNodes[index].childNodes[0].name : name));
   // A answers, its block being written; the user goes to C.

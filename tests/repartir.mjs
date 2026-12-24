@@ -1,21 +1,14 @@
-// « Régénérer » : le même message repart (app.js, `sendMessage` et son `refaire`). Ce que le serveur garde de la conversation est essayé
+// « Régénérer » : le même message repart (chat/saisie/envoyer.mjs, `sendMessage` et son `refaire`). Ce que le serveur garde de la conversation est essayé
 // chez lui (moodix-boucle, conduite/repartir.rs) ; ici, qu'aucun message ni aucune réponse ne quitte la page pour rien.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import vm from 'node:vm';
-import * as chatVideos from '../public/chat-videos.mjs';
-import { imageReference } from '../public/reference-tokens.mjs';
-import { closedCalls, conversationTitle } from '../public/transcript.mjs';
-import { withoutCopies } from '../public/session-copies.mjs';
+import { envoi } from '../public/chat/saisie/envoyer.mjs';
+import { piecesJointes } from '../public/chat/saisie/joindre.mjs';
+import { repartir } from '../public/chat/saisie/repartir.mjs';
+import { tourDuServeur } from '../public/chat/tour.mjs';
+import { brouillons } from '../public/conversations/brouillons.mjs';
+import { assembler } from './fixtures/moodix.mjs';
 
-const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-/** Une fonction de app.js, telle quelle. */
-const fonction = nom => {
-  const debut = SOURCE.search(new RegExp(`^(?:async )?function ${nom}\\(`, 'm'));
-  assert.ok(debut >= 0, nom);
-  return SOURCE.slice(debut, SOURCE.indexOf('\n}\n', debut) + 3);
-};
 const RIEN = new Proxy(() => RIEN, { get: (_, nom) => (nom === Symbol.toPrimitive ? () => '' : nom === 'then' ? undefined : RIEN), set: () => true });
 
 const IMAGE = { type: 'image_url', file: 'a.png', view: '/a' },
@@ -33,8 +26,9 @@ function page(conduire, { saveHistory = true, gardee = null } = {}) {
       conversationInstructions: '', turns: new Map(), revisions: new Map([['A', 4]]), arrivees: { de: () => [], rendre: async () => [] }, creations: { aRedessiner: () => false },
       demandes: { question: () => null, enCours: () => null, debloquer() {}, bloquer: (_, dit) => fait.push('bloqué : ' + dit) },
     },
-    contexte = vm.createContext({
-      ...chatVideos, imageReference, closedCalls, conversationTitle, withoutCopies, state, AbortController, performance, crypto, Promise, console,
+    contexte = {
+      state,
+      noterRevision: (id, revision) => state.revisions.set(id, revision),
       $: id => (champs[id] ??= {}),
       api: RIEN,
       assetsUI: { flush: async () => true },
@@ -52,11 +46,11 @@ function page(conduire, { saveHistory = true, gardee = null } = {}) {
       bloquer: (_, fin) => fait.push('bloqué : ' + fin.erreur),
       conversationGardee: async () => gardee ?? { messages: TOUT, revision: 4, incomplete: false },
       persistConversation: async () => void fait.push('enregistre'),
-      toursUI: {}, CREATION_VERBS: [],
+      toursUI: {},
       tourParLeServeur: async t => (fait.push('demande'), conduire(t)),
       ...Object.fromEntries(['updateControls', 'syncGenerating', 'scrollToBottom', 'turnActions', 'worksOver', 'renderAttachments', 'unsentNote', 'dropUnsentNote', 'modelLoading', 'nameHere', 'nameConversation'].map(nom => [nom, () => RIEN])),
-    });
-  for (const nom of ['savedUser', 'userContent', 'archiveMessages', 'storeAttachments', 'remettreDansLaSaisie', 'rendreLesMessages', 'repartie', 'keptByServer', 'sendMessage']) vm.runInContext(fonction(nom), contexte);
+    };
+  assembler(contexte, piecesJointes, brouillons, repartir, tourDuServeur, envoi);
   return { state, champs, fait, regenerer: () => contexte.sendMessage({ preventDefault() {}, refaire: VOUS }), signal: () => state.turns.get('A').controller };
 }
 const simple = valeur => JSON.parse(JSON.stringify(valeur)),

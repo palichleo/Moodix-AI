@@ -852,7 +852,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     const order =
       document?.body?.dataset?.chat === 'open' ? ['chat', ...ORDER.filter(where => where !== 'chat')] : ORDER;
     for (const where of order) if (target && fieldOf(where) === target) return where;
-    // (0.6.911) A modal one: the window of a take is not, the page under it is inert (app.js, takeOpened).
+    // (0.6.911) A modal one: the window of a take is not, the page under it is inert (chat/ailleurs.mjs, takeOpened).
     const open = document?.querySelector?.('dialog:modal');
     for (const where of order) {
       const field = fieldOf(where);

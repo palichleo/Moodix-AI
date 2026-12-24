@@ -102,7 +102,7 @@ export function ranger(etat, cle, vers) {
 
 /**
  * La conversation `id` supprimée : son onglet se ferme ; celui de la page (elle devient une nouvelle conversation, à
- * sa place : app.js, putInBin) devient celui d'une nouvelle conversation.
+ * sa place : conversations/corbeille.mjs, putInBin) devient celui d'une nouvelle conversation.
  */
 export function retiree(etat, id) {
   const sien = etat.liste.find(onglet => onglet.id === id);

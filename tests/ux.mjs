@@ -4,6 +4,10 @@ import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupCopy } from '../public/copy.mjs';
 import { contextBudget, setupContextMeter } from '../public/context-meter.mjs';
+import { piecesJointes } from '../public/chat/saisie/joindre.mjs';
+import { icon, node } from '../public/page/dessins.mjs';
+import { poserLeMonde } from './fixtures/moodix.mjs';
+import { poserPage } from './fixtures/page.mjs';
 function element() {
   return {
     open: false,
@@ -342,25 +346,23 @@ test('the whole box of the chat is where one writes: a click outside its buttons
 });
 
 
-/** L'ajout de fichiers de la saisie, tel qu'app.js le porte, avec une préparation que l'essai retient. */
-async function ajoutDeFichiers() {
-  const { readFile } = await import('node:fs/promises');
-  const { runInNewContext } = await import('node:vm');
-  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    source = app.slice(app.indexOf('function addFiles'), app.indexOf('function scrollToBottom'));
+/** L'ajout de fichiers de la saisie (chat/saisie/joindre.mjs), avec une préparation que l'essai retient. */
+async function ajoutDeFichiers(t) {
+  const { $ } = poserPage(t);
   const attente = [],
     state = { images: [], videos: [], projectId: 'p' },
     avis = [''];
   let numero = 0;
-  const addFiles = runInNewContext(source + 'addFiles;', {
+  const { addFiles } = piecesJointes({
+    $,
     state,
+    node,
+    icon,
     busyHere: () => Boolean(state.repond),
-    isVideo: () => false,
     seesImages: () => true,
+    referencePicker: { close() {} },
     notice: mot => avis.push(mot),
     updateControls: () => {},
-    renderAttachments: () => {},
-    writeReference: () => {},
     assetsUI: { importFiles: async ([file]) => {
       if (file.name === 'notes.txt') return avis.push('notes.txt : format refusé'), [];
       return [{ id: file.name, label: '#ref' + ++numero, name: file.name }];
@@ -375,8 +377,8 @@ async function ajoutDeFichiers() {
   return { state, addFiles, preparer, dit: () => avis.at(-1), jointes: () => Array.from(state.images, image => image.name + ' ' + image.ref) };
 }
 
-test('une image retirée pendant que la suivante se prépare ne revient pas, et la suivante reste', async () => {
-  const { state, addFiles, preparer, jointes } = await ajoutDeFichiers();
+test('une image retirée pendant que la suivante se prépare ne revient pas, et la suivante reste', async t => {
+  const { state, addFiles, preparer, jointes } = await ajoutDeFichiers(t);
   const premiere = addFiles([{ name: 'rouge' }]);
   await preparer();
   await premiere;
@@ -388,8 +390,8 @@ test('une image retirée pendant que la suivante se prépare ne revient pas, et 
   assert.deepEqual(jointes(), ['verte #ref2']);
 });
 
-test('une image collée pendant qu’une autre se prépare est jointe après elle', async () => {
-  const { addFiles, preparer, jointes } = await ajoutDeFichiers();
+test('une image collée pendant qu’une autre se prépare est jointe après elle', async t => {
+  const { addFiles, preparer, jointes } = await ajoutDeFichiers(t);
   const deux = [addFiles([{ name: 'une' }]), addFiles([{ name: 'deux' }])];
   await preparer();
   await preparer();
@@ -397,17 +399,17 @@ test('une image collée pendant qu’une autre se prépare est jointe après ell
   assert.deepEqual(jointes(), ['une #ref1', 'deux #ref2']);
 });
 
-test('déposé ou collé pendant une réponse ou un chargement, un fichier dit pourquoi il n’est pas joint', async () => {
+test('déposé ou collé pendant une réponse ou un chargement, un fichier dit pourquoi il n’est pas joint', async t => {
   for (const [retenue, attendu] of [['repond', 'Joindre attend la fin de la réponse.'], ['loadingHistory', 'Moodix finit autre chose : joignez ce fichier dans un instant.']]) {
-    const { state, addFiles, jointes, dit } = await ajoutDeFichiers();
+    const { state, addFiles, jointes, dit } = await ajoutDeFichiers(t);
     state[retenue] = true;
     await addFiles([{ name: 'une' }]);
     assert.deepEqual([jointes(), dit()], [[], attendu]);
   }
 });
 
-test('ce qu’un fichier refusé dit reste à l’écran, et les autres sont joints', async () => {
-  const { addFiles, preparer, jointes, dit } = await ajoutDeFichiers();
+test('ce qu’un fichier refusé dit reste à l’écran, et les autres sont joints', async t => {
+  const { addFiles, preparer, jointes, dit } = await ajoutDeFichiers(t);
   const ajout = addFiles([{ name: 'notes.txt' }, { name: 'une' }]);
   await preparer();
   await ajout;
@@ -415,19 +417,11 @@ test('ce qu’un fichier refusé dit reste à l’écran, et les autres sont joi
   assert.equal(dit(), 'notes.txt : format refusé');
 });
 
-test('un texte tiré dans une saisie s’y pose ; un fichier ou un lien lâché ailleurs ne remplace pas la page', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const { runInNewContext } = await import('node:vm');
-  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    source = app.slice(app.indexOf('const texteDansUneSaisie'), app.indexOf("$('chat-area').onscroll"));
+test('un texte tiré dans une saisie s’y pose ; un fichier ou un lien lâché ailleurs ne remplace pas la page', async t => {
   const form = { classList: { add() {}, remove() {} } },
-    page = {},
-    ajoutes = [];
-  runInNewContext(source, {
-    $: () => form,
-    document: { addEventListener: (sorte, ecoute) => (page[sorte] = ecoute) },
-    addFiles: files => ajoutes.push(files),
-  });
+    page = {};
+  poserLeMonde({ document: { addEventListener: (sorte, ecoute) => (page[sorte] = ecoute) } }, t);
+  piecesJointes({ $: () => form, state: {}, notice() {} }).ecouterLesFichiers();
   const lache = (dansLaSaisie, types) => {
     let retenu = false;
     const event = {

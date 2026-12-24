@@ -1,16 +1,12 @@
 import { planWords, studioResult } from './fixtures/contrats.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { runInNewContext } from 'node:vm';
-import * as sessionCopies from '../public/session-copies.mjs';
-import * as chatVideos from '../public/chat-videos.mjs';
-import * as transcript from '../public/transcript.mjs';
-import { noeud } from '../public/composants/noeud.mjs';
-import { estUnSousAgent } from '../public/chat/sous-agents.mjs';
-import { estUneLecture, lecturesDuChat } from '../public/chat/lectures.mjs';
-import { tourGarde } from '../public/chat/trace/appels.mjs';
-import { traceDeReponse } from '../public/chat/trace/trace.mjs';
+import { lecturesDuChat } from '../public/chat/lectures.mjs';
+import { creationsDuFil } from '../public/chat/fil/creations.mjs';
+import { filDuChat } from '../public/chat/fil/ecrire.mjs';
+import { relecture } from '../public/chat/fil/relire.mjs';
+import { node } from '../public/page/dessins.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
 import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { creationGardee } from '../public/chat/creations/relecture.mjs';
@@ -21,32 +17,23 @@ const call = {
   type: 'function',
   function: { name: 'create_image', arguments: '{"prompt":"cat"}' },
 };
-const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
 
 /**
- * A conversation read back as the page draws it (app.js, renderTranscript), its replies made by the page itself.
+ * A conversation read back as the page draws it (chat/fil/relire.mjs, renderTranscript), its replies made by the page itself.
  * `runs` : each take put back, with the answer it is in; `failures` : each creation that failed, and why.
  * (What each call kept is read by the real chat/creations/relecture.mjs; its drawing: tests/creations.mjs.)
  */
-function readBack(t, messages, options = {}, outils = {}, { films = { relire: () => false, aSaPrise: () => false }, status = {}, versions = [] } = {}) {
+function readBack(t, messages, options = {}, { films = { relire: () => false, aSaPrise: () => false }, status = {}, versions = [], api = null } = {}) {
   const { $ } = poserPage(t),
     runs = [],
     failures = [],
     // Chaque création relue, et si sa réponse la fait encore.
     relues = [],
     context = {
-      ...sessionCopies,
-      ...chatVideos,
-      ...transcript,
       $,
-      noeud,
-      traceDeReponse,
-      tourGarde,
-      estUnSousAgent,
-      estUneLecture,
-      outilsDeTrace: () => ({ dire() {}, ...outils }),
+      api,
+      notice() {},
       node: (tag, className, text) => Object.assign(document.createElement(tag), { className: className ?? '', textContent: text ?? '' }),
-      placeVide,
       state: {
         conversationId: 'saved',
         status,
@@ -64,21 +51,12 @@ function readBack(t, messages, options = {}, outils = {}, { films = { relire: ()
         // (Aucun film ici, sauf donné : film-du-chat.mjs.)
         films,
       },
-      savedUser: message => ({ text: message.content, images: [], videos: [] }),
       userMessage() {},
       renderText: (element, text) => (element.textContent = text),
-      lostCloud() {},
       citedTakes: { show() {} },
-    },
-    piece = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));
-  runInNewContext(
-    piece('function assistantMessage(', '/** The creations of the project of the conversation open') +
-      // (Les appels qui se font encore, le fil relu, et ce que chaque appel a donné sous les mots de sa réponse.)
-      piece('const quiSeFont = ', '/**\n * (0.6.746, relecture 2, D-2)'.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n')) +
-      ';this.draw=renderTranscript;',
-    context,
-  );
-  const views = context.draw(messages, false, options);
+    };
+  const { renderTranscript } = assembler(context, filDuChat, relecture),
+    views = renderTranscript(messages, false, options);
   return { views, runs, failures, relues, replies: $('messages').children };
 }
 /** What a reply shows, in its order: its words, and the line of what it does. */
@@ -152,7 +130,7 @@ test('(22/12) les plans d’un film, que le serveur écrit aussi dans la convers
       { role: 'user', content: 'Merci' },
       { role: 'assistant', content: 'De rien.' },
     ];
-  const { replies } = readBack(t, messages, {}, {}, { films });
+  const { replies } = readBack(t, messages, {}, { films });
   assert.equal(replies.length, 2);
   assert.deepEqual(shown(replies[1]), ['De rien.']);
 });
@@ -163,7 +141,7 @@ test('(22/12) la création que sa réponse fait encore est laissée à son tour 
       { role: 'assistant', content: '', tool_calls: [call] },
       { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ status: 'queued' }) },
     ],
-    relues = (options, status) => readBack(t, messages, options, {}, { status }).relues;
+    relues = (options, status) => readBack(t, messages, options, { status }).relues;
   assert.deepEqual(relues({ live: { creation: { call } } }), [[call.id, true]]);
   assert.deepEqual(relues({ live: { attente: { call } } }), [[call.id, true]]);
   // Quittée puis rouverte pendant qu'elle se faisait, la conversation la sautait : son cadre et sa prise manquaient.
@@ -171,39 +149,35 @@ test('(22/12) la création que sa réponse fait encore est laissée à son tour 
 });
 
 // (0.6.551) Brought on screen only where it steals nothing.
-test('(0.6.551) what a turn makes comes on screen only where it steals nothing (mayLead)', async () => {
-  const text = source.replace(/\r\n/g, '\n'),
-    from = text.indexOf('function mayLead('),
-    helpers = text.slice(from, text.indexOf('\n}', from) + 2);
+test('(0.6.551) what a turn makes comes on screen only where it steals nothing (mayLead)', async t => {
   const settings = { open: false },
     document = { activeElement: null },
     state = { view: 'chat', conversationId: 'c', studio: { accepts: name => name !== 'make_film' } },
     context = {
       state,
-      document,
       $: id => (id === 'settings' ? settings : null),
       shownHere: id => state.conversationId === id,
-      spokenText: words => words,
-    };
-  runInNewContext(helpers + '\nthis.mayLead = mayLead;', context);
+    },
+    { mayLead } = creationsDuFil(context);
+  poserLeMonde({ document }, t);
   // From the Chat or the Studio of its conversation it comes on screen; never elsewhere.
-  assert.equal(context.mayLead('c'), true);
+  assert.equal(mayLead('c'), true);
   state.view = 'studio';
-  assert.equal(context.mayLead('c'), true);
-  assert.equal(context.mayLead('other'), false, 'another conversation shown');
+  assert.equal(mayLead('c'), true);
+  assert.equal(mayLead('other'), false, 'another conversation shown');
   for (const view of ['bobine', 'archives', 'models']) {
     state.view = view;
-    assert.equal(context.mayLead('c'), false, view);
+    assert.equal(mayLead('c'), false, view);
   }
   state.view = 'chat';
   settings.open = true;
-  assert.equal(context.mayLead('c'), false, 'the settings open');
+  assert.equal(mayLead('c'), false, 'the settings open');
   settings.open = false;
   // Something being typed in a field: it waits there (an empty field steals nothing).
   document.activeElement = { matches: () => true, value: 'Non, plutôt' };
-  assert.equal(context.mayLead('c'), false);
+  assert.equal(mayLead('c'), false);
   document.activeElement = { matches: () => true, value: ' ' };
-  assert.equal(context.mayLead('c'), true);
+  assert.equal(mayLead('c'), true);
   // Its result read again shows its receipt.
   assert.equal(JSON.parse(studioResult('{"status":"success","run_id":"r"}')).studio, true);
   assert.equal(studioResult('{"status":"denied"}'), '{"status":"denied"}');
@@ -214,23 +188,12 @@ test('(0.6.551) what a turn makes comes on screen only where it steals nothing (
     assert.match(planWords(wrong, true), /^Voici ce que je propose : le Studio montre/);
 });
 
-test('(21/12) a picture sent says its number in the project, never its place in the message', async () => {
-  const node = (tag, className = '', textContent = '') => ({
-      tag,
-      className,
-      textContent,
-      children: [],
-      append(...items) {
-        this.children.push(...items);
-      },
-      setAttribute() {},
-    }),
-    context = { node, state: {}, $: () => node('div'), markReferences: body => body, vignette: img => img };
-  const from = source.indexOf('function userMessage(');
-  runInNewContext(source.slice(from, source.indexOf('/**', from)) + '\nthis.userMessage = userMessage;', context);
-  const article = context.userMessage('Mélange #ref5 et #ref2.', [{ url: 'a', ref: '#ref5' }, { url: 'b', ref: '#ref2' }, { url: 'c' }]);
+test('(21/12) a picture sent says its number in the project, never its place in the message', async t => {
+  const { $ } = poserPage(t),
+    { userMessage } = filDuChat({ $, node, state: {} });
+  const article = userMessage('Mélange #ref5 et #ref2.', [{ url: 'a', ref: '#ref5' }, { url: 'b', ref: '#ref2' }, { url: 'c' }]);
   assert.deepEqual(
-    article.children[0].children.map(figure => figure.children.map(child => child.textContent || child.tag)),
+    article.children[0].children.map(figure => figure.children.map(child => child.textContent || child.querySelector('img').balise)),
     [['img', '#ref5'], ['img', '#ref2'], ['img']],
   );
 });
@@ -327,7 +290,7 @@ test('(21/12) read back while its turn goes on (the page reloaded), the turn goe
         { role: 'tool', tool_call_id: 'b', content: 'ok 1' },
       ],
       { live: true },
-      { lire: async id => ({ id, genre: 'commande', nom: 'shell', arguments: JSON.stringify({ command: 'ls' }), resultat: 'a.png' }) },
+      { api: async route => ({ json: async () => ({ id: route.split('/').at(-1), genre: 'commande', nom: 'shell', arguments: JSON.stringify({ command: 'ls' }), resultat: 'a.png' }) }) },
     ),
     { trace } = [...views.values()].at(-1),
     test = { genre: 'commande', ms: 900, resume: 'npm test', appel: 'b' },

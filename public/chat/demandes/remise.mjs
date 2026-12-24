@@ -147,7 +147,7 @@ export function blocDeRemise(prevu, fichiers, { remettre, laisser }) {
   return blocDesFichiers({ debut: `${oui} ${fichiersDits(prevu).seul ? 'le' : 'les'} `, fin: prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?', reponses }, prevu, fichiers);
 }
 
-/** Les deux gestes qui font partir une réponse, par leur icône (app.js, `takeBack`). */
+/** Les deux gestes qui font partir une réponse, par leur icône (chat/saisie/repartir.mjs, `takeBack`). */
 const PARTIR = { refaire: 'régénérer', ecrit: 'modifier' };
 /**
  * La réponse va partir, et avec elle ce qui remettrait ses fichiers : `annuler()`, `garder()` et `renoncer()`. `geste` : `refaire` ou

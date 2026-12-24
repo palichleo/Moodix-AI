@@ -1,24 +1,19 @@
 /**
- * Une conversation que le serveur, ou une autre fenêtre, écrit pendant que cette page la tient (public/app.js) : rien ne s'écrase,
+ * Une conversation que le serveur, ou une autre fenêtre, écrit pendant que cette page la tient (public/conversations/) : rien ne s'écrase,
  * et le message suivant part. Les vraies fonctions de la page, contre un serveur qui tient les révisions.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
-import { estUneNote } from '../public/chat/remettre.mjs';
-import { withoutCopies } from '../public/session-copies.mjs';
+import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
+import { tourDuServeur } from '../public/chat/tour.mjs';
+import { brouillons } from '../public/conversations/brouillons.mjs';
+import { conversationsDeCote } from '../public/conversations/de-cote.mjs';
+import { enregistrement } from '../public/conversations/enregistrer.mjs';
+import { registre } from '../public/conversations/registre.mjs';
+import { demarrage } from '../public/page/demarrage.mjs';
 import { conversationGardee } from '../public/tours.mjs';
-import { STUDIO_LINE, closedCalls } from '../public/transcript.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 
-const source = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-/** De `debut` à `fin`, qui n'en est pas. */
-function morceau(debut, fin) {
-  const depuis = source.indexOf(debut),
-    jusque = source.indexOf(fin, depuis + 1);
-  assert.ok(depuis >= 0 && jusque > depuis, debut);
-  return source.slice(depuis, jusque);
-}
 const souffle = async () => {
   for (let tour = 0; tour < 20; tour++) await new Promise(setImmediate);
 };
@@ -79,53 +74,23 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
       api,
       $: id => champs[id],
       conversationGardee,
-      closedCalls,
-      withoutCopies,
-      STUDIO_LINE,
-      estUneNote,
       tourVivant: async (_, id) => vu.tours[id] ?? null,
-      crypto,
-      AbortController,
-      console,
-      document: { createDocumentFragment: () => ({}) },
       notice: texte => texte && vu.dites.push(texte),
-      savedUser: message => ({ text: message.content, images: [], videos: [] }),
       rerender: (id, { live = null } = {}) => (vu.redessinee++, new Map([['live', live]])),
       followServerTurn: async (id, tour) => void vu.suivis.push([id, tour.id]),
-      thinkingLevel: niveau => niveau,
-      conversationTitle: texte => texte,
-      noeud: rien,
-      projectUI: { sync: rien, refresh: async () => {} },
+      assetsUI: { quitterLaMaquette: rien },
+      projectUI: { render: rien, sync: rien, refresh: async () => {} },
       tabsUI: { echec: rien, retiree: id => vu.retirees.push(id) },
       refreshHistory: async () => void vu.listes++,
       refreshStatus: async () => void (state.status = { ...state.status, busy: vu.statuts.shift() }),
-      setTimeout,
     };
-  for (const nom of ['updateControls', 'renderAttachments', 'renderHistory', 'rememberConversation', 'setConversationTitle', 'suivreCelleQuiSeFait', 'offerDetached', 'suivreLesAvis', 'nameHere', 'suivreLaSuite'])
+  for (const nom of ['updateControls', 'renderAttachments', 'suivreCelleQuiSeFait', 'offerDetached', 'nameHere', 'suivreLaSuite'])
     contexte[nom] = rien;
-  runInNewContext(
-    [
-      'let historyWrite = Promise.resolve();',
-      morceau('/** Who holds the fields of conversation', '\n/**\n * Why nothing else can be made now'),
-      morceau('/**\n * (21/12) Un tour commence dans la conversation', '\n/**\n * A work begins in the conversation on screen'),
-      morceau('/** (21/12) Une création ou une réponse finie', '/**\n * The take of the Chat being made'),
-      morceau('/**\n * (21/12) Les conversations mises de côté que plus rien ne retient', '\n/**\n * (21/12) La réponse de `talkId` interrompue par vous'),
-      morceau('/** What the message box of the conversation shown holds', '\n/**\n * Whether the conversation set aside may leave the page'),
-      morceau('/**\n * The conversation set aside leaves the page', '\n/** Back to the conversation set aside'),
-      morceau("/**\n * Ce que l'historique a déjà", '\n/** « Mettre à la corbeille »'),
-      morceau('function saveBeforeLeaving(', '\nasync function loadConversation('),
-      morceau('async function mettreEnAttente(', '\n/**\n * (21/12) Une réponse finie avec des messages en attente'),
-      morceau('async function suivreLaReponseQuiVientSeule(', '\n/** The verbs of a creation'),
-      morceau('async function keptByServer(', '\n// (0.6.92: no « ● Studio »'),
-      morceau('/** La conversation `id` dessinée de nouveau', '\n/**\n * The conversation shown, drawn again'),
-      morceau('/** La ligne interne d’une création lancée à la main'.replace('’', "'"), '\n/**\n * Ce que `appel` a donné'),
-      morceau("  state.fil.ecouter('conversation'", '  suivreLesAvis(state.fil);'),
-      // Ouverte à l'instant : la page l'a lue telle que l'historique la garde.
-      "noterGardee('c1', state.archiveSnapshot, state.conversationInstructions, state.projectId);",
-      'Object.assign(this, { saveBeforeLeaving, persistConversation, mettreEnAttente, keptByServer, beginTurn, endTurn });',
-    ].join('\n'),
-    contexte,
-  );
+  poserLeMonde({ document: { createDocumentFragment: () => ({}) } });
+  assembler(contexte, registre, brouillons, enregistrement, conversationsDeCote, messagesQuiAttendent, tourDuServeur, demarrage);
+  contexte.ecouterLesConversations();
+  // Ouverte à l'instant : la page l'a lue telle que l'historique la garde.
+  contexte.noterGardee('c1', state.archiveSnapshot, state.conversationInstructions, state.projectId);
   return { ...contexte, state, serveur, vu, champs, dire: (genre, donnees) => ecoutes[genre](donnees), enregistre: () => vu.envoyes.filter(([route]) => route === 'history/save') };
 }
 // (Les listes de la page viennent de son monde à elle : refaites ici, elles se comparent.)

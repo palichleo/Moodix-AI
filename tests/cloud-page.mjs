@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { accepterLePrix } from '../public/prix.mjs';
+import { creationsALaMain } from '../public/studio/creer.mjs';
 import { attendre, poserPage } from './fixtures/page.mjs';
 
 const demande = (plus = {}) => ({
@@ -77,21 +78,14 @@ test('refusée, ou la fenêtre fermée : non ; arrêtée avant la réponse, elle
   assert.equal(fenetre.ouverte, false);
 });
 
-/** `runInStudio` de app.js, avec une page et un serveur d'essai. */
-async function lanceurDuStudio(deps) {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    debut = source.indexOf('async function runInStudio('),
-    corps = source.slice(debut, source.indexOf('\n}', debut) + 2);
-  assert.ok(debut >= 0);
-  return new Function(...Object.keys(deps), `${corps}\nreturn runInStudio;`)(...Object.values(deps));
-}
+/** `runInStudio` (studio/creer.mjs), avec une page et un serveur d'essai. */
+const lanceurDuStudio = deps => creationsALaMain(deps).runInStudio;
 
 test('une création CLOUD lancée du Studio : toujours la fenêtre du prix, et son accord part avec elle', async t => {
   const { $ } = monter(t),
     partis = [],
     creations = [];
-  const runInStudio = await lanceurDuStudio({
-    accepterLePrix,
+  const runInStudio = lanceurDuStudio({
     api: async (route, body) => {
       partis.push([route, body]);
       return { json: async () => ({ id: 'job' }) };

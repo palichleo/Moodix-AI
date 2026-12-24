@@ -1,29 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { runInNewContext } from 'node:vm';
+import { restauration } from '../public/conversations/restaurer.mjs';
+import { arret } from '../public/fenetre/arret.mjs';
+import { poserLeMonde } from './fixtures/moodix.mjs';
 
-test('the page goes on when the conversation of before cannot be taken back, and says so (0.6.287)', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    from = source.indexOf('async function restoreUpdate()'),
-    body = source.slice(from, source.indexOf('/**', from));
+test('the page goes on when the conversation of before cannot be taken back, and says so (0.6.287)', async t => {
+  // Une session telle que le serveur la rend : sa conversation, sans message.
+  const entiere = ({ prompt, aside, asides, ...plus }) => ({
+      messages: [],
+      archiveSnapshot: null,
+      images: [],
+      conversationId: prompt,
+      prompt,
+      ...plus,
+      ...(aside && { aside: entiere(aside) }),
+      ...(asides && { asides: asides.map(entiere) }),
+    }),
+    rien = () => {};
+  poserLeMonde({ document: { createDocumentFragment: () => ({ append: rien }) } }, t);
   const page = routes => {
-    const seen = { notices: [], calls: [], restored: [], revenues: [], band: 0, live: { textContent: '' } };
+    const champs = { 'live-status': { textContent: '' }, prompt: { value: '' }, messages: { childNodes: [], replaceChildren: rien } },
+      state = { historyItems: [], miseAJour: { installeeDite: () => seen.band++, revenue: raison => seen.revenues.push(raison) } },
+      seen = {
+        notices: [],
+        calls: [],
+        revenues: [],
+        band: 0,
+        live: champs['live-status'],
+        // Ce qui est revenu : les conversations de côté, puis celle de la page.
+        get restored() {
+          return [...[...(state.asides?.values() ?? [])].map(aside => 'aside ' + aside.draft.text), ...(state.reprise ? ['session ' + champs.prompt.value] : [])];
+        },
+      };
     const context = {
       api: async route => {
         seen.calls.push(route);
         if (routes[route] instanceof Error) throw routes[route];
-        return { json: async () => routes[route] };
+        return { json: async () => (route === 'updates/session' && routes[route] ? entiere(routes[route]) : routes[route]) };
       },
-      restoreAside: aside => seen.restored.push('aside ' + aside.prompt),
-      restoreSession: saved => seen.restored.push('session ' + saved.prompt),
       notice: text => seen.notices.push(text),
-      brouillonsDeRetour: brouillons => brouillons,
-      state: { miseAJour: { installeeDite: () => seen.band++, revenue: raison => seen.revenues.push(raison) } },
-      $: () => seen.live,
+      state,
+      $: id => champs[id],
+      contextMeter: { schedule: rien },
     };
-    runInNewContext(body, context);
-    return { seen, restore: () => context.restoreUpdate() };
+    for (const nom of ['renderTranscript', 'turnActions', 'unsentNote', 'sansReponse', 'setConversationTitle', 'tabLine', 'renderAttachments', 'updateControls', 'renderHistory', 'scrollToBottom', 'suivreCelleQuiSeFait', 'offerDetached'])
+      context[nom] = rien;
+    return { seen, restore: restauration(context).restoreUpdate };
   };
   const kept = { prompt: 'brouillon', aside: { prompt: 'de côté' } };
 
@@ -63,10 +85,7 @@ test('the page goes on when the conversation of before cannot be taken back, and
   assert.deepEqual(several.seen.restored, ['aside une', 'aside deux', 'session ici']);
 });
 
-test('a restart that never happened gives up the copy it kept for the page (0.6.357)', async () => {
-  const source = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    from = source.indexOf('async function restartApplication('),
-    body = source.slice(from, source.indexOf('\n}\n', from) + 3);
+test('a restart that never happened gives up the copy it kept for the page (0.6.357)', async t => {
   // `answers`: what /api/bootstrap says at each look (a token, or nothing: no instance answers then).
   const page = answers => {
     const seen = { calls: [], notices: [], barre: [], rendues: [], reloaded: 0, looks: 0 },
@@ -77,13 +96,11 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
       $: () => node,
       // (0.6.800) What the settings hold in hand is kept before the restart: nothing here.
       settingsKept: async () => {},
-      // (24/12) La bobine aussi ; et un refus se dit dans les Paramètres, dans l’avis une fois fermés, comme ici.
-      bobineGardee: async () => {},
+      // (24/12) Un refus se dit dans les Paramètres, dans l’avis une fois fermés, comme ici.
       settingsRefused: error => seen.notices.push(error.message),
       updateControls() {},
       persistConversation: async () => true,
-      historyWrite: Promise.resolve(),
-      compactSession: value => value,
+      historiqueEcrit: async () => {},
       sessionOfPage: () => ({ prompt: 'brouillon' }),
       api: async route => {
         seen.calls.push(route);
@@ -92,21 +109,21 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
       notice: text => seen.notices.push(text),
       rendreLaSession: async (token, session, restarted) => seen.rendues.push([token, session.prompt, restarted]),
       rechargerApres: () => seen.reloaded++,
+    };
+    poserLeMonde({
       // Each wait of the page is 30 s of its clock: four looks before its two minutes are over.
       setTimeout: done => {
         now += 30000;
         done();
       },
       Date: { now: () => now },
-      AbortSignal,
       fetch: async () => {
         const token = answers[Math.min(seen.looks++, answers.length - 1)];
         if (!token) throw new TypeError('fetch failed');
         return { json: async () => ({ token }) };
       },
-    };
-    runInNewContext(body, context);
-    return { seen, restart: () => context.restartApplication() };
+    }, t);
+    return { seen, restart: arret(context).restartApplication };
   };
   // The launcher was refused, or gave up: the same instance answers to the end. Its copy stayed, and the next
   // loading of the page took back an older conversation, « Application redémarrée. Conversation restaurée. ».

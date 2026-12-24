@@ -5,7 +5,6 @@
 import { regarder } from './dessin.mjs';
 import { releveDit } from './releve.mjs';
 
-export const memeEcran = (a, b) => a?.largeur === b?.largeur && a?.hauteur === b?.hauteur;
 /** Son image à cette taille d'écran ; `sinon` : une autre fait l'affaire. */
 export const imageDe = (version, { largeur, hauteur } = {}, sinon = false) =>
   version?.images?.[`${largeur}x${hauteur}`] ?? (sinon ? Object.values(version?.images ?? {})[0] : '') ?? '';

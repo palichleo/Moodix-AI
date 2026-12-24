@@ -61,6 +61,23 @@ Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne v
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
 Rien d'autre n'ouvre un WebGL, sauf le fond et le plateau 3D. Le fond suit la page tout seul (`vivant/fond.mjs`).
 
+## Les parties de la page
+
+Ce que la page fait elle-même (ouvrir une conversation, envoyer un message, changer de lieu…) est rangé par domaine, une fonction
+par module, 400 lignes au plus : `conversations/`, `chat/fil/`, `chat/saisie/`, `parametres/`, `studio/gestes.mjs`… `app.js` les pose
+l'une après l'autre, chacune après celles dont elle se sert ; il ne garde que l'état et le branchement.
+
+```js
+export function corbeille(moodix) {
+  const { $, state, api, notice } = moodix;      // ce qu'elle reçoit des parties posées avant elle
+  async function putInBin(target) { … moodix.libraryUI.refresh(); }   // `moodix.nom` : ce qui n'existe qu'après elle
+  return { putInBin };                           // ce qu'elle rend aux autres
+}
+```
+
+Ce qui n'a besoin de rien de la page est exporté tel quel, à côté. Un essai donne à une partie ce qu'elle reçoit
+(`assembler`, `tests/fixtures/moodix.mjs`) ; il ne lit jamais son texte. `tests/parties.mjs` : rien n'est demandé qui n'existe pas.
+
 ## Ajouter un lieu
 
 1. `lieu/lieu.mjs` et `lieu/lieu.css` ; la racine porte `.neuf` et une classe à lui, et tout son CSS part de cette classe

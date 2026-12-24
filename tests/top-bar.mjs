@@ -1,23 +1,24 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
-import * as sessionCopies from '../public/session-copies.mjs';
+import { vues } from '../public/fenetre/vues.mjs';
+import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 
 // The top bar of « Salle obscure » (0.6.0), which takes the place of the sidebar (sidebar-rows.mjs
 // before): what those tests checked of the places, the library and the model, now on the top bar.
-const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+/** La page, hors de vue : elle change de lieu d'un coup. */
+function poserLaPage(t, plus = {}) {
+  const document = { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden', ...plus };
+  poserLeMonde({ document }, t);
+  return document;
+}
 
-test('a page of its own: the conversation kept first, then the library on screen, on a project or on all', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = { status: {}, view: 'chat' },
+test('a page of its own: the conversation kept first, then the library on screen, on a project or on all', async t => {
+  const state = { status: {}, view: 'chat' },
     shown = [];
   let rendered = 0;
   const context = {
     libraryUI: { show: options => shown.push(options) },
-    ...sessionCopies,
     state,
-    document: { body: { dataset: { chat: 'open' } } },
     $: () => ({ setAttribute() {} }),
     updateControls() {},
     notice() {},
@@ -28,19 +29,16 @@ test('a page of its own: the conversation kept first, then the library on screen
     requestSettingsClose: action => action(),
     projectUI: { render: () => rendered++ },
   };
-  runInNewContext(
-    source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
-      ';this.page=showLibrary;',
-    context,
-  );
-  await context.page();
+  const { body } = poserLaPage(t, { body: { dataset: { chat: 'open' } } });
+  const { showLibrary } = vues(context);
+  await showLibrary();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(state.view, 'library');
   assert.equal(state.libraryProject, 'all');
   assert.equal(rendered, 1);
-  assert.equal(context.document.body.dataset.chat, undefined);
+  assert.equal(body.dataset.chat, undefined);
   // On a project: the library on it.
-  await context.page({ project: 'p1' });
+  await showLibrary({ project: 'p1' });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(state.view, 'library');
   assert.equal(state.libraryProject, 'p1');
@@ -51,16 +49,15 @@ test('a page of its own: the conversation kept first, then the library on screen
   // (0.6.841, Léo le 05/12) From the Studio, the small window of the conversation stays open over the Archives (it
   // was folded on the way); from the Chat, above, there is none.
   state.view = 'studio';
-  context.document.body.dataset.chat = 'open';
-  await context.page();
+  body.dataset.chat = 'open';
+  await showLibrary();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(state.view, 'library');
-  assert.equal(context.document.body.dataset.chat, 'open');
+  assert.equal(body.dataset.chat, 'open');
 });
 
-test('(0.6.942) a tab lights at the press, not once the page has changed; one pressed while the Archives open comes after them', async () => {
-  const source = await read('app.js'),
-    parts = {},
+test('(0.6.942) a tab lights at the press, not once the page has changed; one pressed while the Archives open comes after them', async t => {
+  const parts = {},
     $ = id =>
       (parts[id] ??= {
         attributes: {},
@@ -78,27 +75,22 @@ test('(0.6.942) a tab lights at the press, not once the page has changed; one pr
     views = [];
   let kept;
   const context = {
-    ...sessionCopies,
     state,
     $,
-    document: { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden' },
     libraryUI: { show() {} },
     studioUI: {},
-    queueMicrotask,
-    updateControls: () => state.placeAsked && context.asked(),
+    updateControls: () => state.placeAsked && context.goAsked(),
     notice() {},
     sayInput() {},
-    refreshFilms() {},
+    scrollToBottom() {},
     assetsUI: { flush: async () => true },
     dejaGardee: () => false,
     persistConversation: () => new Promise(resolve => (kept = resolve)),
     requestSettingsClose: action => action(),
     projectUI: { render: () => views.push(state.view), held: () => Boolean(state.loadingHistory) },
   };
-  runInNewContext(
-    source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) + ';this.asked=goAsked;',
-    context,
-  );
+  poserLaPage(t);
+  assembler(context, vues);
   // The Archives pressed, the conversation being kept: their tab already, the page still the Studio.
   $('library-open').onclick();
   await tick();
@@ -118,9 +110,8 @@ test('(0.6.942) a tab lights at the press, not once the page has changed; one pr
   assert.deepEqual([current(), state.view], [['chat'], 'chat']);
 });
 
-test('(21/12) in the Archives, the button keeps its word, their icon and the tabs lead back to the face left', async () => {
-  const source = await read('app.js'),
-    parts = {},
+test('(21/12) in the Archives, the button keeps its word, their icon and the tabs lead back to the face left', async t => {
+  const parts = {},
     $ = id =>
       (parts[id] ??= {
         attributes: {},
@@ -138,17 +129,14 @@ test('(21/12) in the Archives, the button keeps its word, their icon and the tab
     state = { status: {}, view: 'studio', screensRead: true, conversationId: 'a' },
     asked = [];
   const context = {
-    ...sessionCopies,
     state,
     $,
-    document: { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden' },
     libraryUI: { show() {} },
     studioUI: { bobine: () => ({ desk: () => null }), open: async () => {} },
-    queueMicrotask,
     updateControls() {},
     notice() {},
     sayInput() {},
-    refreshFilms() {},
+    scrollToBottom() {},
     assetsUI: { flush: async () => true },
     dejaGardee: () => false,
     persistConversation: async () => true,
@@ -159,17 +147,13 @@ test('(21/12) in the Archives, the button keeps its word, their icon and the tab
       state.conversationId = id;
       if (!behind) state.view = 'chat';
     },
-    goHome: project => asked.push(['accueil', project]),
     newConversation: async (project, { behind = false } = {}) => {
       asked.push([project, behind]);
       state.conversationId = null;
     },
   };
-  // (Up to the logo, whose goHome is told here.)
-  runInNewContext(
-    source.slice(source.indexOf('function showLibrary('), source.indexOf('/**\n * The logo, from any view')) + ';this.open=openInFace;this.back=backFromLibrary;',
-    context,
-  );
+  poserLaPage(t);
+  const { openInFace, backFromLibrary } = vues(context);
   const archives = async () => {
     $('library-open').onclick();
     await tick();
@@ -182,26 +166,24 @@ test('(21/12) in the Archives, the button keeps its word, their icon and the tab
   await archives();
   assert.deepEqual([state.view, word(), tip()], ['library', 'studio', 'Revenir au Chat']);
   // A tab, from the Archives left for from the Chat: as before.
-  await context.open('b');
+  await openInFace('b');
   assert.deepEqual(asked.splice(0), [['b', false]]);
   // Left from the Studio: the conversation changes behind the Archives, then the Studio comes; a new one too.
   state.view = 'studio';
   await archives();
-  await context.open('c');
+  await openInFace('c');
   assert.deepEqual([asked.splice(0), state.view], [[['c', true]], 'studio']);
   await archives();
-  await context.open(null, 'p1');
+  await openInFace(null, 'p1');
   assert.deepEqual([asked.splice(0), state.view], [[['p1', true]], 'studio']);
   // Opened straight in the Archives, no face left: the Chat.
   Object.assign(state, { view: 'library', face: undefined });
-  context.back();
+  backFromLibrary();
   await tick();
   assert.equal(state.view, 'chat');
 });
 
-test('the accueil is a new conversation in the project in hand, from any view (16/11)', async () => {
-  const app = await read('app.js'),
-    source = app.slice(app.indexOf('function goHome('), app.indexOf('// (0.6.588) Asked by the window of Moodix'));
+test('the accueil is a new conversation in the project in hand, from any view (16/11)', async t => {
   for (const [view, libraryProject, project] of [
     ['studio', undefined, 'p1'],
     ['chat', undefined, 'p1'],
@@ -213,31 +195,28 @@ test('the accueil is a new conversation in the project in hand, from any view (1
       done = [];
     const context = {
       state,
-      document: { body: { dataset: { chat: 'open' } } },
+      $: () => ({ setAttribute() {} }),
       requestSettingsClose: run => run(),
-      switchView: async (kind, apply) => {
-        done.push(['view', kind]);
-        apply();
-      },
-      projectUI: { render() {} },
+      // (Le lieu changé : la barre l'apprend.)
+      projectUI: { render: () => done.push(['view', state.view]) },
       updateControls() {},
       newConversation: async into => done.push(['new', into]),
     };
-    runInNewContext(source + '\nthis.goHome = goHome;', context);
-    context.goHome();
+    const { body } = poserLaPage(t, { body: { dataset: { chat: 'open' } } }),
+      { goHome } = vues(context);
+    goHome();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(done, [['view', 'chat'], ['new', project]], view);
     // « + Nouvelle conversation » of the Pellicule: the welcome in the project it names.
     done.length = 0;
     state.view = view;
-    context.goHome('p3');
+    goHome('p3');
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(done, [['view', 'chat'], ['new', 'p3']], view + ', a project named');
     assert.equal(state.view, 'chat');
-    assert.equal(context.document.body.dataset.chat, undefined, 'the chat of the Studio is folded');
+    assert.equal(body.dataset.chat, undefined, 'the chat of the Studio is folded');
   }
   // Nothing while the application updates or closes.
-  const busy = { state: { view: 'studio', updating: true }, requestSettingsClose: () => assert.fail('not while it updates') };
-  runInNewContext(source + '\nthis.goHome = goHome;', busy);
-  busy.goHome();
+  const busy = { state: { view: 'studio', updating: true }, $: () => ({}), requestSettingsClose: () => assert.fail('not while it updates') };
+  vues(busy).goHome();
 });

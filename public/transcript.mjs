@@ -88,7 +88,7 @@ export const FAILED_SETTLED =
 const inJSON = text => JSON.stringify(text).slice(1, -1);
 /**
  * What is left of the message that showed the model the copies of a take (« analyser les images ») once
- * the user has written again (0.6.342): its copies are for its turn (app.js, archiveMessages; the disk
+ * the user has written again (0.6.342): its copies are for its turn (chat/tour.mjs, archiveMessages; the disk
  * never keeps them), and « Voici les copies réduites… » was read at every later message with none there.
  */
 export const COPIES_SETTLED =

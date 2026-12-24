@@ -230,7 +230,7 @@ export function saysGo(text) {
 /**
  * (0.6.558, relecture A3) An accord alone: « Oui. », « OK. », « D’accord. », « Ouais. », « Parfait. ». To a proposal
  * that waits without a question, it is a « vas-y » (answered so, it was declined); to a question, it is the answer
- * (app.js, sendMessage).
+ * (chat/saisie/envoyer.mjs, sendMessage).
  */
 const YES =
   /^(?:oui|ouais|ok|okay|d[’']accord|parfait|bien sûr)(?:[\s,]+(?:oui|ok|d[’']accord|merci|parfait))*[\s.!…]*$/iu;
