@@ -81,6 +81,7 @@ impl Monde {
             lanceur: None,
             messager: None,
             ecoute: None,
+            temoin: None,
         };
         self.boite
             .appeler(NOM, &arguments.to_string(), &contexte)

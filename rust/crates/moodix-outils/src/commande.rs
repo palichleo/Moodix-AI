@@ -70,6 +70,15 @@ enum Fin {
     Arret,
 }
 
+/// Ce qui reste à regarder une fois la commande finie (`changements::Temoin::commande`).
+type Finie = Option<Box<dyn FnOnce() + Send>>;
+
+async fn regarder(finie: Finie) {
+    if let Some(finie) = finie {
+        let _ = tokio::task::spawn_blocking(finie).await;
+    }
+}
+
 /// Ce que le modèle sait de l'outil. `continue_` : une commande peut continuer après sa réponse.
 fn description(interprete: &Interprete, continue_: bool) -> Spec {
     let systeme = if cfg!(windows) {
@@ -170,6 +179,8 @@ impl Lancer {
             Some(_) | None => None,
         };
         let powershell = self.interprete.est_powershell();
+        let lecture_seule =
+            proche && self.interprete.se_lit() && ne_fait_que_lire(&saisie.command, powershell, &dossier);
         contexte
             .obtenir(Demande {
                 outil: self.spec.nom.clone(),
@@ -177,14 +188,19 @@ impl Lancer {
                 detail: self.dite(&saisie.command, &dossier),
                 lieu,
                 chemin: dossier.clone(),
-                lecture_seule: proche
-                    && self.interprete.se_lit()
-                    && ne_fait_que_lire(&saisie.command, powershell, &dossier),
+                lecture_seule,
                 supprime: peut_effacer(&saisie.command, powershell),
                 continue_: pour_durer.is_some(),
                 ecrit: None,
+                deplacements: None,
             })
             .await?;
+        // Ce qu'elle fait de ce que la réponse avait déjà changé se regarde avant et après elle, hors du fil des demandes.
+        let temoin = contexte.temoin.clone().filter(|_| !lecture_seule);
+        let finie: Finie = match temoin {
+            Some(temoin) => tokio::task::spawn_blocking(move || temoin.commande()).await.ok(),
+            None => None,
+        };
         let partie = self.partir(&saisie.command, &dossier).await?;
         match pour_durer {
             Some((acces, place)) => {
@@ -197,9 +213,15 @@ impl Lancer {
                         return Err(raison);
                     }
                 };
-                self.laisser_tourner(acces, &programme, contexte).await
+                let rendu = self.laisser_tourner(acces, &programme, contexte).await;
+                // Il tourne peut-être encore : ce qu'il changera plus tard n'est plus regardé.
+                regarder(finie).await;
+                rendu
             }
-            None => self.attendre(&saisie.command, &dossier, partie, delai, contexte).await,
+            None => {
+                self.attendre(&saisie.command, &dossier, partie, delai, finie, contexte)
+                    .await
+            }
         }
     }
 
@@ -243,6 +265,7 @@ impl Lancer {
         dossier: &Path,
         mut partie: Partie,
         delai: u64,
+        finie: Finie,
         contexte: &Contexte<'_>,
     ) -> Result<Rendu, Echec> {
         let page = partie.page;
@@ -273,6 +296,7 @@ impl Lancer {
                     if let Some(ecoute) = contexte.ecoute {
                         en_direct.dire(&ecrits, true, ecoute);
                     }
+                    regarder(finie).await;
                     return Ok(rendu);
                 }
                 Err(echec) => {
@@ -296,6 +320,11 @@ impl Lancer {
         };
         for lecteur in lecteurs {
             let _ = tokio::time::timeout(DERNIERES_LIGNES, lecteur).await;
+        }
+        // Réussie, ratée, arrêtée ou au bout de son temps : elle ne touche plus à rien.
+        if finie.is_some() {
+            enfant.attendre_arbre(DERNIERES_LIGNES).await;
+            regarder(finie).await;
         }
         if matches!(fin, Fin::Arret) {
             return Err(Echec::new("Command stopped by the user."));

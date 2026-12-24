@@ -65,6 +65,7 @@ impl Essai {
             lanceur: None,
             messager: None,
             ecoute: None,
+            temoin: None,
         };
         let sortie = match self.boite.appeler(nom, &arguments.to_string(), &contexte).await {
             Ok(sortie) => sortie,

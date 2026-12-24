@@ -14,7 +14,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches | core | 1, 2 |
 | `moodix-essais` | ce que les bancs d'essai partagent (le dossier temporaire effacé à la fin du fil, l'attente d'un état, des ports à eux) ; dépendance d'essai seulement, rien dans le programme | — | — |
 | `moodix-net` | le client HTTP partagé (reqwest, rustls avec ring, racines du système ; https seulement, http vers 127.0.0.1 pour les essais), les téléchargements qui reprennent (`.partie`, `Range` + `If-Range`) et se vérifient (SHA-256) | core | 3, 4 |
-| `moodix-machine` | cartes, mémoire, disque, processus liés à Moodix, fichiers et dossiers du système, où mène un chemin écrit dans une réponse (`chemins` ; `POST /api/chemins/dossier` n’ouvre que des dossiers) | core | 3, 4 |
+| `moodix-machine` | cartes, mémoire, disque, processus liés à Moodix, fichiers et dossiers du système, renommer sans jamais écraser (`renommer`), où mène un chemin écrit dans une réponse (`chemins` ; `POST /api/chemins/dossier` n’ouvre que des dossiers) | core | 3, 4 |
 | `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine, net | 3 |
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
@@ -24,7 +24,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
 | `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets), outils d'agent compris | core, store, engines, net, agent, create, outils | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
-| `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
+| `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer`, `moodix lire-pdf` | server, app | 1, 8 |
 | `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
 | `moodix-setup` | l'installeur (fenêtre wry ou terminal), le lanceur, les paquets, les manifestes signés, les mises à jour, réparer, désinstaller ; il configure le Moodix installé (sa base : moteur et modèle du chat, connexions en ligne) | core, machine, net, store, models, engines, media, distants | 9 |
 
@@ -130,6 +130,7 @@ Ce qui change, décidé :
 - Une erreur dit aussi son code : `{"error": "<phrase d'origine>", "code": "<clé>"}` (et `busy`, `stale`, `held`
   comme avant). Le juge ignore `code`.
 - Nouvelle route `GET /api/events` (le fil d'événements, § 6).
+- Nouvelles routes `GET /api/changements/{conversation}`, `GET …/{reponse}?sens=`, `POST …/{reponse}/remettre` et `/retablir` (§ 7, « Revenir en arrière »).
 - La page : toute la page de `public/` d'un type connu (html, js, mjs, css, svg, ico, png, woff2, ttf) est servie,
   `index.html` à `/` seulement, les licences (`.txt`, `.LICENSE`) non ; plus de liste à tenir dans le serveur. Les
   fichiers sont lus au lancement et gardés : la page reste celle du serveur jusqu'à son arrêt.
@@ -509,6 +510,14 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent. Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
   document fait répéter ou garder se compte (`Lecteur::garder`). Essais : `moodix-outils/tests/documents.rs`.
+- Lire un PDF (24/12, `moodix-outils/src/document/pdf.rs`) : reconnu à `%PDF-`, son texte est tiré par `pdf-inspector` dans
+  un programme à part, Moodix relancé (`moodix lire-pdf <fichier>`, caché), qui répond sur sa sortie : cette bibliothèque
+  peut planter ou épuiser la mémoire sur un fichier piégé. Bornes : un quart de la mémoire vive, entre 384 Mio et 1 Gio
+  (`processus::borner_ma_memoire`), 60 s, 256 Mio de fichier, 10 Mo de texte, un fil, deux lectures à la fois. Les derniers
+  textes (24 Mio) restent en mémoire tant que leur fichier ne change pas ; rien sur le disque. Son Markdown n'est pas pris :
+  il mélangeait les lignes d'une facture. La mise en page est la nôtre (`pdf/disposition`), à partir de la place de chaque
+  mot : des colonnes alignées par des espaces, et deux colonnes d'article lues l'une après l'autre. Une page numérisée se
+  dit, sans être lue. Essais : `moodix-outils/tests/pdf.rs`.
 - Lire une page du web (21/12, recherche-web-plan.md, étape 1) : l'outil `webfetch` (`moodix-outils/src/web/`, texte
   d'OpenCode) passe par `moodix_net::toile`, le seul client qui joint un site choisi par le modèle : http(s) sans
   identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
@@ -527,7 +536,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   sa goutte, `frise.mjs`, la durée, les mots par seconde), les lignes de ses étapes (`etapes.mjs` : ce que chacune dit ;
   `ligne.mjs` : son dessin) et ce qu'elles ouvrent (`contenu.mjs`, `puits.mjs`, `appels.mjs`, `web.mjs`). Repliée, une
   seule ligne : l'étape en cours ; un clic sur la ligne de MOODIX l'ouvre. Relue, elle vient des `etapes` gardées avec
-  les messages du tour. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`.
+  les messages du tour. Dès qu'un outil de l'agent s'écrit, son étape se montre et la réflexion finit (`conduite/appel_ecrit.rs`) ; elle
+  n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,
@@ -541,7 +551,8 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   message qui attendait dans la boîte.
 - Le fil dit `tour` (`{id, conversationId, quoi, …}` : `etat` avec la vue du tour, `morceau` (chaque morceau du modèle,
   tel que `/api/chat` le relayait), `attend-modele`, `texte`, `note`, `suite` (un nouveau bloc de la réponse),
-  `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`), `conversation` (`{id, revision,
+  `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`, `etape` (le modèle écrit l'appel d'un outil : la vue
+  du tour, sans toucher à ses mots)), `conversation` (`{id, revision,
   title}` après chaque écriture) et `prise` (un avis posé).
 - La conversation est écrite par le serveur seul pendant un tour : la page qui le suit ne l'enregistre pas
   (`serverTurns`). Écrite quand même ailleurs entre-temps (un autre onglet), le tour la récrit à sa révision du moment ;
@@ -594,6 +605,24 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   liste lue par une conversation ne change pas pour les dossiers qu'elle fait elle-même : le modèle relirait tout. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
+- Revenir en arrière (24/12, `moodix_outils::changements` et `remettre`, `moodix_store::changements`, `moodix_boucle::changements`,
+  `conduite/remise.rs`) : ce que `write`, `edit` et `move` changent est annoncé AVANT, avec l'ancien contenu, puis confirmé ; une
+  annonce sans suite se lit sur le disque, jamais supposée. Toute écriture passe par `octets::ecrire`, donc par là. Gardé dans
+  `history/<conversation>/changements/` (`journal.jsonl`, `objets/<sha256>`), parti avec elle : 10 Mo par contenu, 256 Mo en tout,
+  les plus anciens d'abord. Ce qui ne se garde pas n'arrête pas le travail : le fichier « ne pourra pas revenir ». Une réponse est
+  un tour ; ce qu'écrit un sous-agent compte pour celle qui l'a lancé. Une commande n'est pas suivie,
+  seulement notée ; à sa fin, Moodix regarde ce qu'elle a laissé de ce que la même réponse avait déjà changé (taille et date
+  d'abord). Ce qui avait changé avant qu'elle parte n'est pas d'elle.
+- Remettre défait les changements d'une réponse, le dernier d'abord : un fichier seulement s'il a encore le contenu que Moodix, ou
+  une commande d'après, y a laissé, une place seulement si elle est libre, et rien de ce qui en dépend sinon. Ce qui disparaît du disque est gardé d'abord,
+  faute de quoi rien n'est fait. Une remise est un changement comme un autre : « Rétablir » la défait. Refusé pendant qu'une réponse
+  de la conversation travaille ou attend ; un message envoyé pendant une remise part après elle. Le modèle l'apprend par une note
+  interne au bout de la conversation (`changements/note.rs`), gardée quand on régénère.
+  `GET …/{reponse}?sens=` prévoit la même remise sans rien toucher : le même code, sur un disque imaginé (`moodix_outils::couche`).
+- `move` (24/12, `moodix_outils::deplacer`) : une liste de déplacements, un seul accord, jamais d'écrasement (le système le garantit).
+  L'accord doit valoir pour chaque endroit de la liste (`Demande::deplacements`) ; c'est le nom qui bouge, donc son dossier qui
+  compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas. « Toujours »
+  y retient le dossier à retenir qui contient tous les autres, s'il y en a un. Complet et essayé, mais pas offert : `avec_les_deplacements`, que rien n'appelle avant la mesure de ses textes.
 - Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML autonome. Chaque version
   montrée est gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change
   jamais. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
@@ -607,8 +636,13 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   maquette : seuls les champs attendus sont lus, chaque texte tenu sur une ligne et coupé ; rien n'y accorde quoi que ce soit.
 - À l'écran, le fil n'a que l'image fixe de la dernière version, un bloc par fichier et par réponse (`public/chat/apercu/bloc.mjs`). La
   maquette vivante s'ouvre dans la vue des prises (`public/prises/maquette.mjs`), une seule à la fois : ce n'est pas une prise, elle
-  n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. `GET …/{numero}/code` rend le
+  n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. Une nouvelle version arrive : la
+  vue la suit si l'on regardait la plus récente, ou celle qu'est devenu le fichier après un retour ; sinon elle reste où elle est
+  (`public/prises/maquette-suite.mjs`). `GET …/{numero}/code` rend le
   fichier gardé, `POST …/{numero}/dossier` ouvre le dossier que la version a noté, jamais un chemin donné par la page.
+- Un formulaire de maquette (24/12) : l'enfermement n'a pas `allow-forms`, et le navigateur arrête l'envoi sans prévenir la page.
+  `sonde.js` fait le reste : champ réclamé, événement `submit`, fenêtre `method="dialog"` fermée. Rien ne sort. Avec `allow-forms`, une
+  maquette qui boucle après un clic sur « Envoyer » tournait encore neuf secondes après sa fermeture (mesuré, Brave et Edge 159).
 - Une maquette qui tourne sans fin (`public/chat/apercu/cadre.mjs`) : le navigateur fait tourner toutes les maquettes ensemble, à part
   de la page. Muette cinq secondes, elle est fermée et notée : elle ne se rouvre pas seule. Un cadre vide (`/apercu/vide`) ouvert puis
   fermé fait lâcher au navigateur celle qui boucle ; attendre sans lui ne suffit pas (mesuré avec Chromium 159).
@@ -777,7 +811,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   dossier de configuration (`%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`) :
   commun à la machine et réécrit par chaque installation, il ne sert plus qu'aux installations d'avant et à l'installeur,
   et une désinstallation ne le retire que s'il désigne la sienne ; sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
-  Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations, et `output/bobines/` : les fichiers que les
+  Dedans : `moodix.sqlite`, `history/` (pièces jointes, versions des maquettes, changements de l'agent), `output/` (créations, et `output/bobines/` : les fichiers que les
   bobines gardent d'elles-mêmes, comme avant), `output-manifests/` (les fiches du moteur), `thumbnails/` (vignettes,
   films des prises), `montages/<projet>/sons/` (les sons apportés pour les bobines, comme avant),
   `engines/ffmpeg/<version>/` (FFmpeg téléchargé, étape 7), `tmp/` (ce qui passe le temps d'un travail), `workflow/`, `journaux/`,

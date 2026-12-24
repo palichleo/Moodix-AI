@@ -97,6 +97,52 @@ test('« Fermer » de la barre : la fenêtre ne se ferme pas tant que la page di
   assert.equal(faits.length, 2);
 });
 
+test('Alt+F4, la barre des tâches : la même question que la croix, jamais deux fois ; en échec ou muette, rien ne retient la fenêtre', async () => {
+  const boutons = {},
+    faits = [],
+    questions = [];
+  let heure = 10_000;
+  const doc = {
+      documentElement: { dataset: { fenetre: 'cadre' } },
+      getElementById: id => (boutons[id] ??= { dataset: {}, setAttribute() {}, addEventListener() {} }),
+      hasFocus: () => true,
+    },
+    win = { addEventListener() {}, MutationObserver: class { observe() {} }, __TAURI__: { window: { getCurrentWindow: () => ({ close: () => faits.push(win.moodixFermeture()) }) } } };
+  setupWindowBar({
+    doc,
+    win,
+    maintenant: () => heure,
+    questionOuverte: () => questions.length > 0,
+    avantDeFermer: () => new Promise((oui, non) => questions.push({ repondre: dit => (questions.pop(), oui(dit)), rater: () => (questions.pop(), non(new Error('non'))) })),
+  });
+  const attendre = () => new Promise(setImmediate),
+    demander = async () => {
+      const dit = win.moodixFermeture();
+      await attendre();
+      return dit;
+    };
+  // Un mot, tout de suite ; la question y est, elle n'est pas reposée.
+  assert.deepEqual([await demander(), questions.length, await demander(), questions.length], ['posee', 1, 'ouverte', 1]);
+  questions[0].repondre(false);
+  await attendre();
+  assert.deepEqual([faits, await demander()], [[], 'posee']);
+  // Oui : la fenêtre se ferme, et redemande à la page en le faisant.
+  questions[0].repondre(true);
+  await attendre();
+  assert.deepEqual([faits, win.moodixFermeture()], [['acceptee'], 'acceptee']);
+  // Restée ouverte (une création) puis rouverte : un oui d'avant ne vaut plus.
+  heure += 5000;
+  assert.equal(await demander(), 'posee');
+  questions[0].rater();
+  await attendre();
+  assert.deepEqual(faits, ['acceptee', 'acceptee'], 'la question en échec : fermée');
+  // La croix d'abord, Alt+F4 ensuite : une seule question.
+  heure += 5000;
+  void boutons['window-close'].onclick();
+  await attendre();
+  assert.deepEqual([win.moodixFermeture(), questions.length], ['ouverte', 1]);
+});
+
 test('dans un navigateur, ou sans fenêtre de Moodix, la barre ne commande rien', () => {
   const doc = { documentElement: { dataset: {} }, getElementById: () => ({}) };
   assert.equal(setupWindowBar({ doc, win: {} }), null);

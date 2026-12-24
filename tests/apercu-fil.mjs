@@ -15,6 +15,7 @@ import { codeDeLaMaquette } from '../public/prises/maquette-code.mjs';
 import { boiteDeMaquette, celuiDe, ecransDe } from '../public/prises/maquette-ecrans.mjs';
 import { bandeDeLaMaquette } from '../public/prises/maquette-gestes.mjs';
 import { infosDeLaMaquette } from '../public/prises/maquette-infos.mjs';
+import { celleDuFichier, versionASuivre } from '../public/prises/maquette-suite.mjs';
 import { BOX } from '../public/take-scene.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 
@@ -170,6 +171,25 @@ test('les versions : une lecture pour tous, celles du même fichier, la plus ré
   assert.equal(imageDe(version(1, 1), { largeur: 390, hauteur: 844 }, true), '/api/apercus/c1/1/image');
   const prise = enPrise('c1', version(1, 1), { ecran: { largeur: 390, hauteur: 844 }, etat: 'arretee' });
   assert.deepEqual([prise.mediaType, prise.outputs[0].width, prise.maquette.etat], ['maquette', 390, 'arretee']);
+});
+
+test('la vue suit qui regarde la dernière version, ou celle du fichier après un retour ; personne d’autre', () => {
+  const avant = [version(3, 3, { actuelle: true }), version(2, 2), version(1, 1)],
+    apres = [version(4, 4, { actuelle: true }), ...avant.slice(1)],
+    suivie = (regardee, plus = {}) => versionASuivre({ avant, apres, regardee, fichier: celleDuFichier(plus.avant ?? avant), ...plus })?.numero ?? null;
+  assert.equal(suivie(3), 4);
+  assert.equal(suivie(1), null, 'une ancienne reste à l’écran');
+  // Revenu à la version 1, puis changé par Moodix sans être encore montré : c'est toujours elle qu'il suit.
+  const revenu = [version(3, 3), version(2, 2), version(1, 1, { actuelle: true })],
+    change = [version(3, 3), version(2, 2), version(1, 1)];
+  assert.equal(suivie(1, { avant: revenu }), 4);
+  assert.equal(celleDuFichier(change, celleDuFichier(revenu)), 1);
+  assert.equal(suivie(1, { avant: change, fichier: 1 }), 4);
+  assert.equal(suivie(2, { avant: revenu }), null);
+  // Le retour lui-même ne mène nulle part : ni la même liste, ni ce que le fichier contenait avant.
+  assert.equal(suivie(3, { apres: revenu }), null);
+  assert.equal(suivie(3, { apres: [version(4, 4, { origine: 'remplacee' }), ...revenu] }), null);
+  assert.equal(suivie(1, { avant: [], fichier: null }), null);
 });
 
 test('sa place dans la carte : jamais agrandie, jamais sous son nom, à toute échelle', () => {

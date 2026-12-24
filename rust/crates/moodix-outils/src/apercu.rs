@@ -184,6 +184,7 @@ impl Montrer {
                     supprime: false,
                     continue_: false,
                     ecrit: None,
+                    deplacements: None,
                 })
                 .await?;
         }

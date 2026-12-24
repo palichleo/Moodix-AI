@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::accord::Contexte;
 use crate::arguments;
+use crate::changements::Temoin;
 use crate::commande;
 use crate::dossiers::DuTour;
 use crate::outil::{Outil, Rendu};
@@ -153,10 +154,11 @@ impl Boite {
     }
 
     /// La fin du tour de la conversation principale, qui répondait à `demande` (`dossiers::DuTour::finir`).
-    pub fn finir_le_tour(&self, demande: &str) -> std::io::Result<()> {
+    /// `temoin` : qui garde de quoi retirer les fiches écrites.
+    pub fn finir_le_tour(&self, demande: &str, temoin: Option<&dyn Temoin>) -> std::io::Result<()> {
         self.dossiers
             .as_ref()
-            .map_or(Ok(()), |dossiers| dossiers.finir(demande))
+            .map_or(Ok(()), |dossiers| dossiers.finir(demande, temoin))
     }
 
     pub fn consignes_d_un_sous_agent(&self) -> &str {

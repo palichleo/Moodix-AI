@@ -37,6 +37,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use moodix_outils::deplacer::Deplacements;
 use moodix_outils::ecrit::Ecrit;
 use moodix_outils::{Demande, Genre, Lieu, workspace};
 use moodix_store::accords::Retenu;
@@ -156,13 +157,16 @@ pub struct Question {
     pub continue_: bool,
     /// Ce qu’une écriture mettra dans le fichier.
     pub ecrit: Option<Box<Ecrit>>,
+    /// D'une liste de déplacements, ce qu'elle dit d'elle-même.
+    pub deplacements: Option<Box<Deplacements>>,
 }
 
 impl Question {
     /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
     /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dossier`…), ou rien ; `dossier` : celui auquel
-    /// il se limiterait, ou le seul fichier (raison `se-lance`) ; `supprime` : la commande peut effacer des fichiers, absent sinon ;
-    /// `continue` : elle continuera après la réponse, absent sinon.
+    /// il se limiterait, ou le seul fichier (raison `se-lance`) ; `supprime` : la commande peut effacer des fichiers, absent
+    /// sinon ; `continue` : elle continuera après la réponse, absent sinon ; `rangement` : une liste de déplacements, combien ne
+    /// bougeront pas, et le dossier où tout se passe.
     pub fn json(&self, id: &str, outil: &str) -> Value {
         let mut json = json!({
             "kind": "accord",
@@ -202,6 +206,16 @@ impl Question {
         if let Some(Ecrit { texte, reste }) = self.ecrit.as_deref() {
             json["ecrit"] = json!({ "texte": texte, "reste": reste });
         }
+        if let Some(liste) = self.deplacements.as_deref() {
+            json["rangement"] = json!({
+                "total": liste.total,
+                "dossiers": liste.dossiers,
+                "pris": liste.pris,
+                "absents": liste.absents,
+                "refuses": liste.refuses,
+                "dossier": liste.dossier,
+            });
+        }
         json
     }
 }
@@ -229,6 +243,7 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         supprime: demande.supprime,
         continue_: demande.continue_,
         ecrit: demande.ecrit.clone(),
+        deplacements: None,
     })
 }
 
@@ -258,6 +273,7 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
         supprime: demande.supprime,
         continue_: demande.continue_,
         ecrit: demande.ecrit.clone(),
+        deplacements: None,
     })
 }
 
@@ -291,6 +307,67 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
     if niveau == Niveau::ToutAutoriser {
         return Decision::Accorde;
     }
+    match &demande.deplacements {
+        None => decider_un(niveau, demande, retenus, vue),
+        Some(liste) => decider_une_liste(niveau, demande, liste, retenus),
+    }
+}
+
+/// Une liste de déplacements : chacun de ses endroits doit être permis. Une seule question, celle du plus exigeant qui ne l'est
+/// pas ; « Toujours » n'y est que si ce qu'il retient suffirait pour tous.
+fn decider_une_liste(niveau: Niveau, demande: &Demande, liste: &Deplacements, retenus: &[Retenu]) -> Decision {
+    let mut un = Demande {
+        ecrit: None,
+        deplacements: None,
+        ..demande.clone()
+    };
+    let mut questions: Vec<Question> = Vec::new();
+    for (chemin, lieu) in &liste.endroits {
+        un.lieu = *lieu;
+        // Un endroit est un dossier, qui n'existe peut-être pas encore : la règle est celle d'un fichier qu'on y écrirait. Ce
+        // qui se lance tout seul est nommé lui-même.
+        un.chemin = match lieu {
+            Lieu::SeLance => chemin.clone(),
+            Lieu::Dedans | Lieu::Dehors | Lieu::SansWorkspace | Lieu::Reseau => chemin.join("fichier.txt"),
+        };
+        if let Decision::Demander(question) = decider_un(niveau, &un, retenus, false) {
+            questions.push(question);
+        }
+    }
+    let Some(premiere) = questions.first().cloned() else {
+        return Decision::Accorde;
+    };
+    let suffit_une_fois = questions
+        .iter()
+        .all(|autre| autre.retenu_par_autoriser == premiere.retenu_par_autoriser);
+    Decision::Demander(Question {
+        ecrit: demande.ecrit.clone(),
+        deplacements: demande.deplacements.clone(),
+        toujours: un_seul_pour_tous(&questions),
+        retenu_par_autoriser: premiere.retenu_par_autoriser.clone().filter(|_| suffit_une_fois),
+        ..premiere
+    })
+}
+
+/// Ce qu'il suffirait de retenir pour que plus aucune de ces questions ne se pose : le dossier qui contient tous les autres.
+/// Jamais quand l'un des endroits se lance tout seul, ni quand l'un d'eux est trop grand pour être retenu.
+fn un_seul_pour_tous(questions: &[Question]) -> Option<Retenu> {
+    if questions.iter().any(|question| question.lieu == Lieu::SeLance) {
+        return None;
+    }
+    let tous: Vec<&Retenu> = questions
+        .iter()
+        .map(|question| question.toujours.as_ref())
+        .collect::<Option<_>>()?;
+    let contient = |un: &Retenu, autre: &Retenu| match (un, autre) {
+        (Retenu::EcritureDossier(un), Retenu::EcritureDossier(autre)) => Path::new(autre).starts_with(un),
+        (un, autre) => un == autre,
+    };
+    let suffit = |un: &&&Retenu| tous.iter().all(|autre| contient(un, autre));
+    tous.iter().find(suffit).map(|retenu| (*retenu).clone())
+}
+
+fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     let toujours_demander = niveau == Niveau::ToujoursDemander;
     match (demande.genre, demande.lieu) {
         (Genre::Web, _) if toujours_demander => page(demande, Raison::Niveau, retenus),

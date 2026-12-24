@@ -4,7 +4,8 @@
  *
  *   if (!(await demander('Retirer la clé Exa ?', { mots: 'La recherche continue sans clé.', oui: 'Retirer' }))) return;
  *
- * Entrée répond oui, Échap non ; le clavier revient ensuite là où il était. Son dessin : panneau.css, « .question ».
+ * Entrée répond oui, Échap non ; le clavier revient ensuite là où il était. Venue d'elle-même (`entree: false`), pas d'un
+ * geste : Entrée ne répond rien, elle peut finir une phrase que l'on tapait. Son dessin : panneau.css, « .question ».
  */
 import { bouton } from './bouton.mjs';
 import { noeud } from './noeud.mjs';
@@ -12,7 +13,7 @@ import { noeud } from './noeud.mjs';
 let posees = 0;
 
 /** Rend vrai pour `oui`, faux pour `non` et pour Échap. */
-export function demander(titre, { mots = '', oui = 'Continuer', non = 'Annuler' } = {}) {
+export function demander(titre, { mots = '', oui = 'Continuer', non = 'Annuler', entree = true } = {}) {
   const id = `question-${++posees}`,
     accepter = bouton({ mot: oui, sorte: 'clair', action: () => repondre(true) }),
     refuser = bouton({ mot: non, sorte: 'doux', action: () => repondre(false) }),
@@ -28,7 +29,8 @@ export function demander(titre, { mots = '', oui = 'Continuer', non = 'Annuler' 
     reponse = dit;
     fenetre.close();
   }
-  accepter.setAttribute('autofocus', '');
+  if (entree) accepter.setAttribute('autofocus', '');
+  else fenetre.setAttribute('tabindex', '-1');
   return new Promise(suite => {
     // (Fermée aussi par Échap : c'est non.)
     fenetre.addEventListener('close', () => {
@@ -37,5 +39,7 @@ export function demander(titre, { mots = '', oui = 'Continuer', non = 'Annuler' 
     });
     document.body.append(fenetre);
     fenetre.showModal();
+    // (Le navigateur l'aurait mis sur « Annuler ».)
+    if (!entree) fenetre.focus();
   });
 }

@@ -118,6 +118,13 @@ impl Conduite {
         if demande.continue_ {
             exacte["continue"] = json!(true);
         }
+        if let Some(liste) = &demande.deplacements {
+            let mut endroits = Vec::new();
+            for (chemin, lieu) in &liste.endroits {
+                endroits.push(json!([chemin.to_str()?, format!("{lieu:?}")]));
+            }
+            exacte["endroits"] = Value::Array(endroits);
+        }
         Some(moodix_core::json::ecrire(&exacte))
     }
 

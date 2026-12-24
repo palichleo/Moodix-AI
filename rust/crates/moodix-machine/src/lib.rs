@@ -14,6 +14,7 @@
 //! - `disques` : les disques fixes, où Moodix peut s'installer.
 //! - `ecran` : ce qu'une fenêtre montre vraiment (Windows).
 //! - `eveil` : l'ordinateur retenu éveillé pendant une création.
+//! - `renommer` : donner un autre nom ou une autre place sans jamais écraser ce qui s'y trouve.
 //! - `systeme` : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau (lib/file-picker.mjs,
 //!   lib/open-folder.mjs, lib/desktop-shortcut.mjs).
 //!
@@ -38,6 +39,8 @@ pub mod eveil;
     reason = "appels du système (Job Object, prctl, kill, kqueue), chacun commenté"
 )]
 pub mod processus;
+#[allow(unsafe_code, reason = "renommer sans écraser est un appel du système")]
+pub mod renommer;
 pub mod systeme;
 
 use serde_json::{Value, json};

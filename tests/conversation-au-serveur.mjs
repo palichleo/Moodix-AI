@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { estUneNote } from '../public/chat/remettre.mjs';
 import { withoutCopies } from '../public/session-copies.mjs';
 import { conversationGardee } from '../public/tours.mjs';
 import { STUDIO_LINE, closedCalls } from '../public/transcript.mjs';
@@ -81,6 +82,7 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
       closedCalls,
       withoutCopies,
       STUDIO_LINE,
+      estUneNote,
       tourVivant: async (_, id) => vu.tours[id] ?? null,
       crypto,
       AbortController,
@@ -127,6 +129,48 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
 const roles = messages => Array.from(messages, message => message.role);
 const contenus = messages => Array.from(messages, message => message.content);
 const fini = { quoi: 'etat', etat: 'fini', conversationId: 'c1' };
+
+const NOTE = dit('user', 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours. Back as before it: a.txt.', { internal: true });
+
+test('la note d’une remise, dite par le fil et par la réponse du serveur, entre une fois, sans rien redessiner ; ce qui suit s’enregistre sans conflit', async () => {
+  for (const autreFois of [4, 5]) {
+    const { state, serveur, vu, dire, persistConversation } = page(),
+      relues = [];
+    state.remises = { relire: id => relues.push(id) };
+    serveur.c1 = { messages: [...state.messages, NOTE], revision: 4, incomplete: false };
+    const ecrite = { id: 'c1', revision: 4, ajoutes: [NOTE], remplace: null };
+    dire('conversation', ecrite);
+    dire('conversation', ecrite);
+    await souffle();
+    assert.deepEqual([contenus(state.messages), state.revisions.get('c1'), vu.redessinee], [['Un', 'Un.', NOTE.content], 4, 0]);
+    assert.deepEqual(contenus(state.archiveSnapshot.messages), contenus(state.messages));
+    assert.deepEqual(relues, ['c1', 'c1'], 'ses icônes se relisent');
+    // Rétablie puis remise encore : la même phrase, à une autre révision, est une autre note.
+    if (autreFois === 5) {
+      serveur.c1 = { ...serveur.c1, messages: [...serveur.c1.messages, NOTE], revision: 5 };
+      dire('conversation', { ...ecrite, revision: 5 });
+      await souffle();
+      assert.equal(state.messages.length, 4);
+    }
+    assert.equal(await persistConversation(), true);
+    assert.deepEqual([serveur.c1.messages.length, vu.dites], [autreFois - 1, []]);
+  }
+});
+
+test('la note d’une remise après ce que cette page n’a pas lu : la conversation est relue, la note n’y est qu’une fois', async () => {
+  const { state, serveur, dire } = page();
+  serveur.c1 = { messages: [...state.messages, dit('user', 'Deux'), dit('assistant', 'Deux.'), NOTE], revision: 6, incomplete: false };
+  for (let fois = 0; fois < 2; fois++) dire('conversation', { id: 'c1', revision: 6, ajoutes: [NOTE], remplace: null });
+  await souffle();
+  assert.deepEqual([contenus(state.messages), state.revisions.get('c1')], [['Un', 'Un.', 'Deux', 'Deux.', NOTE.content], 6]);
+});
+
+test('historique éteint : la note n’a pas de révision, elle entre dans la page', async () => {
+  const { state, dire } = page();
+  dire('conversation', { id: 'c1', revision: null, ajoutes: [NOTE] });
+  await souffle();
+  assert.deepEqual([contenus(state.messages), state.revisions.get('c1')], [['Un', 'Un.', NOTE.content], 3]);
+});
 
 test('une réponse conduite par une autre fenêtre : cette page ne prend pas sa révision, et la relit à sa fin', async () => {
   const { state, serveur, vu, dire, saveBeforeLeaving, enregistre } = page();

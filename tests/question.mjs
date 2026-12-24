@@ -53,6 +53,15 @@ test('Entrée répond oui (le clavier est sur ce geste), « Annuler » et Échap
   assert.deepEqual([echap.reponses, document.activeElement === echap.bouton], [[false], true]);
 });
 
+test('venue d’elle-même, pendant que l’on tape : ni Entrée ni Espace ne répondent, le clavier n’est sur aucun geste', async t => {
+  const { fenetre, reponses } = await poser(t, { oui: 'Redémarrer', entree: false });
+  assert.equal(document.activeElement, fenetre);
+  assert.equal(fenetre.querySelector('[autofocus]'), null);
+  fenetre.querySelector('.clair').click();
+  await attendre();
+  assert.deepEqual(reponses, [true]);
+});
+
 test('la page ne pose plus aucune question du navigateur (confirm, alert, prompt)', async () => {
   const dossier = new URL('../public/', import.meta.url),
     fautes = [];

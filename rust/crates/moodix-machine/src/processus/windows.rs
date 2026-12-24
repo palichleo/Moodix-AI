@@ -24,14 +24,15 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
-    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, GetProcessTimes, IDLE_PRIORITY_CLASS, OpenProcess,
-    OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME,
-    WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, GetCurrentProcess, GetProcessTimes, IDLE_PRIORITY_CLASS,
+    OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread,
+    THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
 use super::{Commande, Enfant, GARDIEN, agent};
@@ -72,22 +73,26 @@ pub(super) struct Travail(Poignee);
 
 impl Travail {
     fn new() -> io::Result<Travail> {
-        // SAFETY: ni attributs de sécurité (donc jamais héritée) ni nom : un Job à nous seul.
-        let poignee =
-            Poignee::de(unsafe { CreateJobObjectW(ptr::null(), ptr::null()) }).ok_or_else(io::Error::last_os_error)?;
         // SAFETY: une structure de nombres, valide toute à zéro.
         let mut limites: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
         // Tuer l'arbre quand la dernière poignée se ferme ; et un programme qui plante s'arrête au lieu d'attendre
         // devant la fenêtre de rapport d'erreur de Windows, que personne ne voit.
         limites.BasicLimitInformation.LimitFlags =
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+        Travail::avec(&limites)
+    }
+
+    fn avec(limites: &JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> io::Result<Travail> {
+        // SAFETY: ni attributs de sécurité (donc jamais héritée) ni nom : un Job à nous seul.
+        let poignee =
+            Poignee::de(unsafe { CreateJobObjectW(ptr::null(), ptr::null()) }).ok_or_else(io::Error::last_os_error)?;
         let taille = u32::try_from(mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).map_err(io::Error::other)?;
         // SAFETY: la structure et sa taille correspondent à la classe demandée ; elle vit pendant l'appel.
         let fait = unsafe {
             SetInformationJobObject(
                 poignee.0,
                 JobObjectExtendedLimitInformation,
-                (&raw const limites).cast::<c_void>(),
+                ptr::from_ref(limites).cast::<c_void>(),
                 taille,
             )
         };
@@ -313,6 +318,17 @@ pub(super) fn naissance(pid: u32) -> Naissance {
         return Naissance::Cachee;
     }
     Naissance::Le((i64::from(nee.dwHighDateTime) << 32) | i64::from(nee.dwLowDateTime))
+}
+
+/// Ce programme entre dans un Job de plus, dans celui où il est né : sa poignée lâchée, la borne reste tant qu'il tourne.
+pub(super) fn borner_ma_memoire(octets: u64) -> io::Result<()> {
+    // SAFETY: une structure de nombres, valide toute à zéro.
+    let mut limites: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
+    limites.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    limites.ProcessMemoryLimit = usize::try_from(octets).map_err(io::Error::other)?;
+    // SAFETY: la poignée de ce processus lui-même, toujours valide, jamais à fermer.
+    Travail::avec(&limites)?.prendre(unsafe { GetCurrentProcess() })
 }
 
 pub(super) fn vivant(pid: u32) -> bool {

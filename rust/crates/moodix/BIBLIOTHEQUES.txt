@@ -3,8 +3,11 @@ Written by rust/outils/livrer each time the program is made; their sources are o
 Those under MPL-2.0 are used unmodified: their sources are at https://crates.io/crates/<name>/<version>.
 
 adler2 v2.0.1 — 0BSD OR MIT OR Apache-2.0
+aes v0.9.4 — MIT OR Apache-2.0
 aho-corasick v1.1.5 — Unlicense OR MIT
+alloc-no-stdlib v2.0.4 — BSD-3-Clause
 alloc-no-stdlib v3.0.0 — BSD-3-Clause
+alloc-stdlib v0.2.4 — BSD-3-Clause
 alloc-stdlib v0.3.0 — BSD-3-Clause
 anstream v1.0.1 — MIT OR Apache-2.0
 anstyle v1.0.15 — MIT OR Apache-2.0
@@ -24,7 +27,9 @@ bit-vec v0.8.0 — Apache-2.0 OR MIT
 bitflags v2.13.2 — MIT OR Apache-2.0
 block-buffer v0.10.4 — MIT OR Apache-2.0
 block-buffer v0.12.2 — MIT OR Apache-2.0
+block-padding v0.4.2 — MIT OR Apache-2.0
 brotli v9.1.5 — BSD-3-Clause AND MIT
+brotli-decompressor v5.0.3 — BSD-3-Clause/MIT
 brotli-decompressor v6.4.2 — BSD-3-Clause/MIT
 bumpalo v3.20.4 — MIT OR Apache-2.0
 byteorder v1.5.1 — Unlicense OR MIT
@@ -32,8 +37,12 @@ bytes v1.12.2 — MIT
 camino v1.2.6 — MIT OR Apache-2.0
 cargo-platform v0.3.2 — MIT OR Apache-2.0
 cargo_metadata v0.23.1 — MIT
+cbc v0.2.1 — MIT OR Apache-2.0
 cfb v0.14.0 — MIT
 cfg-if v1.0.5 — MIT OR Apache-2.0
+chacha20 v0.10.2 — MIT OR Apache-2.0
+chrono v0.4.46 — MIT OR Apache-2.0
+cipher v0.5.2 — MIT OR Apache-2.0
 clap v4.6.10 — MIT OR Apache-2.0
 clap_builder v4.6.10 — MIT OR Apache-2.0
 clap_lex v1.1.2 — MIT OR Apache-2.0
@@ -41,12 +50,16 @@ colorchoice v1.0.6 — MIT OR Apache-2.0
 const-oid v0.10.3 — Apache-2.0 OR MIT
 constant_time_eq v0.6.2 — CC0-1.0 OR MIT-0 OR Apache-2.0
 cookie v0.18.4 — MIT OR Apache-2.0
+core_detect v1.0.0 — MIT/Apache-2.0
+cpubits v0.1.1 — MIT OR Apache-2.0
 cpufeatures v0.2.17 — MIT OR Apache-2.0
 cpufeatures v0.3.2 — MIT OR Apache-2.0
 crc v3.4.0 — MIT OR Apache-2.0
 crc-catalog v2.5.0 — MIT OR Apache-2.0
 crc32fast v1.5.6 — MIT OR Apache-2.0
 crossbeam-channel v0.5.17 — MIT OR Apache-2.0
+crossbeam-deque v0.8.8 — MIT OR Apache-2.0
+crossbeam-epoch v0.9.21 — MIT OR Apache-2.0
 crossbeam-utils v0.8.23 — MIT OR Apache-2.0
 crypto-common v0.1.7 — MIT OR Apache-2.0
 crypto-common v0.2.2 — MIT OR Apache-2.0
@@ -67,8 +80,13 @@ dtoa v1.0.11 — MIT OR Apache-2.0
 dtoa-short v0.3.5 — MPL-2.0
 dunce v1.0.5 — CC0-1.0 OR MIT-0 OR Apache-2.0
 dyn-clone v1.0.20 — MIT OR Apache-2.0
+ecb v0.2.1 — MIT OR Apache-2.0
 ed25519 v3.0.0 — Apache-2.0 OR MIT
 ed25519-dalek v3.0.0 — BSD-3-Clause
+either v1.19.0 — MIT OR Apache-2.0
+encoding_rs v0.8.44 — (Apache-2.0 OR MIT) AND BSD-3-Clause
+env_filter v2.1.0 — MIT OR Apache-2.0
+env_logger v0.11.13 — MIT OR Apache-2.0
 equivalent v1.0.3 — Apache-2.0 OR MIT
 erased-serde v0.4.11 — MIT OR Apache-2.0
 fallible-iterator v0.3.0 — MIT/Apache-2.0
@@ -118,8 +136,10 @@ icu_provider v2.4.0 — Unicode-3.0
 ident_case v1.0.1 — MIT/Apache-2.0
 idna v1.1.0 — MIT OR Apache-2.0
 idna_adapter v1.2.2 — Apache-2.0 OR MIT
+include_dir v0.7.4 — MIT
 indexmap v2.15.0 — Apache-2.0 OR MIT
 infer v0.22.0 — MIT
+inout v0.2.6 — MIT OR Apache-2.0
 ipnet v2.12.3 — MIT OR Apache-2.0
 is_terminal_polyfill v1.70.2 — MIT OR Apache-2.0
 itoa v1.0.19 — MIT OR Apache-2.0
@@ -138,10 +158,12 @@ libsqlite3-sys v0.39.1 — MIT
 litemap v0.8.3 — Unicode-3.0
 lock_api v0.4.14 — MIT OR Apache-2.0
 log v0.4.35 — MIT OR Apache-2.0
+lopdf v0.45.0 — MIT
 lzma-rs v0.3.0 — MIT
 markup5ever v0.40.0 — MIT OR Apache-2.0
 matchers v0.2.0 — MIT
 matchit v0.8.4 — MIT AND BSD-3-Clause
+md-5 v0.11.0 — MIT OR Apache-2.0
 memchr v2.8.4 — Unlicense OR MIT
 mime v0.3.18 — MIT OR Apache-2.0
 miniz_oxide v0.8.9 — MIT OR Zlib OR Apache-2.0
@@ -149,14 +171,17 @@ miniz_oxide v0.9.1 — MIT OR Zlib OR Apache-2.0
 mio v1.2.6 — MIT
 muda v0.22.0 — Apache-2.0 OR MIT
 new_debug_unreachable v1.0.6 — MIT
+nom v8.0.0 — MIT
 ntapi v0.4.3 — Apache-2.0 OR MIT
 nu-ansi-term v0.50.3 — MIT
 num-conv v0.2.2 — MIT OR Apache-2.0
+num-traits v0.2.19 — MIT OR Apache-2.0
 once_cell v1.21.4 — MIT OR Apache-2.0
 once_cell_polyfill v1.70.2 — MIT OR Apache-2.0
 option-ext v0.2.0 — MPL-2.0
 parking_lot v0.12.5 — MIT OR Apache-2.0
 parking_lot_core v0.9.12 — MIT OR Apache-2.0
+pdf-inspector v1.27.2 — MIT
 percent-encoding v2.3.2 — MIT OR Apache-2.0
 phf v0.14.0 — MIT
 phf_generator v0.14.0 — MIT
@@ -171,10 +196,15 @@ precomputed-hash v0.1.1 — MIT
 proc-macro2 v1.0.107 — MIT OR Apache-2.0
 quick-xml v0.42.0 — MIT
 quote v1.0.47 — MIT OR Apache-2.0
+rand v0.10.5 — MIT OR Apache-2.0
 rand v0.9.5 — MIT OR Apache-2.0
 rand_chacha v0.9.0 — MIT OR Apache-2.0
+rand_core v0.10.1 — MIT OR Apache-2.0
 rand_core v0.9.5 — MIT OR Apache-2.0
+rangemap v1.10.0 — MIT/Apache-2.0
 raw-window-handle v0.6.2 — MIT OR Apache-2.0 OR Zlib
+rayon v1.12.0 — MIT OR Apache-2.0
+rayon-core v1.13.0 — MIT OR Apache-2.0
 regex v1.13.2 — MIT OR Apache-2.0
 regex-automata v0.4.19 — MIT OR Apache-2.0
 regex-syntax v0.8.12 — MIT OR Apache-2.0
@@ -208,6 +238,7 @@ sha2 v0.11.3 — MIT OR Apache-2.0
 sharded-slab v0.1.7 — MIT
 signature v3.0.0 — Apache-2.0 OR MIT
 simd-adler32 v0.3.10 — MIT
+simdutf8 v0.1.5 — MIT OR Apache-2.0
 siphasher v1.0.5 — MIT OR Apache-2.0
 slab v0.4.12 — MIT
 smallvec v1.16.6 — MIT OR Apache-2.0
@@ -215,6 +246,7 @@ socket2 v0.6.7 — MIT OR Apache-2.0
 softbuffer v0.4.8 — MIT OR Apache-2.0
 stable_deref_trait v1.2.1 — MIT OR Apache-2.0
 string_cache v0.11.0 — MIT OR Apache-2.0
+stringprep v0.1.5 — MIT/Apache-2.0
 strsim v0.11.1 — MIT
 subtle v2.6.1 — BSD-3-Clause
 symlink v0.1.0 — MIT/Apache-2.0
@@ -258,11 +290,14 @@ tracing-log v0.2.0 — MIT
 tracing-subscriber v0.3.24 — MIT
 tray-icon v0.27.0 — MIT OR Apache-2.0
 try-lock v0.2.5 — MIT
+ttf-parser v0.25.1 — MIT OR Apache-2.0
 typed-path v0.13.0 — MIT OR Apache-2.0
 typeid v1.0.3 — MIT OR Apache-2.0
 typenum v1.20.1 — MIT OR Apache-2.0
+unicode-bidi v0.3.18 — MIT OR Apache-2.0
 unicode-ident v1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0
 unicode-normalization v0.1.26 — (MIT OR Apache-2.0) AND Unicode-3.0
+unicode-properties v0.1.5 — (MIT OR Apache-2.0) AND Unicode-3.0
 unicode-segmentation v1.14.0 — MIT OR Apache-2.0
 untrusted v0.9.0 — ISC
 url v2.5.9 — MIT OR Apache-2.0
@@ -277,6 +312,7 @@ web-time v1.1.0 — MIT OR Apache-2.0
 web_atoms v0.3.0 — MIT OR Apache-2.0
 webview2-com v0.39.1 — MIT
 webview2-com-sys v0.39.1 — MIT
+weezl v0.2.1 — MIT OR Apache-2.0
 winapi v0.3.9 — MIT/Apache-2.0
 winapi-util v0.1.11 — Unlicense OR MIT
 window-vibrancy v0.8.1 — Apache-2.0 OR MIT

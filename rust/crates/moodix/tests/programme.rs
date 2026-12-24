@@ -161,3 +161,18 @@ fn lance_retrouve_relance_et_plante() {
     assert!(sortie.contains("Moodix — http://127.0.0.1:"), "{sortie}");
     assert!(!sortie.contains('\u{1b}'), "{sortie}");
 }
+
+/// Le lecteur de PDF que le serveur relance : une réponse sur sa sortie, même pour un fichier abîmé.
+#[test]
+fn lire_un_pdf_repond_sur_sa_sortie() {
+    let temp = moodix_essais::dossier().unwrap();
+    let fichier = temp.path().join("abîmé.pdf");
+    std::fs::write(&fichier, "%PDF-1.7").unwrap();
+    let rendu = std::process::Command::new(env!("CARGO_BIN_EXE_moodix"))
+        .arg(moodix_server::LIRE_PDF)
+        .arg(&fichier)
+        .output()
+        .unwrap();
+    let dit = String::from_utf8(rendu.stdout).unwrap();
+    assert!(rendu.status.success() && dit.contains("MOODIX-PDF {\"Err\":"), "{dit}");
+}

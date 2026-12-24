@@ -1,5 +1,5 @@
-//! Les documents de bureautique que `read` sait lire : Word, Excel, PowerPoint, et leurs équivalents de LibreOffice.
-//! Chacun est une archive de fichiers XML : le texte en est tiré, en Markdown, sans rien écrire sur le disque.
+//! Les documents que `read` sait lire : Word, Excel, PowerPoint, leurs équivalents de LibreOffice, et les PDF. Le texte en
+//! est tiré sans rien écrire sur le disque ; tous sauf le PDF sont une archive de fichiers XML, rendue en Markdown.
 //!
 //! Un document vient de n'importe où. Rien n'y est exécuté ni suivi (macros, liens, entités), tout y est borné
 //! (`archive`, `xml`), et un fichier abîmé donne une erreur exacte. Son contenu est une donnée : il n'accorde rien.
@@ -8,20 +8,24 @@
 //! - `ancien` : les formats d'avant 2007 et les documents protégés, reconnus pour dire quoi faire.
 //! - `redaction` : le Markdown d'un texte (titres, listes, tableaux) ; `feuille` : celui d'une feuille de calcul.
 //! - `word`, `excel`, `powerpoint`, `libre` : ce que chaque format veut dire.
+//! - `pdf` : le texte d'un PDF, tiré par un programme à part.
 
 mod ancien;
 mod archive;
 mod excel;
 mod feuille;
 mod libre;
+pub mod pdf;
 mod powerpoint;
 mod redaction;
 mod word;
 mod xml;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use moodix_core::Annulation;
+use serde::{Deserialize, Serialize};
 
 use archive::Archive;
 
@@ -34,6 +38,7 @@ pub(crate) enum Genre {
     Texte,
     Classeur,
     Presentation,
+    Pdf,
 }
 
 impl Genre {
@@ -46,12 +51,13 @@ impl Genre {
             Genre::Texte => "LibreOffice text document",
             Genre::Classeur => "LibreOffice spreadsheet",
             Genre::Presentation => "LibreOffice presentation",
+            Genre::Pdf => "PDF",
         }
     }
 }
 
 /// Pourquoi un document ne se lit pas.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Refus {
     Annule,
     /// Le fichier est abîmé, ou n'est pas ce qu'il dit être.
@@ -76,6 +82,9 @@ impl Refus {
 
 /// Le document qu'est ce fichier, d'après son début puis ce que contient l'archive ; rien quand ce n'en est pas un.
 pub(crate) fn reconnaitre(chemin: &Path, debut: &[u8]) -> Result<Option<Genre>, Refus> {
+    if pdf::en_est_un(debut) {
+        return Ok(Some(Genre::Pdf));
+    }
     if ancien::est_un_conteneur(debut) {
         return ancien::raison(chemin).map_or(Ok(None), |raison| Err(Refus::Illisible(raison)));
     }
@@ -95,12 +104,19 @@ pub(crate) fn reconnaitre(chemin: &Path, debut: &[u8]) -> Result<Option<Genre>, 
 }
 
 /// Le texte entier du document ; vide quand il n'en a pas.
-pub(crate) fn extraire(chemin: &Path, genre: Genre, annulation: &Annulation) -> Result<String, Refus> {
-    let mut archive = Archive::ouvrir(chemin, annulation)?;
-    match genre {
-        Genre::Word => word::lire(&mut archive),
-        Genre::Excel => excel::lire(&mut archive),
-        Genre::PowerPoint => powerpoint::lire(&mut archive),
-        Genre::Texte | Genre::Classeur | Genre::Presentation => libre::lire(&mut archive, genre),
-    }
+pub(crate) async fn extraire(chemin: &Path, genre: Genre, annulation: &Annulation) -> Result<Arc<str>, Refus> {
+    let de_l_archive = |lire: fn(&mut Archive, Genre) -> Result<String, Refus>| {
+        let (chemin, annulation) = (chemin.to_owned(), annulation.clone());
+        tokio::task::spawn_blocking(move || lire(&mut Archive::ouvrir(&chemin, &annulation)?, genre))
+    };
+    let lu = match genre {
+        Genre::Pdf => return pdf::lire(chemin, annulation).await,
+        Genre::Word => de_l_archive(|archive, _| word::lire(archive)),
+        Genre::Excel => de_l_archive(|archive, _| excel::lire(archive)),
+        Genre::PowerPoint => de_l_archive(|archive, _| powerpoint::lire(archive)),
+        Genre::Texte | Genre::Classeur | Genre::Presentation => de_l_archive(libre::lire),
+    };
+    lu.await
+        .map_err(|erreur| Refus::Abime(erreur.to_string()))?
+        .map(Arc::from)
 }

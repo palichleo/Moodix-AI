@@ -73,6 +73,77 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   assert.equal(phraseDe(recherche), 'Ces mots partent chez Exa.');
 });
 
+const DOSSIER = 'C:\\Users\\moi\\Documents\\Factures';
+const ranger = (rangement, plus = {}) => ({
+  ...DEHORS, outil: 'move', detail: 'a.pdf → b.pdf (+213)', toujours: 'ecriture-dossier', dossier: DOSSIER,
+  rangement: { total: 214, dossiers: 0, pris: 0, absents: 0, refuses: 0, dossier: DOSSIER, ...rangement },
+  ecrit: { texte: ['a', 'b', 'c', 'd', 'e'].map(nom => `${nom}.pdf  →  2026\\${nom}.pdf`).join('\n'), reste: 209 }, ...plus,
+});
+
+test('ranger : combien de fichiers, dans quel dossier', () => {
+  const objet = rangement => objetDe(ranger(rangement)).lignes[0];
+  assert.deepEqual(objetDe(ranger({})), { verbe: 'Ranger', lignes: ['214 fichiers dans « Factures »'], mono: false, bulle: DOSSIER });
+  assert.equal(titreDe(ranger({})), 'Autoriser ce rangement ?');
+  assert.equal(toujoursDit(ranger({})), 'Toujours autoriser dans « Factures »');
+  assert.equal(objet({ total: 2 }), '2 fichiers dans « Factures »');
+  assert.equal(objet({ total: 14, dossiers: 2 }), '12 fichiers et 2 dossiers dans « Factures »');
+  assert.equal(objet({ total: 2, dossiers: 1 }), '1 fichier et 1 dossier dans « Factures »');
+  assert.equal(objet({ total: 2, dossiers: 2 }), '2 dossiers dans « Factures »');
+  assert.equal(objet({ dossier: '/home/moi/Factures/' }), '214 fichiers dans « Factures »');
+  // Deux disques, ou la racine d'un seul : pas de dossier à nommer, pas de bulle.
+  assert.deepEqual(objetDe(ranger({ dossier: null })), { verbe: 'Ranger', lignes: ['214 fichiers'], mono: false });
+  // Un seul : lui-même, une fois.
+  const seul = ranger({ total: 1 }, { ecrit: { texte: 'scan.pdf  →  2026\\scan.pdf', reste: 0 } });
+  assert.deepEqual(objetDe(seul), { verbe: 'Ranger', lignes: ['scan.pdf  →  2026\\scan.pdf'], mono: true });
+  assert.equal(ecritDe(seul), null);
+  assert.equal(ecritDe(ranger({})).lignes.length, 5);
+  // Un nom qui retourne les lettres ne se cache pas.
+  assert.equal(objet({ dossier: 'C:\\a\u202eb' }), '214 fichiers dans « a‹U+202E›b »');
+});
+
+test('ranger : ce qui ne bougera pas, et que tout pourra revenir', () => {
+  const FIN = 'Tout pourra être remis en place.',
+    phrase = (rangement, plus) => phraseDe(ranger(rangement, plus));
+  assert.equal(phrase({}), FIN);
+  for (const [cle, un, deux] of [
+    ['pris', '1 ne bouge pas : son nom est déjà pris.', ' ne bougent pas : leur nom est déjà pris.'],
+    ['absents', '1 n’existe pas.', ' n’existent pas.'],
+    ['refuses', '1 ne peut pas bouger.', ' ne peuvent pas bouger.'],
+  ]) {
+    assert.equal(phrase({ [cle]: 1 }), `${un} ${FIN}`);
+    for (const nombre of [2, 214]) assert.equal(phrase({ [cle]: nombre }), `${nombre}${deux} ${FIN}`);
+  }
+  assert.equal(phrase({ pris: 3, absents: 2, refuses: 1 }), `3 ne bougent pas : leur nom est déjà pris. 2 n’existent pas. 1 ne peut pas bouger. ${FIN}`);
+  // Un accord qui vaut pour tout le projet le dit d'abord ; sinon, l'absence de Workspace ne se dit pas.
+  assert.equal(phrase({ pris: 1 }, { raison: 'sans-workspace', unique: true }), `Ce projet n’a pas de Workspace. L’accord vaut pour tout le projet. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
+  assert.equal(phrase({}, { raison: 'sans-workspace', unique: false }), FIN);
+  // Qui demande, et ce qui se lance tout seul, restent devant.
+  assert.equal(phrase({ pris: 1 }, { qui: 'Tri', raison: 'se-lance' }), `Demandé par « Tri ». Ce qui est écrit là peut se lancer tout seul, plus tard. 1 ne bouge pas : son nom est déjà pris. ${FIN}`);
+});
+
+test('ranger, dans le fil : la ligne et sa bulle, trois déplacements, le nombre des autres, les boutons', async t => {
+  const { racine, accords, envoyes } = monter(t);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: ranger({ pris: 3 }) });
+  assert.equal(dit(racine, 'demande-verbe'), 'Ranger');
+  assert.deepEqual(lignes(racine), ['214 fichiers dans « Factures »']);
+  assert.equal(racine.querySelector('.demande-objet span').dataset.tip, DOSSIER);
+  assert.equal(racine.querySelector('.demande-ecrit').children.length, 3);
+  assert.equal(dit(racine, 'demande-encore'), 'Encore 211 lignes');
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Toujours autoriser dans « Factures »']);
+  leBouton(racine, 'Autoriser').click();
+  await attendre(0);
+  assert.deepEqual(envoyes, [['t1', 'q2', 'allow']]);
+});
+
+test('ce que vous venez d’ouvrir vous-même passe devant ce qui attendait', t => {
+  const { racine, file, accords } = monter(t);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  file.poser('remise', { talkId: 'c1', demande: { kind: 'remise' }, bloc: blocDeDemande({ nom: 'Remettre ?', titre: 'Remettre ?' }), devant: true });
+  assert.deepEqual([dit(racine, 'demande-titre'), dit(racine, 'demande-compte')], ['Remettre ?', '1 sur 2']);
+  file.retirer('remise');
+  assert.deepEqual(lignes(racine), ['npm test']);
+});
+
 test('« Toujours autoriser » dit ce qu’il retiendra', () => {
   assert.equal(toujoursDit(COMMANDE), 'Toujours autoriser « npm test »');
   // Une commande longue, ou de plusieurs lignes, n'est pas répétée dans le bouton.

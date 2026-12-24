@@ -83,7 +83,7 @@ pub fn notes_passees(messages: &[Value]) -> Vec<Value> {
 /// est inconnu, et le modèle regarde avant de la refaire. Le reste n'a rien produit.
 fn sans_suite(nom: &str) -> Value {
     // Les noms d'autres outils que `moodix-outils` accepte pour une commande en font partie.
-    let agit = ["shell", "bash", "run", "exec", "write", "edit"];
+    let agit = ["shell", "bash", "run", "exec", "write", "edit", "move"];
     if !agit.iter().any(|outil| nom.eq_ignore_ascii_case(outil)) {
         return json!({"status": "cancelled", "unanswered": true, "message": consignes().sans_reponse});
     }

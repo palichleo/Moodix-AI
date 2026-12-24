@@ -301,6 +301,7 @@ async fn appeler(boite: &Boite, arguments: Value, annulation: &Annulation) -> St
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     match boite.appeler("shell", &arguments.to_string(), &contexte).await {
         Ok(sortie) => sortie.rendu.en_texte(),

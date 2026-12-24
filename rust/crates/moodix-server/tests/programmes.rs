@@ -154,6 +154,7 @@ impl Banc {
             lanceur: None,
             messager: None,
             ecoute: None,
+            temoin: None,
         };
         // La boîte ne vit que le temps de l'appel : le programme, lui, reste.
         let sortie = self.boite(conversation).appeler("shell", &arguments, &contexte).await;

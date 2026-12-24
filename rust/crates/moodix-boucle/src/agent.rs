@@ -111,7 +111,7 @@ pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
         "read" | "webfetch" => Some(Genre::Lit),
         "glob" | "grep" | "websearch" => Some(Genre::Cherche),
-        "write" | "edit" => Some(Genre::Ecrit),
+        "write" | "edit" | "move" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
         "preview" => Some(Genre::Montre),
         "stop_program" => Some(Genre::Arrete),
@@ -349,6 +349,9 @@ mod essais {
         assert_eq!(genre(moodix_outils::apercu::NOM), Some(Genre::Montre));
         assert!(moodix_store::messages::OUTILS_D_AGENT.contains(&moodix_outils::apercu::NOM));
         assert!(!ne_fait_que_lire(moodix_outils::apercu::NOM));
+        // `move`, pas encore offert, aussi : une conversation qui en a un appel s'enregistre.
+        assert_eq!(genre(moodix_outils::deplacer::NOM), Some(Genre::Ecrit));
+        assert!(moodix_store::messages::OUTILS_D_AGENT.contains(&moodix_outils::deplacer::NOM));
     }
 
     #[test]

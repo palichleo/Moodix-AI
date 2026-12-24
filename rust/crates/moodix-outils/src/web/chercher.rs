@@ -117,6 +117,7 @@ impl Chercher {
                 supprime: false,
                 continue_: false,
                 ecrit: None,
+                deplacements: None,
             })
             .await?;
         let resultats = self

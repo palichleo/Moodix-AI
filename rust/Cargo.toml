@@ -87,6 +87,11 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Les documents Word, Excel, PowerPoint et LibreOffice que lit l'agent (moodix-outils) : la version que Tauri prend déjà.
 quick-xml = { version = "0.42", default-features = false }
+# Le texte des PDF que lit l'agent (moodix-outils), sans son option de reconnaissance de texte : ni PDFium, ni modèle, ni
+# téléchargement. Licence MIT ; elle embarque les tables de caractères d'Adobe (THIRD_PARTY_NOTICES.md).
+pdf-inspector = { version = "1.27.2", default-features = false }
+# Les essais seuls (un flux compressé qui gonfle) : la version que zip prend déjà.
+flate2 = "1"
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 # Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
 regex = "1"

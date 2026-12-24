@@ -7,6 +7,7 @@
  */
 import { ouvreUnTour } from '../../transcript.mjs';
 import { tailles } from './jauge.mjs';
+import { rangementDe, rangementDit } from './rangement.mjs';
 import { estUnePage, estUneRecherche, raisonDite } from './web.mjs';
 
 /** Chaque genre : son icône (`k-…`), et son verbe pendant, après, et quand il n'a pas eu lieu. */
@@ -27,7 +28,8 @@ const GENRES = {
   // Un outil qui n'existe pas : le modèle l'a appelé, rien n'a été fait.
   inconnu: ['lance', 'Appelle', 'Appelé', 'Appeler'],
 };
-const REGARDE = ['Regarde', 'Regardé', 'Regarder'];
+const REGARDE = ['Regarde', 'Regardé', 'Regarder'],
+  RANGE = ['Range', 'Rangé', 'Ranger'];
 const IMAGE = /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i;
 /** Le signe d'une étape qui n'a pas fait ce qu'elle devait, par son `issue` au serveur. */
 const SIGNES = { refuse: 'refuse', echec: 'rate', delai: 'rate', arrete: 'arrete' };
@@ -149,6 +151,12 @@ export function cheminDit(chemin, dossier = '') {
 /** Une étape sur un fichier, avec ce que sa ligne en montre (`vise`) quand ce n'est pas son chemin entier. */
 export function avecSonChemin(etape, dossier) {
   if (!etape || !['lit', 'cherche', 'ecrit', 'montre'].includes(etape.genre) || etape.web || etape.recherche) return etape;
+  const range = rangementDe(etape);
+  if (range) {
+    const entier = rangementDit(range),
+      vise = rangementDit({ ...range, de: cheminDit(range.de, dossier), vers: cheminDit(range.vers, dossier) });
+    return vise === entier ? etape : { ...etape, vise };
+  }
   const vise = cheminDit(etape.resume, dossier);
   return vise === etape.resume ? etape : { ...etape, vise };
 }
@@ -168,7 +176,9 @@ export function objetDit(etape) {
   if (etape.genre === 'pense') return (etape.vivante ? paragraphes(etape.texte).at(-1) : '') || etape.resume || paragraphes(etape.texte)[0] || '';
   if (estUnePage(etape)) return [etape.web.titre, etape.web.site].filter(Boolean).join(' · ');
   if (estUneRecherche(etape)) return etape.recherche.requete;
-  return etape.nombre > 1 ? `${etape.nombre} × ${etape.resume}`.trim() : surUneLigne(etape.vise ?? etape.resume);
+  if (etape.nombre > 1) return `${etape.nombre} × ${etape.resume}`.trim();
+  const range = rangementDe(etape);
+  return surUneLigne(etape.vise ?? (range ? rangementDit(range) : etape.resume));
 }
 
 /** Combien de sites une recherche a trouvés : « 3 sites », « Aucun résultat ». */
@@ -205,14 +215,15 @@ function boutDit(etape) {
  */
 export function ligneDite(etape) {
   const [icone, fais, fait, faire] = GENRES[etape.genre],
-    [regarde, regarde2, regarder] = estUneImage(etape) || estRegardee(etape) ? REGARDE : [fais, fait, faire],
+    range = rangementDe(etape),
+    [present, passe, infinitif] = range ? RANGE : estUneImage(etape) || estRegardee(etape) ? REGARDE : [fais, fait, faire],
     signe = etape.genre === 'attend' ? (vousAttend(etape) ? 'a-vous' : 'a-venir') : (SIGNES[etape.issue] ?? '');
   return {
     icone: signe ? '' : etape.web || etape.recherche ? 'web' : icone,
     signe,
-    verbe: etape.vivante ? regarde : etape.issue === 'refuse' ? regarder : regarde2,
+    verbe: etape.vivante ? present : etape.issue === 'refuse' ? infinitif : passe,
     objet: objetDit(etape),
-    entier: etape.vise ? etape.resume : '',
+    entier: !etape.vise ? '' : range ? rangementDit(range) : etape.resume,
     bout: boutDit(etape),
     fort: Boolean(signe) && signe !== 'a-venir',
     barre: etape.issue === 'refuse',

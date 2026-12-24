@@ -31,10 +31,16 @@ export function fileDesDemandes({ racine, montree = () => true, quandChange = ()
   }
 
   return {
-    /** `cle` : le tour qui attend, ou ce qui n'attend qu'une fois. Une nouvelle demande de la même clé passe à la fin. */
-    poser(cle, { talkId, demande, bloc }) {
+    /**
+     * `cle` : le tour qui attend, ou ce qui n'attend qu'une fois. Une nouvelle demande de la même clé passe à la fin ;
+     * `devant` : vous venez de l'ouvrir vous-même, elle se montre tout de suite.
+     */
+    poser(cle, { talkId, demande, bloc, devant = false }) {
       attentes.delete(cle);
+      const autres = devant ? [...attentes] : [];
+      if (devant) attentes.clear();
       attentes.set(cle, { cle, talkId, demande, bloc });
+      for (const [sienne, attente] of autres) attentes.set(sienne, attente);
       suivre();
     },
     /** La même demande, redessinée à sa place (un de ses réglages a changé). */

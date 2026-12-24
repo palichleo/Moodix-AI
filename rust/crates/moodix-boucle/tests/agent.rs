@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use futures_util::{FutureExt, StreamExt};
 use moodix_essais::{AU_PLUS, attendre_que, attendre_vu};
 use serde_json::{Map, Value, json};
 
@@ -39,6 +39,8 @@ use moodix_store::Base;
 use moodix_store::accords::Retenu;
 use moodix_store::prises::Session;
 
+#[path = "agent/changements.rs"]
+mod changements;
 #[path = "agent/programmes.rs"]
 mod programmes;
 
@@ -57,8 +59,8 @@ struct FauxModele {
     /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
     compte: std::sync::atomic::AtomicBool,
     /// Une réponse qui commence par `{"attendre": true}` ne vient qu'une fois la porte ouverte : l'essai écrit
-    /// pendant qu'elle s'écrit.
-    porte: tokio::sync::Notify,
+    /// pendant qu'elle s'écrit. Plus loin dans la réponse, sa suite attend de même.
+    porte: Arc<tokio::sync::Notify>,
     /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
     creation: std::sync::atomic::AtomicBool,
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
@@ -125,9 +127,19 @@ impl Fournisseur for FauxModele {
                     () = demande.annulation.annulee() => return Err(Echec::Arrete),
                 }
             }
-            let flux: Flux = Box::pin(futures_util::stream::iter(
-                morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
-            ));
+            let (porte, arret) = (porte.clone(), demande.annulation.clone());
+            let flux: Flux = Box::pin(futures_util::stream::iter(morceaux).filter_map(move |m| {
+                let (porte, arret) = (porte.clone(), arret.clone());
+                async move {
+                    if m.get("attendre").is_none() {
+                        return Some(Ok(Morceau::Json(m)));
+                    }
+                    tokio::select! {
+                        () = porte.notified() => None,
+                        () = arret.annulee() => Some(Err(Echec::Arrete)),
+                    }
+                }
+            }));
             Ok(Reponse::Flux(flux))
         }
         .boxed()
@@ -1150,6 +1162,140 @@ async fn la_place_prise_la_page_ne_dit_plus_qu_elle_est_attendue() {
     }
     assert_eq!(dit.first().map(String::as_str), Some("etat"), "{dit:?}");
     assert!(dit.contains(&"morceau".to_string()), "{dit:?}");
+}
+
+/// Un morceau : `delta`, tel quel.
+fn delta(delta: Value) -> Value {
+    json!({"choices": [{"index": 0, "delta": delta}]})
+}
+
+/// Un bout de l'appel de rang `rang` ; son identifiant et son nom ne viennent qu'avec le premier.
+fn bout(rang: usize, nom: &str, arguments: &str) -> Value {
+    let id = if nom.is_empty() {
+        String::new()
+    } else {
+        format!("call_{rang}")
+    };
+    delta(json!({"tool_calls": [{"index": rang, "id": id, "function": {"name": nom, "arguments": arguments}}]}))
+}
+
+/// Ce que dit une étape en cours : son genre, ce qu'elle vise.
+fn dite(vue: &Value) -> (String, String) {
+    let texte = |cle: &str| vue["etape"][cle].as_str().unwrap_or_default().to_string();
+    (texte("genre"), texte("resume"))
+}
+
+/// Pendant que le modèle écrit un fichier, l'étape dit qu'il l'écrit, puis lequel, et sa réflexion est finie. Une fois la réponse
+/// faite, il n'en reste que ce qui s'est fait : une étape par appel, comme si rien ne s'était montré avant.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_qui_s_ecrit_se_montre_et_ne_se_compte_pas_deux_fois() {
+    let attendre = || json!({"attendre": true});
+    let monde = monde(vec![
+        vec![
+            delta(json!({"reasoning_content": "Deux pages."})),
+            attendre(),
+            bout(0, "write", ""),
+            attendre(),
+            bout(0, "", r#"{"path": "accueil.html", "cont"#),
+            attendre(),
+            bout(0, "", r#"ent": "<h1>Un</h1>"}"#),
+            bout(1, "write", r#"{"path": "contact.html", "content": "<h1>De"#),
+            attendre(),
+            bout(1, "", r#"ux</h1>"}"#),
+            fin("tool_calls"),
+        ],
+        vec![delta(json!({"content": "Les voici."})), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Deux pages.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut reflexion = Value::Null;
+    for (genre, vise) in [
+        ("pense", ""),
+        ("ecrit", ""),
+        ("ecrit", "accueil.html"),
+        ("ecrit", "contact.html"),
+    ] {
+        let vue = attendre_la_vue(&monde.boucle, &tour, &format!("{genre} {vise}"), |vue| {
+            dite(vue) == (genre.to_string(), vise.to_string())
+        })
+        .await;
+        if genre == "ecrit" {
+            // La réflexion a fini au premier morceau de l'appel, et son temps ne bouge plus.
+            assert_eq!(vue["etapes"].as_array().unwrap().len(), 1, "{vue}");
+            assert_eq!(vue["etapes"][0]["genre"], "pense");
+            if !reflexion.is_null() {
+                assert_eq!(vue["etapes"][0], reflexion);
+            }
+            reflexion = vue["etapes"][0].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        monde.modele.porte.notify_one();
+    }
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let gardees = fini["etapes"].as_array().unwrap();
+    let visees: Vec<(&str, &str)> = gardees
+        .iter()
+        .map(|e| (e["genre"].as_str().unwrap(), e["resume"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        visees,
+        [
+            ("pense", "Deux pages."),
+            ("ecrit", "accueil.html"),
+            ("ecrit", "contact.html")
+        ]
+    );
+    assert_eq!(gardees[0], reflexion);
+    assert_eq!(gardees[1]["appel"], "call_0");
+    // La page l'apprend par le fil, sans que ses mots en soient touchés : une fois par changement.
+    let dites: Vec<(String, String)> = dit_sur_le_fil(&monde)
+        .await
+        .iter()
+        .filter(|dit| dit["quoi"] == "etape")
+        .map(|dit| dite(&dit["tour"]))
+        .collect();
+    let ecrit = |vise: &str| ("ecrit".to_string(), vise.to_string());
+    assert_eq!(dites, [ecrit(""), ecrit("accueil.html"), ecrit("contact.html")]);
+}
+
+/// Un appel abandonné en route (arrêté par l'utilisateur, coupé à la longueur maximale) n'a jamais eu lieu : rien n'en reste.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_abandonne_en_route_ne_laisse_aucune_etape() {
+    let commence = || {
+        vec![
+            delta(json!({"reasoning_content": "Une page."})),
+            bout(0, "write", r#"{"path": "accueil.html", "content": "<h1>"#),
+        ]
+    };
+    let monde = monde(vec![
+        [commence(), vec![json!({"attendre": true})]].concat(),
+        [commence(), vec![fin("length")]].concat(),
+        vec![delta(json!({"content": "Tant pis."})), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Une page.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_vue(&monde.boucle, &tour, "il l'écrit", |vue| {
+        dite(vue) == ("ecrit".into(), "accueil.html".into())
+    })
+    .await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    let arrete = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(arrete["etape"], Value::Null);
+    let genres = |vue: &Value| -> Vec<String> {
+        let etapes = vue["etapes"].as_array().unwrap();
+        etapes
+            .iter()
+            .map(|e| e["genre"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(genres(&arrete), ["pense"]);
+    let coupe = un_tour(&monde, "Encore.").await;
+    assert!(!genres(&coupe).contains(&"ecrit".to_string()), "{coupe}");
+    assert!(!monde.workspace.path().join("accueil.html").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

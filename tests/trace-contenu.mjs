@@ -75,6 +75,19 @@ test('un fichier écrit : ce qui change, ligne à ligne ; neuf, tout est ajouté
   assert.equal(changements(long, autre).length, 800);
 });
 
+test('un rangement ouvert : chaque déplacement ; ceux qui n’ont pas bougé en gris, avec leur raison', () => {
+  const moves = ['a', 'b', 'c', 'd'].map(nom => ({ from: nom + '.pdf', to: `2026/${nom}.pdf` })),
+    range = resultat => lignes(lue({ genre: 'ecrit', resume: 'a.pdf → 2026/a.pdf (+3)' }, { moves }, resultat, { nom: 'move' }));
+  assert.deepEqual(range('Moved all 4.'), ['a', 'b', 'c', 'd'].map(nom => ['', `${nom}.pdf → 2026/${nom}.pdf`]));
+  assert.deepEqual(range('Moved 1 of 4. Skipped 3:\n- a.pdf -> 2026/a.pdf: destination already exists\n- b.pdf -> 2026/b.pdf: source not found\n- c.pdf -> 2026/c.pdf: in use by another program'), [
+    ['discret', 'a.pdf → 2026/a.pdf : son nom est déjà pris'],
+    ['discret', 'b.pdf → 2026/b.pdf : n’existe pas'],
+    ['discret', 'c.pdf → 2026/c.pdf : n’a pas bougé'],
+    ['', 'd.pdf → 2026/d.pdf'],
+  ]);
+  assert.deepEqual(range('Moved 1 of 4. Skipped 3:\n- a.pdf -> 2026/a.pdf: source not found\n… and 2 more skipped.').at(-1), ['discret', '2 de ces fichiers n’ont pas bougé non plus.']);
+});
+
 test('une recherche dans les fichiers : le nom de chaque fichier ressort ; un long contenu dit combien de lignes il reste', () => {
   assert.deepEqual(lignes(lue({ genre: 'cherche', resume: 'TODO' }, { pattern: 'TODO' }, 'src/a.rs:\n  12: // TODO\n\n[More than 100 matching lines. Narrow the pattern, add include, or raise limit.]')), [
     ['fort', 'src/a.rs:'],

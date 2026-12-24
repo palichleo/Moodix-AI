@@ -612,6 +612,50 @@ pub fn nombre_de_prises(connexion: &Connection, id: &str) -> Result<i64, Problem
         .sql()
 }
 
+/// Ajoute `note`, un message interne de Moodix, à la fin d'une conversation de l'historique où aucune réponse ne tourne ; un
+/// message de l'utilisateur resté sans réponse demeure le dernier. Son résumé ; rien quand elle n'est pas là, ou qu'une réponse y
+/// tourne.
+pub fn ajouter_une_note(
+    connexion: &mut Connection,
+    historique: &Path,
+    id: &str,
+    note: &Value,
+) -> Result<Option<Value>, Probleme> {
+    let transaction = connexion.transaction().sql()?;
+    if resume_de(&transaction, id)?.is_none() || crate::tours::ouvert_de(&transaction, id)?.is_some() {
+        return Ok(None);
+    }
+    let Value::Object(lue) = lire(&transaction, historique, id)? else {
+        return Err(Probleme::interne("conversation inattendue"));
+    };
+    let mut messages = lue
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let jamais_parti = lue.get("incomplete") == Some(&Value::Bool(true))
+        && messages.last().is_some_and(|dernier| {
+            dernier.get("role").and_then(Value::as_str) == Some("user")
+                && dernier.get("internal") != Some(&Value::Bool(true))
+        });
+    messages.insert(messages.len() - usize::from(jamais_parti), note.clone());
+    let mut entree = Map::new();
+    entree.insert("id".into(), json!(id));
+    for cle in ["instructions", "incomplete"] {
+        if let Some(valeur) = lue.get(cle) {
+            entree.insert(cle.into(), valeur.clone());
+        }
+    }
+    entree.insert("messages".into(), Value::Array(messages));
+    let options = Options {
+        onglet: "serveur".into(),
+        ..Options::default()
+    };
+    let resume = enregistrer_dans(&transaction, historique, &entree, &options)?;
+    transaction.commit().sql()?;
+    Ok(Some(resume))
+}
+
 /// Relit une conversation (`History.read`) : son résumé, ses consignes et ses messages, chaque image jointe par
 /// son nom (l'original) ou, pour une copie compressée d'avant, en data URL.
 pub fn lire(connexion: &Connection, historique: &Path, id: &str) -> Result<Value, Probleme> {
@@ -1066,8 +1110,9 @@ pub fn couverture_jointe(historique: &Path, id: &str, nom: &str) -> Result<Optio
 }
 
 /// Les pièces jointes de conversations jamais enregistrées (l'historique désactivé, une conversation fermée avant
-/// son premier enregistrement) : un dossier qui ne tient que des originaux, des maquettes et des sorties de programmes, sans
-/// conversation ni prise, est effacé 30 jours après son dernier fichier. `garder` : les conversations de la session reprise.
+/// son premier enregistrement) : un dossier qui ne tient que des originaux, des maquettes, des sorties de programmes et les
+/// changements de l'agent, sans conversation ni prise, est effacé 30 jours après son dernier fichier. `garder` : les
+/// conversations de la session reprise.
 pub fn elaguer_jamais_enregistrees(
     connexion: &Connection,
     historique: &Path,
@@ -1104,14 +1149,24 @@ pub fn elaguer_jamais_enregistrees(
             aucun = false;
             let nom = fichier.file_name().to_string_lossy().into_owned();
             let info = fichier.metadata().ok();
-            let connu = [crate::apercus::DOSSIER, crate::programmes::DOSSIER].contains(&nom.as_str());
-            let des_notres = connu && info.as_ref().is_some_and(fs::Metadata::is_dir);
+            let connus = [
+                crate::apercus::DOSSIER,
+                crate::programmes::DOSSIER,
+                crate::changements::DOSSIER,
+            ];
+            let des_notres = connus.contains(&nom.as_str()) && info.as_ref().is_some_and(fs::Metadata::is_dir);
             if !des_notres && (!motifs::original().is_match(&nom) || !info.as_ref().is_some_and(fs::Metadata::is_file))
             {
                 seulement_des_originaux = false;
                 break;
             }
-            if let Some(modifie) = info.and_then(|info| info.modified().ok()) {
+            // Un journal qui s'allonge ne change pas la date de son dossier.
+            let modifie = if nom == crate::changements::DOSSIER {
+                crate::changements::modifie_le(&fichier.path())
+            } else {
+                info.and_then(|info| info.modified().ok())
+            };
+            if let Some(modifie) = modifie {
                 let ms = modifie
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |duree| i64::try_from(duree.as_millis()).unwrap_or(i64::MAX));

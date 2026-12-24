@@ -6,6 +6,19 @@ use std::path::PathBuf;
 
 use super::{Commande, Enfant, agent, garde};
 
+/// La borne de l'espace d'adresses de ce programme.
+pub(super) fn borner_ma_memoire(octets: u64) -> io::Result<()> {
+    let borne = libc::rlimit {
+        rlim_cur: octets,
+        rlim_max: octets,
+    };
+    // SAFETY: une structure à nous, valide pendant l'appel ; seul ce programme est borné.
+    if unsafe { libc::setrlimit(libc::RLIMIT_AS, &raw const borne) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Signal {
     /// Demande de s'arrêter (`SIGTERM`).

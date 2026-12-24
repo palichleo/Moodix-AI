@@ -136,6 +136,7 @@ async fn lire(boite: &Boite, arguments: Value, accord: &dyn Accord) -> (Rendu, b
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let sortie = boite
         .appeler("webfetch", &arguments.to_string(), &contexte)
@@ -455,6 +456,7 @@ async fn chercher(boite: &Boite, requete: &str, accord: &dyn Accord) -> (String,
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let sortie = boite
         .appeler("websearch", &json!({"query": requete}).to_string(), &contexte)

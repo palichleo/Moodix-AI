@@ -28,10 +28,12 @@ use tokio::task::JoinSet;
 use super::sous_agents::Lance;
 use super::{Arret, Conduite, Vivant};
 use crate::accords::{self, Choix, Decision, Niveau, Question};
+use crate::changements::{Auteur, TemoinDuTour};
 use crate::etapes::Ouverte;
 use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EnCours, EtatTour};
 use moodix_core::{Code, Probleme};
+use moodix_outils::changements::Temoin;
 use moodix_outils::sous_agent::Fin;
 use moodix_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, plan};
 use moodix_store::etapes::{Genre, Issue};
@@ -97,7 +99,7 @@ fn etape_des_sous_agents(lances: &[(String, String)]) -> Option<Ouverte> {
 
 /// Une demande d'accord en route vers la conduite qui la décide.
 pub(super) struct DemandeDAccord {
-    demande: Demande,
+    demande: Box<Demande>,
     /// Le sous-agent qui la fait ; rien : la conversation elle-même.
     qui: Option<Demandeur>,
     /// L'adresse de la page est déjà dans la conversation du sous-agent (`vues::vue`).
@@ -130,7 +132,7 @@ impl Accord for ParLaConduite {
         Box::pin(async move {
             let (retour, recu) = oneshot::channel();
             let envoyee = self.envoi.send(DemandeALaConduite::Accord(DemandeDAccord {
-                demande: demande.clone(),
+                demande: Box::new(demande.clone()),
                 qui: None,
                 vue: false,
                 lecture: self.lecture.clone(),
@@ -209,6 +211,7 @@ fn lire_ensemble(
                     lanceur: None,
                     messager: None,
                     ecoute: None,
+                    temoin: None,
                 };
                 let fait = boite.appeler(&outil, &ecrit, &contexte).await;
                 (fait, accord.refuse.load(Ordering::Relaxed))
@@ -355,14 +358,7 @@ impl Conduite {
                     partis.delegue = self.vivant.etape_suspendue();
                 }
                 let vise = crate::agent::vise(&boite, outil, ecrit);
-                self.vivant.etape_de_l_appel(genre, &vise, &id);
-                // Une page du web : son bloc la montre pendant qu'elle se lit.
-                if nom == moodix_outils::web::lire::NOM {
-                    self.vivant.etape_web(crate::agent::page_en_cours(&vise));
-                }
-                if nom == moodix_outils::web::chercher::NOM {
-                    self.vivant.etape_recherche(crate::agent::recherche_en_cours(&vise));
-                }
+                self.vivant.etape_de_l_outil((&nom, genre), &vise, &id);
             }
             let effet = Effet::Agent {
                 appel: id.clone(),
@@ -418,6 +414,7 @@ impl Conduite {
                 lanceur: lanceur.as_ref().map(|l| l as &dyn moodix_outils::sous_agent::Lanceur),
                 messager: messager.as_ref().map(|m| m as &dyn moodix_outils::sous_agent::Messager),
                 ecoute: Some(&en_direct),
+                temoin: self.temoin(&id),
             };
             if let Some(demande) = reportees.remove(&id) {
                 self.repondre_a_la_famille(&effet, DemandeALaConduite::Accord(demande))
@@ -576,7 +573,7 @@ impl Conduite {
                     Some((principale, demandeur)) => {
                         !self.refuse_par_le_genre(&demande)
                             && self
-                                .accord_de_la_principale(effet, &principale, demande, demandeur, vue)
+                                .accord_de_la_principale(effet, &principale, &demande, demandeur, vue)
                                 .await?
                     }
                     None => {
@@ -633,17 +630,17 @@ impl Conduite {
         &mut self,
         effet: &Effet,
         principale: &mpsc::UnboundedSender<DemandeALaConduite>,
-        demande: Demande,
+        demande: &Demande,
         demandeur: Demandeur,
         vue: bool,
     ) -> Result<bool, Arret> {
         let (retour, mut recu) = oneshot::channel();
         let (posee, est_posee) = oneshot::channel();
         let envoyee = principale.send(DemandeALaConduite::Accord(DemandeDAccord {
-            demande: demande.clone(),
+            demande: Box::new(demande.clone()),
             qui: Some(demandeur),
             // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
-            vue: vue || self.adresse_vue(&demande),
+            vue: vue || self.adresse_vue(demande),
             lecture: None,
             posee: Some(posee),
             retour,
@@ -668,7 +665,7 @@ impl Conduite {
         if attend {
             self.vivant.etape_finie(None);
             if accorde {
-                self.etape_de_l_outil(&demande, effet.appel());
+                self.etape_de_l_outil(demande, effet.appel());
             }
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
@@ -772,6 +769,18 @@ impl Conduite {
                 Quoi::Ecriture => revu.lieu_d_ecriture(&demande.chemin),
                 Quoi::Web | Quoi::Recherche => demande.lieu,
             };
+            if let Some(liste) = &mut situee.deplacements {
+                for (chemin, lieu) in &mut liste.endroits {
+                    *lieu = revu.lieu_d_ecriture(chemin);
+                }
+                liste
+                    .endroits
+                    .sort_by_key(|(_, lieu)| std::cmp::Reverse(lieu.exigence()));
+                if let Some((chemin, lieu)) = liste.endroits.first() {
+                    situee.chemin.clone_from(chemin);
+                    situee.lieu = *lieu;
+                }
+            }
         }
         situee
     }
@@ -904,10 +913,33 @@ impl Conduite {
     pub(super) fn ranger_les_dossiers(&self) {
         if self.famille.is_none()
             && let Some(boite) = &self.agent
-            && let Err(erreur) = boite.finir_le_tour(&crate::agent::demande(&self.messages))
+            && let Err(erreur) = boite.finir_le_tour(&crate::agent::demande(&self.messages), self.temoin("").as_deref())
         {
             tracing::warn!("Dossier de travail laissé sans fiche : {erreur}");
         }
+    }
+
+    /// Qui garde de quoi défaire ce que l'appel `appel` change ; pour un sous-agent, avec la réponse principale qui l'a lancé.
+    fn temoin(&self, appel: &str) -> Option<Arc<dyn Temoin>> {
+        let (conversation, auteur) = match &self.famille {
+            None => (
+                &self.vivant.conversation,
+                Auteur {
+                    reponse: self.vivant.id.clone(),
+                    appel: appel.to_string(),
+                    sous_agent: None,
+                },
+            ),
+            Some(famille) => (
+                &famille.parent,
+                Auteur {
+                    reponse: famille.tour_parent.clone(),
+                    appel: famille.appel.clone(),
+                    sous_agent: Some(famille.nom.clone()),
+                },
+            ),
+        };
+        TemoinDuTour::de(&self.services.historique_dossier, conversation, auteur)
     }
 
     /// Les outils d'agent du tour, lus une fois : rien quand la capacité est éteinte, ou son réglage illisible.

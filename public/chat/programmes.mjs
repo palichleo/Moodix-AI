@@ -10,7 +10,7 @@ import { boutonIcone } from '../composants/bouton.mjs';
 import { eteindre, noeud } from '../composants/noeud.mjs';
 import { demander } from '../composants/question.mjs';
 import { signe } from '../composants/signe.mjs';
-import { visible } from './demandes/accords.mjs';
+import { visible } from './demandes/mots.mjs';
 
 /** L'outil qui lance une commande : une conversation où il n'a jamais servi n'a aucun programme. */
 const OUTIL = 'shell';
@@ -52,8 +52,8 @@ export function ligneDuProgramme(vue, maintenant = Date.now()) {
   };
 }
 
-/** La question avant de fermer ou de redémarrer Moodix, telle que `demander` la prend ; null quand rien ne tourne. */
-export function questionDuDepart(programmes, { redemarrer = false } = {}) {
+/** La question avant de fermer ou de redémarrer Moodix, telle que `demander` la prend (`seul` : aucun geste ne l'amène) ; null quand rien ne tourne. */
+export function questionDuDepart(programmes, { redemarrer = false, seul = false } = {}) {
   if (!programmes.length) return null;
   const quoi = redemarrer ? 'Redémarrer' : 'Fermer',
     commande = surUneLigne(programmes[0].commande),
@@ -67,6 +67,7 @@ export function questionDuDepart(programmes, { redemarrer = false } = {}) {
           : `« ${dite} » tourne encore : il s’arrêtera aussi.`,
       oui: quoi,
       non: 'Annuler',
+      entree: !seul,
     },
   ];
 }
@@ -148,7 +149,7 @@ export function programmesDuChat({
     combien = 0,
     horloge = 0,
     arreterLHeure = null,
-    demandee = false;
+    demandee = null;
   racine.hidden = true;
 
   /** Ce que le serveur dit d'un programme ; `rang` : celui de l'événement, null pour une réponse. Vrai : quelque chose a changé. */
@@ -235,8 +236,12 @@ export function programmesDuChat({
   /** Tous ceux qui tournent, toutes conversations comprises. */
   async function tous() {
     try {
-      const reponse = await api('programmes', undefined, { signal: AbortSignal.timeout(REPONSE) });
-      return ((await reponse.json())?.programmes ?? []).filter(vue => vue.etat === EN_COURS);
+      // (Le délai court pour tout, la clé de la page reprise comprise : jamais une fermeture qui attend sans fin.)
+      const lus = await Promise.race([
+        api('programmes').then(reponse => reponse.json()),
+        new Promise((_, non) => setTimeout(non, REPONSE).unref?.()),
+      ]);
+      return (lus?.programmes ?? []).filter(vue => vue.etat === EN_COURS);
     } catch {
       return [...vivants.values()].map(({ vue }) => vue);
     }
@@ -258,6 +263,8 @@ export function programmesDuChat({
       if (aRelire) void relire(conversation);
     },
     relire,
+    /** La question du départ (fermer, redémarrer) est posée, ou va l'être. */
+    questionOuverte: () => demandee !== null,
     /** Le fil de la page, quand il est prêt. */
     brancher(fil) {
       fil.ecouter('programme', (vue, rang) => apprendre(vue, rang) && vue.conversation === ici && peindre());
@@ -272,20 +279,26 @@ export function programmesDuChat({
     },
     /**
      * Moodix va se fermer, ou redémarrer (`redemarrer`) : faux s'il doit rester ouvert. Rien ne tourne : vrai, sans question.
-     * `acceptes` : ceux dont l'arrêt a déjà été accepté (un redémarrage qui a dû attendre).
+     * `acceptes` : ceux dont l'arrêt a déjà été accepté ; `seul` : Moodix le demande de lui-même, sans geste. Déjà posée, un
+     * second clic ne la repose pas ; Moodix, lui, attend sa réponse.
      */
-    async laisserPartir({ redemarrer = false, acceptes = new Set() } = {}) {
-      if (demandee) return false;
+    async laisserPartir({ redemarrer = false, acceptes = new Set(), seul = false } = {}) {
+      while (demandee) {
+        if (!seul) return false;
+        await demandee;
+      }
       if (!joint()) return true;
-      demandee = true;
+      let finir;
+      demandee = new Promise(suite => (finir = suite));
       try {
         const tournent = await tous();
         if (tournent.every(vue => acceptes.has(cleDe(vue)))) return true;
-        const oui = await demander(...questionDuDepart(tournent, { redemarrer }));
+        const oui = await demander(...questionDuDepart(tournent, { redemarrer, seul }));
         if (oui) for (const vue of tournent) acceptes.add(cleDe(vue));
         return oui;
       } finally {
-        demandee = false;
+        demandee = null;
+        finir();
       }
     },
   };

@@ -38,6 +38,8 @@ pub struct Ouverte {
     pub lignes: Option<Lignes>,
     /// Les appels des sous-agents (genre `delegue`).
     pub appels: Vec<String>,
+    /// Le modèle écrit encore l'appel : montrée pendant ce temps, jamais gardée.
+    pub s_ecrit: bool,
     /// La fin de ce que la commande a écrit : dite à la page pendant qu'elle tourne, jamais gardée.
     sortie: String,
     /// Depuis quand elle est de côté : une autre se fait, son temps à elle s'arrête.
@@ -59,6 +61,7 @@ impl Ouverte {
             appel: None,
             lignes: None,
             appels: Vec::new(),
+            s_ecrit: false,
             sortie: String::new(),
             de_cote: None,
         }

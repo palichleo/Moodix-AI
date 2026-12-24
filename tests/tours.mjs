@@ -189,6 +189,24 @@ test('la trace reçoit les étapes, le temps et les vitesses du serveur, et chaq
   assert.deepEqual(de('finir', 'bilan'), [['finir', [etape]], ['bilan', { ms: 1200 }], ['finir']]);
 });
 
+test('un outil que le modèle écrit se montre aussitôt, sans toucher à ses mots ; sur un tour repris aussi', async () => {
+  const etape = { genre: 'ecrit', ms: 0, resume: 'accueil.html', appel: 'a1' },
+    enRoute = { quoi: 'etape', tour: { etat: 'modele', etapes: [{ genre: 'pense' }], etape, ms: 900 } },
+    attendu = ['montrer', [{ genre: 'pense' }], etape, 900, undefined],
+    { dits } = await tour([
+      { quoi: 'etat', etat: 'modele', tour: { etapes: [], etape: null, ms: 40 } },
+      { quoi: 'morceau', morceau: { choices: [{ delta: { reasoning_content: 'Une page.' } }] } },
+      enRoute,
+      { quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {}, etapes: [], bilan: { ms: 1200 } } },
+    ]);
+  assert.deepEqual(dits.filter(([nom]) => nom === 'montrer').at(-1), attendu);
+  const suite = await repris('modele', async ({ fil }) => {
+    fil.dire(enRoute);
+    fil.dire({ quoi: 'etat', etat: 'fini', tour: { id: 't1', etat: 'fini', texte: '', fin: {}, etapes: [] } });
+  });
+  assert.deepEqual(suite.dits.filter(([nom]) => nom === 'montrer').at(-1), attendu);
+});
+
 test('quelle que soit sa fin, plus rien ne vit sur la ligne de la réponse', async () => {
   for (const suite of [
     [{ quoi: 'etat', etat: 'echec', tour: { etat: 'echec', fin: { erreur: 'non' } } }],
@@ -202,7 +220,7 @@ test('quelle que soit sa fin, plus rien ne vit sur la ligne de la réponse', asy
 /** Un tour repris (la page rechargée) : ce que la page a demandé au serveur, et ce que `relire` a reçu. */
 async function repris(etatDuServeur, faire = async () => {}) {
   const fil = fauxFil(),
-    { ui } = page(),
+    { ui, dits } = page(),
     demandes = [],
     relus = [],
     ordre = [],
@@ -231,7 +249,7 @@ async function repris(etatDuServeur, faire = async () => {}) {
   await new Promise(resolve => setTimeout(resolve, 5));
   await faire({ fil, controleur });
   await fini;
-  return { demandes, relus, ordre };
+  return { demandes, relus, ordre, dits };
 }
 
 test('« Interrompre » sur un tour repris l’arrête au serveur, et la page le dit arrêté ici', async () => {

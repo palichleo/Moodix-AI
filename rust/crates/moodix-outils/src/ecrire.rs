@@ -2,7 +2,6 @@
 //! niveau du fournisseur dit s'il faut vous le demander.
 
 use std::borrow::Cow;
-use std::fs;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -10,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre};
+use crate::changements::Suivi;
 use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::{self, Lignes};
@@ -92,6 +92,7 @@ impl Ecrire {
                 supprime: false,
                 continue_: false,
                 ecrit: Some(Box::new(Ecrit::entier(&saisie.content))),
+                deplacements: None,
             })
             .await?;
         // Le temps de l'accord, le fichier a pu changer.
@@ -103,18 +104,19 @@ impl Ecrire {
         let existait = absolu.exists();
         let avant = lignes::avant(absolu);
         let rate = |erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path));
-        if let Some(parent) = absolu.parent() {
-            fs::create_dir_all(parent).map_err(rate)?;
-        }
+        let affiche = self.workspace.afficher(absolu);
+        let suivi = Suivi {
+            temoin: contexte.temoin.as_deref(),
+            dit: &affiche,
+        };
         let contenu = comme_avant(avant.as_ref().ok().and_then(Option::as_deref), &saisie.content);
-        octets::ecrire(absolu, contenu.as_bytes()).map_err(rate)?;
+        octets::ecrire(absolu, contenu.as_bytes(), suivi).map_err(rate)?;
         empreintes.noter(absolu, &contenu);
         let nombre = saisie.content.lines().count();
         Ok(Rendu::Ecriture {
             texte: format!(
-                "{} {} ({nombre} line{})",
+                "{} {affiche} ({nombre} line{})",
                 if existait { "Overwrote" } else { "Created" },
-                self.workspace.afficher(absolu),
                 if nombre == 1 { "" } else { "s" }
             ),
             lignes: avant.ok().map(|avant| Lignes::entre(avant.as_deref(), &contenu)),

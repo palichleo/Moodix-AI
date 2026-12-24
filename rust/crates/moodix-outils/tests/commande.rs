@@ -87,6 +87,7 @@ async fn rendu(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<(
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let sortie = boite.appeler("shell", &arguments.to_string(), &contexte).await.unwrap();
     match sortie.rendu {
@@ -312,6 +313,7 @@ async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let fichier = d.travail().join("pid.txt");
     let arret = annulation.clone();
@@ -418,6 +420,8 @@ fn les_noms_des_outils_d_agent_sont_tous_dans_noms() {
         .collect();
     // Celui-ci est ajouté par le serveur, qui garde les maquettes et les fait ouvrir.
     noms.push(moodix_outils::apercu::NOM.to_string());
+    // Celui-là n'est pas encore offert, mais une conversation peut déjà garder ses appels.
+    noms.push(moodix_outils::deplacer::NOM.to_string());
     noms.sort();
     let mut attendus: Vec<String> = moodix_outils::NOMS.iter().map(|nom| (*nom).to_string()).collect();
     attendus.sort();
@@ -451,6 +455,7 @@ async fn ce_qu_une_commande_ecrit_se_suit_pendant_qu_elle_tourne_et_le_modele_n_
         lanceur: None,
         messager: None,
         ecoute: Some(&ecoutee),
+        temoin: None,
     };
     let sortie = b.appeler("shell", &arguments, &contexte).await.unwrap();
     let finie = Instant::now();

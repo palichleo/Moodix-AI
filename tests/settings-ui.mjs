@@ -189,6 +189,9 @@ async function settingsUI({
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
     demandesDuChat: () => ({ enCours: () => null, accord() {}, suivre() {}, debloquer() {}, bloquee: () => false, carte: (...dit) => (carte = dit) }),
     blocageDit: () => ({}),
+    // Remettre les fichiers d'une réponse (chat/remettre.mjs) : rien de ces essais.
+    remisesDuChat: () => ({ regarder() {}, suivre() {}, suit() {}, repond() {}, relire() {} }),
+    estUneNote: () => false,
     // (21/12) The messages written during an answer, waiting (chat/attente.mjs): nothing of these tests.
     messagesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',

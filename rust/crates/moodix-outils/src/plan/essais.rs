@@ -24,6 +24,7 @@ async fn appeler(boite: &Boite, nom: &str, arguments: &str) -> Sortie {
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     boite.appeler(nom, arguments, &contexte).await.expect("pas arrêté")
 }

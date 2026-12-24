@@ -151,6 +151,118 @@ To unpack those archives the server is built with the Rust libraries `zip` (MIT)
 
 The agent reads Word, Excel, PowerPoint and LibreOffice documents with `zip` (MIT) and `quick-xml` (MIT, Copyright (c) 2016 Johann Tuffe), both linked into the server.
 
+It reads the text of PDF files with `pdf-inspector` 1.27.2 (MIT, Copyright (c) 2026 Firecrawl, https://github.com/firecrawl/pdf-inspector) and `lopdf` 0.45.0 (MIT, https://github.com/J-F-Liu/lopdf), linked into the program without their options for character recognition: no PDFium, no model, no download. With them come data of other authors, whose notices follow.
+
+- The predefined CMaps (character tables) of Adobe, as converted by pdf.js, embedded in the program — BSD-3-Clause; and the names of the Adobe Glyph List — BSD-3-Clause, Copyright 2002-2019 Adobe (http://www.adobe.com/), under the same conditions. No font is embedded: only the widths of the 14 standard fonts, from the Adobe Core 14 AFM files (Copyright (c) 1985-1997 Adobe Systems Incorporated).
+
+> Copyright 1990-2009 Adobe Systems Incorporated.
+> All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or
+> without modification, are permitted provided that the
+> following conditions are met:
+>
+> Redistributions of source code must retain the above
+> copyright notice, this list of conditions and the following
+> disclaimer.
+>
+> Redistributions in binary form must reproduce the above
+> copyright notice, this list of conditions and the following
+> disclaimer in the documentation and/or other materials
+> provided with the distribution.
+>
+> Neither the name of Adobe Systems Incorporated nor the names
+> of its contributors may be used to endorse or promote
+> products derived from this software without specific prior
+> written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+> CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+> INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+> MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+> DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+> CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+> NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+> LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+> HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+> CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+> OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+> SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+- `encoding_rs` 0.8.44 (Copyright Mozilla Foundation, MIT or Apache-2.0) includes data of the WHATWG Encoding Standard — BSD-3-Clause:
+
+> Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice, this
+> list of conditions and the following disclaimer.
+>
+> 2. Redistributions in binary form must reproduce the above copyright notice,
+> this list of conditions and the following disclaimer in the documentation
+> and/or other materials provided with the distribution.
+>
+> 3. Neither the name of the copyright holder nor the names of its
+> contributors may be used to endorse or promote products derived from
+> this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+> AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+> IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+> DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+> FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+> DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+> SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+> CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+> OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+- `alloc-no-stdlib` 2.0.4 and `alloc-stdlib` 0.2.4 — BSD-3-Clause, Copyright (c) 2016 Dropbox, Inc., All rights reserved: the three conditions and the disclaimer just above, word for word.
+
+- `unicode-properties` 0.1.5 (MIT or Apache-2.0) and the mirrored characters of `pdf-inspector` include data of the Unicode Character Database — Unicode License v3:
+
+> UNICODE LICENSE V3
+>
+> COPYRIGHT AND PERMISSION NOTICE
+>
+> Copyright © 1991-2026 Unicode, Inc.
+>
+> NOTICE TO USER: Carefully read the following legal agreement. BY
+> DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+> SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+> TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+> DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a
+> copy of data files and any associated documentation (the "Data Files") or
+> software and any associated documentation (the "Software") to deal in the
+> Data Files or Software without restriction, including without limitation
+> the rights to use, copy, modify, merge, publish, distribute, and/or sell
+> copies of the Data Files or Software, and to permit persons to whom the
+> Data Files or Software are furnished to do so, provided that either (a)
+> this copyright and permission notice appear with all copies of the Data
+> Files or Software, or (b) this copyright and permission notice appear in
+> associated Documentation.
+>
+> THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+> KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+> MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+> THIRD PARTY RIGHTS.
+>
+> IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+> BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+> OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+> WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+> ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+> FILES OR SOFTWARE.
+>
+> Except as contained in this notice, the name of a copyright holder shall
+> not be used in advertising or otherwise to promote the sale, use or other
+> dealings in these Data Files or Software without prior written
+> authorization of the copyright holder.
+
 ### Remote chat models (optional)
 
 When the user chooses one in Paramètres › Moodix AI, the chat is answered by an online service under that service's own terms, with the user's own account: ChatGPT (the user's ChatGPT Plus or Pro plan, through OpenAI's [ChatGPT plan usage for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source); offering it in a paid application requires OpenAI's interest form first), Claude (an API key of the user's Claude Console: Anthropic does not permit third-party applications to sign in with a Claude.ai account or to use Claude subscription plans), OpenRouter (a key of the user's account made by its official OAuth PKCE sign-in), or any server « compatible OpenAI » with its own key. Moodix never reuses the identity of another tool (Codex, Claude Code…).

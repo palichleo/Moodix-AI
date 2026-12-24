@@ -60,6 +60,17 @@ const dite = ligne => [
 ];
 const lignes = zone => zone.querySelectorAll('.sous-agent');
 
+test('la ligne d’un sous-agent dit l’outil qu’il est en train d’écrire', t => {
+  poserPage(t);
+  const fil = fauxFil(),
+    view = reponse(),
+    registre = registreDesSousAgents({ fil, every: () => () => {} });
+  annonce(registre, view, 'a1', 's1', 'La page');
+  fil.etat('s1', 'modele', { etapes: [], etape: null });
+  fil.dire('tour', { quoi: 'etape', conversationId: 's1', tour: { etat: 'modele', etapes: [], etape: { genre: 'ecrit', ms: 0, resume: 'accueil.html' } } });
+  assert.equal(dite(lignes(view.article)[0])[2], 'Écrit accueil.html');
+});
+
 test('chaque état d’un sous-agent : ce que dit son tour, son rapport, ou la demande posée à son nom', () => {
   const tour = (etat, extra = {}) => ({ id: 't', etat, ...extra }),
     etat = traits => etatDuSousAgent(traits).etat;

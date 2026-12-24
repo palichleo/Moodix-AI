@@ -64,6 +64,7 @@ impl Conversation<'_> {
             lanceur: None,
             messager: None,
             ecoute: None,
+            temoin: None,
         };
         let sortie = self
             .boite()

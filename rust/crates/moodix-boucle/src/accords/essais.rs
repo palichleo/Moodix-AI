@@ -12,6 +12,7 @@ fn commande(texte: &str, lieu: Lieu) -> Demande {
         supprime: false,
         continue_: false,
         ecrit: None,
+        deplacements: None,
     }
 }
 
@@ -34,6 +35,7 @@ fn ecriture(lieu: Lieu) -> Demande {
         supprime: false,
         continue_: false,
         ecrit: None,
+        deplacements: None,
     }
 }
 
@@ -48,6 +50,7 @@ fn lecture(lieu: Lieu) -> Demande {
         supprime: false,
         continue_: false,
         ecrit: None,
+        deplacements: None,
     }
 }
 
@@ -498,6 +501,7 @@ fn page_web(adresse: &str) -> Demande {
         supprime: false,
         continue_: false,
         ecrit: None,
+        deplacements: None,
     }
 }
 
@@ -581,6 +585,7 @@ fn une_recherche_ne_se_demande_qu_a_toujours_demander_et_s_y_retient() {
         supprime: false,
         continue_: false,
         ecrit: None,
+        deplacements: None,
     };
     let demandee = |niveau| matches!(decider(niveau, &recherche, &[]), Decision::Demander(_));
     assert_eq!(NIVEAUX.map(demandee), [true, false, false]);
@@ -608,4 +613,104 @@ fn le_site_d_une_page_est_son_hote_sans_www() {
     assert_eq!(site("https://WWW.Exemple.test:8443/a?b#c"), "exemple.test");
     assert_eq!(site("http://docs.rs"), "docs.rs");
     assert_eq!(site(" pas une adresse "), "pas une adresse");
+}
+
+/// Une liste de déplacements : une seule question, et chacun de ses endroits doit être permis.
+#[test]
+fn une_liste_de_deplacements_n_est_permise_que_si_chaque_endroit_l_est() {
+    let temp = tempfile::tempdir().expect("dossier");
+    let ici = |nom: &str| {
+        let dossier = temp.path().canonicalize().expect("réel").join(nom);
+        std::fs::create_dir_all(&dossier).expect("dossier");
+        let dit = dossier.to_string_lossy().into_owned();
+        PathBuf::from(dit.strip_prefix(r"\\?\").unwrap_or(&dit))
+    };
+    let (a, b, travail) = (ici("a"), ici("b"), ici("travail"));
+    let liste = |endroits: &[(&PathBuf, Lieu)]| Demande {
+        outil: "move".into(),
+        chemin: endroits[0].0.clone(),
+        lieu: endroits[0].1,
+        ecrit: Some(Box::new(Ecrit::entier("x → y"))),
+        deplacements: Some(Box::new(Deplacements {
+            endroits: endroits
+                .iter()
+                .map(|(chemin, lieu)| ((*chemin).clone(), *lieu))
+                .collect(),
+            total: 3,
+            pris: 1,
+            dossier: Some(temp.path().to_owned()),
+            ..Deplacements::default()
+        })),
+        ..ecriture(Lieu::Dedans)
+    };
+    let question = |niveau, demande: &Demande, retenus: &[Retenu]| match decider(niveau, demande, retenus) {
+        Decision::Accorde => None,
+        Decision::Demander(question) => Some(question),
+    };
+    let ecrire_dans = |dossier: &Path| Retenu::EcritureDossier(dossier.to_string_lossy().into_owned());
+    // Dans le Workspace seulement : comme une écriture.
+    let dedans = liste(&[(&travail, Lieu::Dedans)]);
+    assert_eq!(question(Niveau::Workspace, &dedans, &[]), None);
+    let demandee = question(Niveau::ToujoursDemander, &dedans, &[]).expect("demandée");
+    assert_eq!(
+        (demandee.raison, &demandee.toujours),
+        (Raison::Niveau, &Some(Retenu::EcritureDedans))
+    );
+    let vue = demandee.json("q", "move");
+    assert_eq!(vue["ecrit"], json!({"texte": "x → y", "reste": 0}));
+    assert_eq!(
+        vue["rangement"],
+        json!({"total": 3, "dossiers": 0, "pris": 1, "absents": 0, "refuses": 0, "dossier": temp.path()})
+    );
+    // Un dossier accordé dehors ne vaut pas pour un autre, ni « toujours » pour les deux d'un coup.
+    let deux = liste(&[(&a, Lieu::Dehors), (&b, Lieu::Dehors), (&travail, Lieu::Dedans)]);
+    let demandee = question(Niveau::Workspace, &deux, &[]).expect("demandée");
+    assert_eq!((demandee.raison, &demandee.toujours), (Raison::Dehors, &None));
+    let demandee = question(Niveau::Workspace, &deux, &[ecrire_dans(&a)]).expect("demandée");
+    assert_eq!(demandee.toujours, Some(ecrire_dans(&b)));
+    let les_deux = [ecrire_dans(&a), ecrire_dans(&b)];
+    assert_eq!(question(Niveau::Workspace, &deux, &les_deux), None);
+    // À « Toujours demander », le Workspace d'où les fichiers partent se demande aussi.
+    let demandee = question(Niveau::ToujoursDemander, &deux, &les_deux).expect("demandée");
+    assert_eq!(demandee.toujours, Some(Retenu::EcritureDedans));
+    // Ce qui se lance tout seul, quel que soit le dossier accordé.
+    let crochet = a.join(".git").join("hooks");
+    let lance = liste(&[(&crochet, Lieu::SeLance), (&a, Lieu::Dehors)]);
+    let demandee = question(Niveau::Workspace, &lance, &les_deux).expect("demandée");
+    assert_eq!((demandee.raison, demandee.lieu), (Raison::SeLance, Lieu::SeLance));
+    assert_eq!(demandee.toujours, None);
+    // Sans Workspace : une fois pour le projet, comme une écriture.
+    let partout = liste(&[(&a, Lieu::SansWorkspace), (&b, Lieu::SansWorkspace)]);
+    let demandee = question(Niveau::Workspace, &partout, &[]).expect("demandée");
+    assert_eq!(demandee.retenu_par_autoriser, Some(Retenu::EcriturePartout));
+    assert_eq!(question(Niveau::Workspace, &partout, &[Retenu::EcriturePartout]), None);
+    assert_eq!(question(Niveau::ToutAutoriser, &lance, &[]), None);
+    // Des factures rangées par année et par fournisseur, dans des dossiers qui n'existent pas encore : le leur suffit.
+    let (edf, free) = (a.join("2026").join("EDF"), a.join("2026").join("Free"));
+    let ranger = liste(&[(&edf, Lieu::Dehors), (&a, Lieu::Dehors), (&free, Lieu::Dehors)]);
+    let demandee = question(Niveau::Workspace, &ranger, &[]).expect("demandée");
+    assert_eq!(demandee.toujours, Some(ecrire_dans(&a)));
+    let vue = demandee.json("q", "move");
+    assert_eq!(
+        (&vue["toujours"], &vue["dossier"]),
+        (&json!("ecriture-dossier"), &json!(a))
+    );
+    assert_eq!(question(Niveau::Workspace, &ranger, &[ecrire_dans(&a)]), None);
+    // Le dossier à créer est retenu lui-même, jamais celui où il se crée ; à côté du départ, aucun des deux ne suffit.
+    let neuf = a.with_file_name("a, rangé");
+    let vers = liste(&[(&neuf, Lieu::Dehors), (&travail, Lieu::Dedans)]);
+    let demandee = question(Niveau::Workspace, &vers, &[]).expect("demandée");
+    assert_eq!(demandee.toujours, Some(ecrire_dans(&neuf)));
+    let a_cote = liste(&[(&a, Lieu::Dehors), (&neuf, Lieu::Dehors)]);
+    assert_eq!(
+        question(Niveau::Workspace, &a_cote, &[]).expect("demandée").toujours,
+        None
+    );
+    // Le dossier personnel n'est jamais retenu, même s'il contient tous les autres.
+    let maison = workspace::maison().expect("un dossier personnel");
+    let chez_soi = liste(&[(&maison, Lieu::Dehors), (&maison.join("Bureau"), Lieu::Dehors)]);
+    assert_eq!(
+        question(Niveau::Workspace, &chez_soi, &[]).expect("demandée").toujours,
+        None
+    );
 }

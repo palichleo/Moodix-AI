@@ -138,6 +138,7 @@ async fn montrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let sortie = boite
         .appeler(apercu::NOM, &demande["appel"].to_string(), &contexte)
@@ -181,6 +182,7 @@ async fn laisser_tourner(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let avant = super::programmes::dernier(&etat, &conversation).await?;
     let appel = json!({"command": texte("commande"), "background": true});

@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
+use crate::changements::Suivi;
 use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::Lignes;
@@ -76,6 +77,7 @@ impl Modifier {
             supprime: false,
             continue_: false,
             ecrit: Some(Box::new(ecrit)),
+            deplacements: None,
         };
         // Un serveur du réseau n'est joint qu'une fois l'écriture accordée.
         let accorde = chemin.lieu == Lieu::Reseau;
@@ -150,7 +152,12 @@ impl Modifier {
         if fs::read(&absolu).map_err(|erreur| rate(&erreur))? != lus {
             return Err(a_relire(&self.workspace.afficher(&absolu)));
         }
-        octets::ecrire(&absolu, &ecrit).map_err(|erreur| rate(&erreur))?;
+        let affiche = self.workspace.afficher(&absolu);
+        let suivi = Suivi {
+            temoin: contexte.temoin.as_deref(),
+            dit: &affiche,
+        };
+        octets::ecrire(&absolu, &ecrit, suivi).map_err(|erreur| rate(&erreur))?;
         empreintes.noter(&absolu, &resultat);
         // Le passage changé, numéroté comme à la lecture, épargne une relecture.
         let premiere = vue[..trouvees[0].start].split('\n').count();
@@ -159,8 +166,7 @@ impl Modifier {
         let a = (premiere + remplace.split('\n').count().min(20) + 2).min(apres.len());
         Ok(Rendu::Ecriture {
             texte: format!(
-                "Edited {} ({} replacement{})\n\n{}",
-                self.workspace.afficher(&absolu),
+                "Edited {affiche} ({} replacement{})\n\n{}",
                 trouvees.len(),
                 if trouvees.len() == 1 { "" } else { "s" },
                 numerotees(&apres[de..a], de)

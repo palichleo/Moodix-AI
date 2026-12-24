@@ -69,6 +69,7 @@ import { programmesDuChat } from './chat/programmes.mjs';
 import { messagesEnAttente, poserLesLivres, texteDe as texteEnAttente } from './chat/attente.mjs';
 import { seraitPerdu } from './fenetre/depart.mjs';
 import { traceDeReponse } from './chat/trace/trace.mjs';
+import { estUneNote, remisesDuChat } from './chat/remettre.mjs';
 import { tourGarde } from './chat/trace/appels.mjs';
 import { setupWindowBar } from './fenetre/fenetre.mjs';
 import { setupTabs } from './fenetre/barre.mjs';
@@ -1366,6 +1367,7 @@ function updateControls() {
   // Ce que Moodix demande suit la conversation montrée ; la puce Workspace, le projet montré.
   // (21/12) La vue d'un sous-agent se ferme quand une autre conversation est montrée (avant ses demandes, qui la suivent).
   state.vueSousAgent?.suivre(state.conversationId);
+  state.remises?.regarder();
   state.demandes?.suivre();
   state.arrivees?.suivre();
   state.programmes?.suivre(state.conversationId, state.messages);
@@ -3324,12 +3326,8 @@ function turnActions() {
   // Not while a reply is being written, nor for a message the application wrote itself; nor while a
   // take of it is followed again after a reload (0.6.82): its message is not over.
   // (21/12) La réponse d'une autre conversation ne les retire pas (busyHere).
-  if (
-    busyHere() ||
-    (state.work?.kind === 'follow' && shownHere(state.work.conversationId)) ||
-    lastExchange(state.messages) < 0
-  )
-    return;
+  const libre = !busyHere() && !(state.work?.kind === 'follow' && shownHere(state.work.conversationId));
+  if (!libre || lastExchange(state.messages) < 0) return void state.remises?.suivre({ libre });
   const geste = (icone, nom, action) => boutonIcone({ icone, nom, taille: 'petite', action }),
     gestes = (...boutons) => noeud('div', { classe: 'message-actions' }, ...boutons);
   const sent = [...document.querySelectorAll('#messages .message.user')].at(-1),
@@ -3349,6 +3347,8 @@ function turnActions() {
       row.append(geste('refaire', 'Régénérer la réponse', () => takeBack(true)));
     if (row.children.length) answer.append(row);
   }
+  // Remettre les fichiers comme avant chacune (chat/remettre.mjs).
+  state.remises?.suivre({ libre });
 }
 /** The words of a reply of Moodix, every step of it, as they are read (copy.mjs). */
 function replyWords(article) {
@@ -3409,8 +3409,10 @@ async function takeBack(resend) {
   state.demandes.debloquer(state.conversationId);
   // Kept as a conversation whose last message is still being written: opened again, that
   // message comes back in the message box.
-  state.archiveSnapshot = { messages: state.messages.slice(0, index + 1), incomplete: true };
-  state.messages = state.messages.slice(0, index);
+  // (Ce que vous avez remis depuis reste vrai des réponses d'avant : le modèle le lira encore.)
+  const avant = [...state.messages.slice(0, index), ...state.messages.slice(index).filter(estUneNote)];
+  state.archiveSnapshot = { messages: [...avant, state.messages[index]], incomplete: true };
+  state.messages = avant;
   state.images = [...draft.images, ...state.images];
   state.videos = [...draft.videos, ...state.videos];
   $('prompt').value = draft.text + (waiting ? '\n\n' + waiting : '');
@@ -3470,6 +3472,7 @@ function assistantMessage(parent = null, { host = null, nom = 'Moodix', aLaMain 
     generations = parent && !parent.generations.children?.length ? parent.generations : placeVide();
   if (!parent) {
     article.append(...(aLaMain ? [] : [trace.tete]), trace.bloc, trace.seule);
+    state.remises?.suit(article, trace);
     (host ?? $('messages')).append(article);
   }
   trace.seule.before(body, note, generations);
@@ -5846,7 +5849,8 @@ function redessiner(id) {
 /**
  * Le serveur a écrit une création dans la conversation `id`, à sa révision `revision` : `ajoutes`, celle qu'on a lancée à la
  * main, à la fin ; `remplace`, le résultat d'un appel qui attendait dans la file, ou refait ; `retire`, l'appel de celle qu'on a
- * retirée de la file : ses messages s'en vont. Redessinée quand son cadre n'est pas déjà là.
+ * retirée de la file : ses messages s'en vont. Redessinée quand son cadre n'est pas déjà là. La note d'une remise
+ * (chat/remettre.mjs), dite aussi par la réponse du serveur, n'entre qu'une fois et ne se voit pas.
  */
 async function ecriteAuServeur(id, { revision, ajoutes, remplace, retire }) {
   const talk = holderOf(id);
@@ -5855,13 +5859,17 @@ async function ecriteAuServeur(id, { revision, ajoutes, remplace, retire }) {
     deja = (talk.messages ?? []).some(message => message.role === 'tool' && message.tool_call_id === appel);
   // (Lue entre-temps au serveur, elle l'a déjà.)
   if (ajoutes.length && deja) return;
-  const revisions = (state.revisions ??= new Map());
+  const revisions = (state.revisions ??= new Map()),
+    note = ajoutes.length > 0 && ajoutes.every(estUneNote);
+  if (note) void state.remises?.relire(id);
+  if (note && Number.isInteger(revision) && revisions.get(id) >= revision) return;
   if (Number.isInteger(revision)) {
     // Autre chose s'y est écrit que cette page n'a pas : elle garde la révision qu'elle a lue, et la relit (à la fin de la
     // réponse qu'elle y suit, si celle-ci ne l'a pas déjà fait).
-    if (revisions.get(id) < revision - 1)
+    if (revisions.get(id) < revision - 1) {
       void Promise.resolve(turnOf(id)?.ended).then(() => revisions.get(id) < revision && readAgain(id, { dit: false }));
-    else revisions.set(id, revision);
+      if (note) return;
+    } else revisions.set(id, revision);
   }
   const place = messages => messages.findIndex(message => message.tool_calls?.some(un => un.id === appel)),
     ligne = ajoutes[0] ?? talk.messages?.[place(talk.messages) - 1],
@@ -5878,7 +5886,7 @@ async function ecriteAuServeur(id, { revision, ajoutes, remplace, retire }) {
     garde = talk.archiveSnapshot && { ...talk.archiveSnapshot, messages: avec(talk.archiveSnapshot.messages) };
   talk.messages = avec(talk.messages ?? []);
   if (garde) talk.archiveSnapshot = garde;
-  if (state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || state.films.aSaPrise(id, ligne)) return;
+  if (note || state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || state.films.aSaPrise(id, ligne)) return;
   await turnOf(id)?.ended;
   redessiner(id);
 }
@@ -6440,7 +6448,7 @@ state.miseAJour = setupMiseAJour({
         : state.preparing || state.loadingHistory || state.operation || state.resourceWorking || state.projectWorking || state.dictation?.busy()
           ? 'travail'
           : '',
-  permettre: acceptes => state.programmes.laisserPartir({ redemarrer: true, acceptes }),
+  permettre: (acceptes, { seul }) => state.programmes.laisserPartir({ redemarrer: true, acceptes, seul }),
   figer: oui => {
     state.updating = oui;
     updateControls();
@@ -6614,6 +6622,23 @@ state.demandes = demandesDuChat({
     updateControls();
   },
   quandBloque: (talkId, oui) => tabsUI?.bloquee(talkId, oui),
+});
+// Remettre les fichiers comme avant une réponse (chat/remettre.mjs).
+state.remises = remisesDuChat({
+  api,
+  fil: $('messages'),
+  conversation: () => state.conversationId,
+  messages: () => state.messages,
+  demandes: state.demandes,
+  noter: ecriteAuServeur,
+  pret: () => historyWrite,
+  auBout: () => {
+    state.stickToBottom = true;
+    scrollToBottom();
+  },
+  bulles: helpTips,
+  annoncer: mots => ($('live-status').textContent = mots),
+  notice,
 });
 // Les créations du Chat (chat/creations/) : leur demande, leur cadre, leur prise.
 state.creations = creationsDuChat({
@@ -7449,7 +7474,7 @@ function lookPicture(frame) {
 }
 const inputLook = node('span', 'conv-look');
 /** (22/12, maquette) Moodix attend une réponse de l'utilisateur : la saisie dit qu'elle en est une autre. */
-const asksYou = () => ![undefined, 'carte'].includes(state.demandes?.enCours()?.demande.kind) || Boolean(state.studio?.proposing?.());
+const asksYou = () => ![undefined, 'carte', 'remise'].includes(state.demandes?.enCours()?.demande.kind) || Boolean(state.studio?.proposing?.());
 let invited = false;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
 let chatPlaceholder = null,
@@ -7656,7 +7681,11 @@ document.addEventListener('visibilitychange', () => {
 try {
   // (21/12) The bar of the window, drawn by the page in the window of Moodix (fenetre.mjs): its buttons work before
   // the server answers. Une prise ouverte : un clic dans son vide la ferme.
-  setupWindowBar({ clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() }, avantDeFermer: () => state.programmes.laisserPartir() });
+  setupWindowBar({
+    clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() },
+    avantDeFermer: () => state.programmes.laisserPartir(),
+    questionOuverte: () => state.programmes.questionOuverte(),
+  });
   poserDecoupe({ barre: $('window-bar') });
   const response = await fetch('/api/bootstrap');
   if (!response.ok) throw new Error('Impossible de joindre le serveur local.');
@@ -7718,6 +7747,7 @@ try {
   // Une réponse finie que cette page ne suivait pas (une autre fenêtre, ou finie avant qu'elle ne la suive).
   let suite = null;
   state.fil.ecouter('tour', ({ quoi, etat, id: tourId, tour, conversationId: id }) => {
+    if (quoi === 'etat') state.remises?.repond(id);
     if (quoi === 'etat' && tour?.suite && tourId !== suite) {
       suite = tourId;
       void suivreLaCreationQuiSuit(id);

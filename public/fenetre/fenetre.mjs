@@ -17,15 +17,25 @@ export function dragFor(event) {
 }
 /** Tirée d'autant de pixels, la barre n'est plus cliquée. */
 const TIREE = 4;
+/** « Fermer » accepté : la fenêtre redemande aussitôt à la page, qui ne repose pas la question. */
+const ACCEPTEE = 5000;
 
 /**
  * Les boutons branchés sur la fenêtre. Rien dans un navigateur : ils y restent cachés. Rend la fenêtre commandée, ou
  * null (le contrôle d'interface : un navigateur qui se dit la fenêtre).
  *
  * `clic` : `{attendu(), faire()}`, ce que fait un simple clic dans son vide quand il est attendu (fermer une prise
- * ouverte) ; la fenêtre ne part alors qu'une fois la barre tirée. `avantDeFermer()` : faux, « Fermer » ne la ferme pas.
+ * ouverte) ; la fenêtre ne part alors qu'une fois la barre tirée. `avantDeFermer()` : faux, « Fermer » ne la ferme pas ;
+ * `questionOuverte()` : ce qu'il demande est déjà à l'écran, ou va l'être.
  */
-export function setupWindowBar({ doc = document, win = globalThis, clic = { attendu: () => false }, avantDeFermer = async () => true } = {}) {
+export function setupWindowBar({
+  doc = document,
+  win = globalThis,
+  clic = { attendu: () => false },
+  avantDeFermer = async () => true,
+  questionOuverte = () => false,
+  maintenant = () => performance.now(),
+} = {}) {
   const root = doc.documentElement,
     bar = doc.getElementById('window-bar'),
     fenetre = win.__TAURI__?.window?.getCurrentWindow?.();
@@ -50,9 +60,21 @@ export function setupWindowBar({ doc = document, win = globalThis, clic = { atte
     .catch(() => {});
   doc.getElementById('window-minimize').onclick = () => fenetre.minimize();
   agrandir.onclick = () => fenetre.toggleMaximize();
-  doc.getElementById('window-close').onclick = async () => {
-    // (La question en échec : la croix ferme quand même.)
-    if (await Promise.resolve().then(avantDeFermer).catch(() => true)) fenetre.close();
+  let acceptee = -Infinity;
+  const fermer = async () => {
+    // (La question en échec : la fenêtre se ferme quand même.)
+    if (!(await Promise.resolve().then(avantDeFermer).catch(() => true))) return;
+    acceptee = maintenant();
+    fenetre.close();
+  };
+  doc.getElementById('window-close').onclick = fermer;
+  // La croix, Alt+F4 et la barre des tâches font la même demande au système ; un programme de l'agent tourne encore, la
+  // fenêtre demande ici où en est la question (rust/crates/moodix-app/src/fenetre/fermeture.rs), et veut un mot tout de suite.
+  win.moodixFermeture = () => {
+    if (maintenant() - acceptee < ACCEPTEE) return 'acceptee';
+    if (questionOuverte()) return 'ouverte';
+    void fermer();
+    return 'posee';
   };
   function unefoisTiree(depart) {
     const suivre = event => {

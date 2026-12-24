@@ -23,10 +23,11 @@
 //!   (dist/panne.html) ; une relance ou une mise à jour (« restarting ») est attendue sans rien dire.
 //! - Une seule fenêtre de Moodix (`lanceur::une_fenetre`) : relancée alors qu'elle tourne, elle demande à celle qui
 //!   tourne de remettre sa fenêtre devant, puis s'arrête. Jamais deux serveurs sur le même dossier.
-//! - Fermer (la croix, Alt+F4) arrête Moodix proprement, comme « Fermer Moodix » : la carte et la mémoire sont rendues.
-//!   Jamais de question. Seule exception, une création faite ou qui attend son tour : la fenêtre se range près de
-//!   l'horloge, une petite fenêtre en bas à droite le dit, et Moodix se ferme à sa fin, en le disant de même.
-//!   Un clic sur l'icône rouvre la fenêtre ; son clic droit, « Fermer Moodix », arrête tout, même une création.
+//! - Fermer (la croix, Alt+F4, la barre des tâches) arrête Moodix proprement, comme « Fermer Moodix » : la carte et la
+//!   mémoire sont rendues. Une question seulement si un programme lancé par l'agent tourne encore (`fermeture`). Pendant
+//!   une création, faite ou qui attend son tour, la fenêtre se range près de l'horloge, une petite fenêtre en bas à droite
+//!   le dit, et Moodix se ferme à sa fin, en le disant de même. Un clic sur l'icône rouvre la fenêtre ; son clic droit,
+//!   « Fermer Moodix », arrête tout, même une création.
 //!
 //! - Sous Windows, la fenêtre regarde ce qu'elle montre vraiment (`affichage`) : une page prête dont l'image n'arrive
 //!   pas à l'écran, ou dont les processus sont partis, est remise sans rien demander.
@@ -36,6 +37,7 @@
 
 #[cfg(windows)]
 mod affichage;
+mod fermeture;
 mod salle;
 
 use std::net::TcpListener;
@@ -178,6 +180,8 @@ struct Etat {
     notices: AtomicU64,
     /// Le numéro de la dernière fermeture (la croix) : celle d'avant, rouverte entre-temps, n'attend plus rien.
     fermetures: AtomicU64,
+    /// La dernière demande de fermer, tenue le temps d'y répondre (`fermeture`).
+    demande: Mutex<Option<Instant>>,
     /// Moodix s'arrête : une fenêtre lancée maintenant attend qu'il soit parti.
     quitte: AtomicBool,
     /// La fenêtre est agrandie : plus de cadre autour de la page.
@@ -504,18 +508,19 @@ fn en_creation(handle: &AppHandle) -> bool {
     if statut.is_some_and(|statut| statut["toolJob"].is_object() && !finie(&statut["toolJob"])) {
         return true;
     }
-    // La page, elle, le dit à son évaluation ; rien si elle ne répond pas.
-    let Some(page) = handle.get_webview("page") else {
-        return false;
-    };
+    demander_a_la_page(handle, "Boolean(window.moodixCreations?.())").is_some_and(|resultat| resultat.trim() == "true")
+}
+
+/// Ce que la page répond à `script`, en JSON ; rien si elle n'est pas là ou ne répond pas à temps (`DEMANDE_EN`).
+fn demander_a_la_page(handle: &AppHandle, script: &str) -> Option<String> {
     let (dire, dit) = channel();
-    let demande = page.eval_with_callback("Boolean(window.moodixCreations?.())", move |resultat| {
-        let _ = dire.send(resultat);
-    });
-    demande.is_ok()
-        && dit
-            .recv_timeout(DEMANDE_EN)
-            .is_ok_and(|resultat| resultat.trim() == "true")
+    handle
+        .get_webview("page")?
+        .eval_with_callback(script, move |resultat| {
+            let _ = dire.send(resultat);
+        })
+        .ok()?;
+    dit.recv_timeout(DEMANDE_EN).ok()
 }
 
 /// Moodix s'arrête, comme par « Fermer Moodix » (RunEvent::Exit) ; une fenêtre lancée entre-temps l'attend. `raison` :
@@ -598,6 +603,10 @@ fn rouvrir(handle: &AppHandle) {
     if let Some(fenetre) = handle.get_window("main") {
         let _ = fenetre.show();
         let _ = fenetre.unminimize();
+        #[cfg(all(windows, feature = "pilotage"))]
+        if voilee() {
+            return;
+        }
         let _ = fenetre.set_focus();
     }
 }
@@ -1179,6 +1188,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         cachee: AtomicBool::new(false),
         notices: AtomicU64::new(0),
         fermetures: AtomicU64::new(0),
+        demande: Mutex::new(None),
         quitte: AtomicBool::new(false),
         pleine: AtomicBool::new(false),
         fond: Mutex::new(fond),
@@ -1258,11 +1268,15 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                 if let WindowEvent::Focused(true) = evenement {
                     affichage::regarder(suivie.app_handle());
                 }
-                // Fermer (la croix, Alt+F4) : jamais de question ; Moodix s'arrête, sauf pendant une création.
+                // Fermer (la croix, Alt+F4, la barre des tâches) : Moodix s'arrête, sauf pendant une création.
                 if let WindowEvent::CloseRequested { api, .. } = evenement {
                     api.prevent_close();
                     let handle = suivie.app_handle().clone();
-                    std::thread::spawn(move || fermer(handle));
+                    std::thread::spawn(move || {
+                        if fermeture::permise(&handle) {
+                            fermer(handle);
+                        }
+                    });
                 }
             });
             let (interieur, echelle) = (fenetre.inner_size()?, fenetre.scale_factor()?);

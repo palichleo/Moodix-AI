@@ -21,6 +21,7 @@ use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_machine::processus::vivant;
+use moodix_outils::changements::{Acte, Annonce, Temoin};
 use moodix_outils::commande::Interprete;
 use moodix_outils::programmes::{Carnet, Cause, Etat, Neuf, Programmes, Vue};
 use moodix_outils::{
@@ -342,6 +343,7 @@ async fn appeler_avec(
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let sortie = boite.appeler(outil, &arguments.to_string(), &contexte).await;
     let sortie = sortie.map_err(|probleme| format!("{:?}", probleme.code))?;
@@ -841,4 +843,48 @@ async fn sans_programmes_background_ne_fait_rien_durer() {
     );
     arrete(banc.pid().await).await;
     assert!(banc.finis().is_empty());
+}
+
+/// Combien de commandes sont parties, et combien de fois Moodix a regardé ce que l'une d'elles laissait.
+#[derive(Default)]
+struct Regards(Arc<Mutex<(u32, u32)>>);
+
+impl Temoin for Regards {
+    fn annoncer(&self, _: Vec<Acte>, _: Option<&[u8]>) -> Annonce {
+        Annonce::new(true, |_| {})
+    }
+    fn commande(&self) -> Box<dyn FnOnce() + Send> {
+        self.0.lock().unwrap().0 += 1;
+        let compte = self.0.clone();
+        Box::new(move || compte.lock().unwrap().1 += 1)
+    }
+}
+
+/// Ce qu'un programme a changé des fichiers de la réponse se regarde quand il rend la main, lancé pour durer ou passé au bout
+/// de son délai : sans cela, ils passeraient pour changés par l'utilisateur, et « Remettre » les laisserait.
+#[tokio::test]
+async fn ce_qu_un_programme_a_change_en_partant_se_regarde_quand_il_rend_la_main() {
+    let banc = Banc::new();
+    let boite = banc.boite(UNE);
+    let regards = Arc::new(Regards::default());
+    for (combien, comment) in [(1, json!({"background": true})), (2, json!({"timeout": 300}))] {
+        let mut arguments = json!({"command": banc.commande("dort")});
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(comment.as_object().unwrap().clone());
+        let contexte = Contexte {
+            accord: &Oui::default(),
+            annulation: &Annulation::new(),
+            lanceur: None,
+            messager: None,
+            ecoute: None,
+            temoin: Some(regards.clone()),
+        };
+        let sortie = boite.appeler("shell", &arguments.to_string(), &contexte).await.unwrap();
+        assert!(sortie.rendu.en_texte().contains("in the background"));
+        assert_eq!(banc.programmes.en_cours(None).len(), 1, "il tourne encore");
+        assert_eq!(*regards.0.lock().unwrap(), (combien, combien));
+        banc.programmes.arreter_ceux_de(None, Cause::Utilisateur).await;
+    }
 }

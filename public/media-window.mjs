@@ -45,6 +45,7 @@ import { prepareTakeLight, showTakeLight } from './room.mjs';
 import { avisDansLaVue } from './prises/avis.mjs';
 import { DESSINS } from './prises/dessins.mjs';
 import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
+import { celleDuFichier, versionASuivre } from './prises/maquette-suite.mjs';
 import { etiquetteDeLaPrise, maquettesDansLaVue, nomDeLaPrise } from './prises/maquette.mjs';
 
 /**
@@ -826,8 +827,9 @@ export function setupMediaWindow({
       if (entry.making) return void showLive(true);
       if (entry.key === shown?.key) showLive(false);
       if (entry.key === shown?.key || !thread) return;
+      // (Telle qu'elle est maintenant : une maquette a pu changer depuis que son carré est dessiné.)
       const at = thread.entries.findIndex(item => item.key === entry.key);
-      show(entry, undefined, { by: at < thread.at ? -1 : 1 });
+      show(thread.entries[at] ?? entry, undefined, { by: at < thread.at ? -1 : 1 });
     };
     return element;
   }
@@ -1506,16 +1508,18 @@ export function setupMediaWindow({
     maquettes.montrer(entry.record);
     ahead();
   }
-  /** Les versions de la conversation `id` ont changé : le fil et la bande suivent ; qui regardait la dernière voit la nouvelle. */
+  /** Les versions de la conversation `id` ont changé : le fil et la bande suivent, la vue aussi quand il le faut (maquette-suite.mjs). */
   function maquettesChangees(id) {
     if (!dialog.open || shown?.media !== 'maquette' || shown.record.conversationId !== id) return;
     const next = givenThread(),
       at = next?.entries.findIndex(entry => entry.key === shown.key) ?? -1;
     if (at < 0) return;
-    const [neuve] = next.entries,
-      laDerniere = thread.at === 0 && at > 0 && neuve.record.maquette.origine === 'montree';
-    thread = { ...next, at };
-    if (laDerniere) return void show(neuve, undefined, { by: -1 });
+    const versionsDe = ({ entries }) => entries.map(entry => entry.record.maquette),
+      [avant, apres] = [versionsDe(thread), versionsDe(next)],
+      fichier = celleDuFichier(avant, thread.fichier),
+      suivie = versionASuivre({ avant, apres, regardee: shown.record.maquette.numero, fichier });
+    thread = { ...next, at, fichier: celleDuFichier(apres, fichier) };
+    if (suivie) return void show(next.entries[apres.indexOf(suivie)], undefined, { by: -1 });
     shown = { ...shown, record: next.entries[at].record };
     drawFil();
     layScene();

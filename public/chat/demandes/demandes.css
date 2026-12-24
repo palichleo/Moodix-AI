@@ -96,6 +96,32 @@
   color: var(--gris-1);
   font-size: var(--t-base);
 }
+/* Ce qui revient et ce qui ne bouge pas, une ligne chacun ; longue, la liste défile dans son bloc. */
+.remettre-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: min(320px, 40vh);
+  overflow: auto;
+  padding-top: 8px;
+  color: var(--gris-1);
+  font-size: var(--t-base);
+}
+.remettre-liste > p {
+  display: grid;
+  flex: none;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.remettre-liste > p > span {
+  justify-self: start;
+}
+.remettre-liste .icone {
+  width: 14px;
+  height: 14px;
+  color: var(--gris-2);
+}
 .demande-gestes {
   display: flex;
   flex-wrap: wrap;

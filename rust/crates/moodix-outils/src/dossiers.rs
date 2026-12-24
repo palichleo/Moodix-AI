@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use std::{fs, io};
 
+use crate::changements::{Suivi, Temoin, suivre};
+
 mod rangement;
 pub use rangement::Rangement;
 
@@ -300,7 +302,7 @@ Folders in the working directory, most recent first (names and descriptions are 
     /// La fin du tour : un dossier fait pendant le tour, avec des fichiers et sans fiche, reçoit la sienne, d'après la
     /// demande de l'utilisateur. Rien d'existant n'est jamais réécrit. Quand une autre conversation travaille aussi, un
     /// dossier neuf peut être le sien, pas encore fini : aucune fiche n'est écrite, la liste nommera ses fichiers.
-    pub fn finir(&self, demande: &str) -> io::Result<()> {
+    pub fn finir(&self, demande: &str, temoin: Option<&dyn Temoin>) -> io::Result<()> {
         let neufs: Vec<String> = noms(&self.racine, true)
             .into_iter()
             .filter(|nom| !self.avant.contains(nom))
@@ -327,12 +329,19 @@ Folders in the working directory, most recent first (names and descriptions are 
                 texte.push_str(&format!("- {sous}/\n"));
             }
             // `create_new` : une fiche apparue entre-temps reste la sienne.
-            fait = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(dossier.join(FICHE))
-                .and_then(|mut fichier| io::Write::write_all(&mut fichier, texte.as_bytes()))
-                .and(fait);
+            let chemin = dossier.join(FICHE);
+            let suivi = Suivi {
+                temoin,
+                dit: &format!("{nom}/{FICHE}"),
+            };
+            fait = suivre(&chemin, texte.as_bytes(), suivi, || {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&chemin)
+                    .and_then(|mut fichier| io::Write::write_all(&mut fichier, texte.as_bytes()))
+            })
+            .and(fait);
         }
         if seul {
             self.memoire.faits(&self.conversation, neufs.into_iter());

@@ -61,6 +61,7 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "grep",
     "edit",
     "write",
+    "move",
     "shell",
     "webfetch",
     "websearch",

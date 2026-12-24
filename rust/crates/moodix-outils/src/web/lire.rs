@@ -117,6 +117,7 @@ impl LirePage {
                 supprime: false,
                 continue_: false,
                 ecrit: None,
+                deplacements: None,
             })
             .await?;
         let format = Format::depuis(saisie.format.as_deref());

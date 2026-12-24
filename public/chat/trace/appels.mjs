@@ -13,6 +13,7 @@ const GENRES = {
   websearch: 'cherche',
   edit: 'ecrit',
   write: 'ecrit',
+  move: 'ecrit',
   shell: 'commande',
   preview: 'montre',
   // Les noms que des modèles gardent d'autres outils.

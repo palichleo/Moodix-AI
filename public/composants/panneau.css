@@ -67,6 +67,10 @@
   overflow-wrap: anywhere;
   line-height: 1.55;
 }
+/* (Le clavier sur la fenêtre elle-même : aucun geste n'est choisi, pas de contour.) */
+.question:focus {
+  outline: none;
+}
 .question.large {
   width: 600px;
 }

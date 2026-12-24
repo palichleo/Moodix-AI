@@ -255,8 +255,8 @@ test('l’arrêt : le clavier revient à la saisie, jamais au carré suivant ; u
 
 test('avant de fermer : la commande seule, ou leur nombre ; « Redémarrer » de même', () => {
   assert.equal(questionDuDepart([]), null);
-  assert.deepEqual(questionDuDepart([vue(1, { commande: 'npx serve .' })]), ['Fermer Moodix ?', { mots: '« npx serve . » tourne encore : il s’arrêtera aussi.', oui: 'Fermer', non: 'Annuler' }]);
-  assert.deepEqual(questionDuDepart([vue(1), vue(2)], { redemarrer: true }), ['Redémarrer Moodix ?', { mots: '2 programmes tournent encore : ils s’arrêteront aussi.', oui: 'Redémarrer', non: 'Annuler' }]);
+  assert.deepEqual(questionDuDepart([vue(1, { commande: 'npx serve .' })]), ['Fermer Moodix ?', { mots: '« npx serve . » tourne encore : il s’arrêtera aussi.', oui: 'Fermer', non: 'Annuler', entree: true }]);
+  assert.deepEqual(questionDuDepart([vue(1), vue(2)], { redemarrer: true, seul: true }), ['Redémarrer Moodix ?', { mots: '2 programmes tournent encore : ils s’arrêteront aussi.', oui: 'Redémarrer', non: 'Annuler', entree: false }]);
   const [, { mots }] = questionDuDepart([vue(1, { commande: 'x'.repeat(5000) })]);
   assert.ok(mots.includes('x…') && mots.length < 350);
 });
@@ -286,6 +286,38 @@ test('avant de fermer : tous ceux de Moodix comptent, une seule question à la f
   assert.match(question().textContent, /^Redémarrer Moodix \?2 programmes/);
   leBouton(question(), 'Annuler').click();
   assert.equal(await encore, false);
+});
+
+test('Moodix redémarre de lui-même pendant qu’une question est posée : il attend sa réponse, au lieu de s’annuler', async t => {
+  const { programmes, question, corps } = monde(t, { reponses: () => ({ programmes: [vue(1)] }) });
+  const croix = programmes.laisserPartir();
+  await attendre();
+  const redemarre = programmes.laisserPartir({ redemarrer: true, seul: true });
+  await attendre();
+  assert.equal(corps.querySelectorAll('.question').length, 1);
+  leBouton(question(), 'Annuler').click();
+  assert.equal(await croix, false);
+  await attendre();
+  assert.match(question().textContent, /^Redémarrer Moodix/);
+  assert.equal(document.activeElement, question(), 'Entrée ne répond pas oui');
+  leBouton(question(), 'Redémarrer').click();
+  assert.equal(await redemarre, true);
+});
+
+test('un serveur qui ne répond jamais ne retient pas la fermeture : trois secondes, et rien de connu ne tourne', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { programmes, appels } = monde(t, { reponses: () => new Promise(() => {}) });
+  let rendu = null;
+  void programmes.laisserPartir().then(dit => (rendu = dit));
+  assert.equal(programmes.questionOuverte(), true);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(2999);
+  await new Promise(setImmediate);
+  assert.deepEqual([appels, rendu], [['programmes'], null]);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.deepEqual([rendu, programmes.questionOuverte()], [true, false]);
+  t.mock.timers.reset();
 });
 
 test('le serveur ne répond pas : ce que la page sait ; coupé, Moodix se ferme sans question', async t => {

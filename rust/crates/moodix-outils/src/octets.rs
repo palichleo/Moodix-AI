@@ -7,6 +7,8 @@ use std::io::{self, Write as _};
 use std::ops::Range;
 use std::path::Path;
 
+use crate::changements::{Suivi, suivre};
+
 /// Ce que valent les octets 0x80 à 0x9F en Windows-1252 ; ses cinq places vides gardent leur numéro.
 const DE_80_A_9F: [char; 32] = [
     '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’',
@@ -148,9 +150,20 @@ pub(crate) fn remplacer(octets: &[u8], places: &[Range<usize>], remplace: &str) 
     }
 }
 
-/// Écrit `octets` dans `chemin`, sans le vider d'abord : sa place est prise avant d'y toucher, et un échec (disque plein,
+/// Écrit `octets` dans `chemin` pour le modèle, ses dossiers créés s'il le faut : toutes les écritures de l'agent passent
+/// ici, et laissent de quoi les défaire (`changements`).
+pub(crate) fn ecrire(chemin: &Path, octets: &[u8], suivi: Suivi<'_>) -> io::Result<()> {
+    suivre(chemin, octets, suivi, || {
+        if let Some(parent) = chemin.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        poser(chemin, octets)
+    })
+}
+
+/// Met `octets` dans `chemin`, sans le vider d'abord : sa place est prise avant d'y toucher, et un échec (disque plein,
 /// fichier tenu par un autre programme) lui rend ce qu'il avait. Le même fichier reste : ses liens, ses droits.
-pub(crate) fn ecrire(chemin: &Path, octets: &[u8]) -> io::Result<()> {
+pub(crate) fn poser(chemin: &Path, octets: &[u8]) -> io::Result<()> {
     let mut fichier = match OpenOptions::new().write(true).open(chemin) {
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {
             let mut neuf = OpenOptions::new().write(true).create_new(true).open(chemin)?;

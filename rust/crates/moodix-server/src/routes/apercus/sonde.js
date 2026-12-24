@@ -37,10 +37,45 @@
     if (navigator.userActivation?.hasBeenActive) prendreLeCurseur.apply(this, choix);
   };
   window.focus = () => {};
-  // Un formulaire envoyé ne mène nulle part non plus ; bloqué par la seule politique, le navigateur garderait la maquette en
-  // marche une fois fermée (mesuré), et une boucle avec elle.
+  // Un formulaire ne part jamais d'ici : l'enfermement l'arrête avant même de prévenir la maquette. Ce script fait donc le reste,
+  // comme le navigateur : ce qui manque est réclamé, son script reçoit l'envoi, sa fenêtre se ferme.
+  const envoyer = (formulaire, bouton = null) => {
+    if (!formulaire?.isConnected) return;
+    // (Réclamer un champ y met le curseur : jamais avant un clic.)
+    const reclamer = navigator.userActivation?.hasBeenActive ? 'reportValidity' : 'checkValidity';
+    if (!(formulaire.noValidate || bouton?.formNoValidate || formulaire[reclamer]())) return;
+    const suite = formulaire.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: bouton })),
+      methode = bouton?.getAttribute('formmethod') ?? formulaire.getAttribute('method');
+    if (suite && methode?.trim().toLowerCase() === 'dialog') formulaire.closest('dialog[open]')?.close(bouton?.getAttribute('value') ?? undefined);
+  };
+  const envoie = el => el?.type === 'submit' || (el?.localName === 'input' && el.type === 'image');
+  // (Même bloqué, un vrai envoi ferait tourner encore la maquette qui boucle, une fois fermée : mesuré. Le permettre, `allow-forms`, en
+  // laisserait passer d'autres : ceux d'un clic.)
   HTMLFormElement.prototype.submit = () => {};
-  addEventListener('submit', evenement => evenement.preventDefault(), true);
+  HTMLFormElement.prototype.requestSubmit = function (bouton) {
+    envoyer(this, bouton);
+  };
+  // (Au clic suivant tout le monde l'a entendu : la maquette a pu l'arrêter, ou ne pas le laisser remonter.)
+  addEventListener(
+    'click',
+    evenement => {
+      const bouton = evenement.composedPath().find(el => envoie(el) && el.form);
+      if (bouton && !bouton.matches(':disabled')) setTimeout(() => evenement.defaultPrevented || envoyer(bouton.form, bouton));
+    },
+    true,
+  );
+  // Entrée, dans le seul champ d'un formulaire sans bouton. (Avec un bouton, le navigateur le clique lui-même.)
+  const UNE_LIGNE = /^(text|search|url|tel|email|password|date|month|week|time|datetime-local|number)$/;
+  addEventListener(
+    'keydown',
+    evenement => {
+      const [champ] = evenement.composedPath(),
+        dits = [...(champ.form?.elements ?? [])];
+      if (evenement.key !== 'Enter' || evenement.isComposing || !UNE_LIGNE.test(champ.type) || dits.some(envoie)) return;
+      if (dits.filter(el => UNE_LIGNE.test(el.type)).length === 1) setTimeout(() => evenement.defaultPrevented || envoyer(champ.form));
+    },
+    true,
+  );
   // Un lien vers une autre page ne mène nulle part ici : il ne fait rien, au lieu de faire partir la maquette.
   addEventListener(
     'click',

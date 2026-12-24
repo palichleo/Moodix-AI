@@ -258,6 +258,8 @@ export function traceDeReponse({
       prendreLeBilan(bilan);
       dessiner();
     },
+    /** Les appels d'outil de cette réponse, ceux qui ont lancé un sous-agent compris. */
+    appels: () => new Set([...finies.flatMap(etape => [etape?.appel, ...(etape?.appels ?? [])]), ...appels.map(({ id }) => id), ...delegations.map(({ appel }) => appel)].filter(Boolean)),
     /** La trace est ouverte (les essais). */
     ouverte: () => ouverte,
   };

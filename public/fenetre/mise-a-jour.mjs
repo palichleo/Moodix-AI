@@ -111,8 +111,8 @@ export function ditDeLaRecherche({ available = false, error = '', checked = true
  * - `api(route, corps)`, `suivant()` (ce que dit le serveur qui répond maintenant : jeton, `updating`), `jeton()` ;
  * - `installee()` : la version qui tourne ; `trouvee(version)` : celle qui est proposée, ou '' ;
  * - `occupeIci()` : ce que la page fait et que le serveur ne voit pas encore ('creation'…), ou '' ;
- * - `permettre(acceptes)` : faux, Moodix ne redémarre pas et la version reste proposée ; `acceptes` : un ensemble à lui, le
- *   même jusqu'à la fin de cette mise à jour ;
+ * - `permettre(acceptes, { seul })` : faux, Moodix ne doit pas redémarrer et la version reste proposée ; demandé au clic, et de
+ *   nouveau juste avant de redémarrer (`seul` : sans geste de personne). `acceptes` : ce qui l'a déjà été, d'une fois à l'autre ;
  * - `figer(oui)` : plus rien ne se lance, le temps de redémarrer ; `enregistrer()` : tout ce qui se garde est gardé (faux :
  *   ce n'est pas possible) ; `session()` : ce que la page suivante reprendra ; `rendre(jeton, session)` : la session telle
  *   qu'elle est au dernier instant, donnée au serveur suivant ; `recharger()` ;
@@ -144,6 +144,8 @@ export function setupMiseAJour({
     // Chaque suivi a son numéro : annulé, celui d'avant s'arrête de lui-même.
     numero = 0,
     enCours = false,
+    demande = false,
+    acceptes = new Set(),
     annonce = false;
 
   const GESTES = {
@@ -278,7 +280,12 @@ export function setupMiseAJour({
 
   /** « Mettre à jour », « Réessayer ». */
   async function installer() {
-    if (enCours) return;
+    if (enCours || demande) return;
+    // « Réessayer » garde ce qui a été accepté.
+    if (suivi.etat !== 'echec') acceptes = new Set();
+    demande = true;
+    const permis = await permettre(acceptes, { seul: false }).finally(() => (demande = false));
+    if (!permis || enCours) return;
     enCours = true;
     const ce = ++numero;
     poser({ etat: 'telechargement', version: offre?.version ?? suivi.version, fait: 0, total: offre?.size ?? 0 });
@@ -301,7 +308,6 @@ export function setupMiseAJour({
 
   async function suivre(ce) {
     let aAttendu = false;
-    const acceptes = new Set();
     for (;;) {
       let dit = null;
       try {
@@ -332,7 +338,7 @@ export function setupMiseAJour({
           // Repliée pendant l'attente, elle revient avant que Moodix ne redémarre.
           montrerAvis();
           if (maintenant() - paruLe >= LIRE) {
-            const permis = await permettre(acceptes);
+            const permis = await permettre(acceptes, { seul: true });
             if (ce !== numero) return;
             if (!permis) return annuler();
             if (await redemarrer(ce, version)) return;
@@ -400,7 +406,7 @@ export function setupMiseAJour({
     /** La page rechargée au milieu d'une mise à jour : elle la suit de nouveau. */
     async reprendre() {
       const dit = await api('updates/install').then(reponse => reponse.json(), () => null);
-      if (enCours || !['preparing', 'waiting', 'ready'].includes(dit?.state)) return;
+      if (enCours || demande || !['preparing', 'waiting', 'ready'].includes(dit?.state)) return;
       enCours = true;
       await suivre(++numero);
     },

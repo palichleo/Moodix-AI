@@ -13,6 +13,7 @@
 import { blocsDuTexte, estUneLimite, estUnePage, estUneRecherche, raisonDite, siteDe } from './web.mjs';
 import { argumentsLus, texteDe } from './appels.mjs';
 import { estUneImage, paragraphes } from './etapes.mjs';
+import { estUnRangement, lignesRangees } from './rangement.mjs';
 import { releveDit } from '../apercu/releve.mjs';
 
 /** Au-delà, une ligne ouverte ne montre que le début : le reste est compté. */
@@ -164,6 +165,7 @@ const DEDANS = {
   ecrit(etape) {
     const erreur = erreurDe(etape.contenu?.resultat);
     if (erreur !== null) return [enErreur(erreur)];
+    if (estUnRangement(etape.contenu)) return [{ sorte: 'journal', lignes: coupees(lignesRangees(etape.contenu)) }];
     const lus = argumentsLus(etape.contenu);
     if (typeof lus.oldstring === 'string' || typeof lus.newstring === 'string')
       return [{ sorte: 'journal', lignes: coupees(changements(texteDe(lus, 'oldstring'), texteDe(lus, 'newstring'))) }];

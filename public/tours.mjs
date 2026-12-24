@@ -257,6 +257,7 @@ export async function tourParLeServeur(t) {
   const etapesDites = evenement => {
     blocs.entendre(evenement);
     if (evenement.quoi === 'sortie') return view.trace.sortie(evenement.appel, evenement.texte);
+    if (evenement.quoi === 'etape') return blocs.dessiner(view, evenement.tour.etat, evenement.tour);
     if (evenement.quoi !== 'etat') return;
     blocs.dessiner(view, evenement.etat, evenement.tour);
     suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
@@ -724,6 +725,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         return;
       case 'sortie':
         view.trace.sortie(evenement.appel, evenement.texte);
+        return;
+      case 'etape':
+        blocs.dessiner(view, evenement.tour.etat, evenement.tour);
         return;
       case 'suite':
         render();

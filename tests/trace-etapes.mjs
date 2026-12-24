@@ -94,6 +94,36 @@ test('chaque genre d’étape finie : son icône, son verbe, ce qu’elle vise, 
   for (const rien of [{ genre: 'danse', ms: 1 }, { genre: 'constructor', ms: 1 }, null, 'lit']) assert.equal(etapeLue(rien), null);
 });
 
+test('un rangement : « Rangé », son départ, son arrivée, et combien d’autres', () => {
+  const range = (resume, plus = {}) => ({ nombre: 1, ...etapeLue({ genre: 'ecrit', ms: 300, resume, ...plus }) }),
+    mots = etape => [ligneDite(etape).verbe, ligneDite(etape).objet];
+  assert.deepEqual(dite(range('a.pdf → 2026\\a.pdf (+213)')), ['ecrit', 'Rangé', 'a.pdf → 2026\\a.pdf et 213 autres', '< 1 s']);
+  assert.deepEqual(mots(range('a.pdf → b.pdf (+1)')), ['Rangé', 'a.pdf → b.pdf et 1 autre']);
+  assert.deepEqual(mots(range('a.pdf → b.pdf')), ['Rangé', 'a.pdf → b.pdf']);
+  assert.deepEqual(mots({ ...range('a.pdf → b.pdf'), vivante: true }), ['Range', 'a.pdf → b.pdf']);
+  assert.deepEqual(mots(range('a.pdf → b.pdf', { issue: 'refuse' })), ['Ranger', 'a.pdf → b.pdf']);
+  assert.equal(bulle(range('a.pdf → b.pdf (+2)')), 'Rangé · a.pdf → b.pdf et 2 autres · < 1 s');
+  // Un fichier dont le nom porte une flèche a été écrit, pas rangé : ses lignes comptées, ou son outil, le disent.
+  assert.equal(ligneDite(range('a → b.txt', { plus: 1, moins: 0 })).verbe, 'Écrit');
+  assert.equal(ligneDite({ ...range('a → b.txt'), contenu: { nom: 'write', arguments: '{}' } }).verbe, 'Écrit');
+  // Trop long pour l'étape, son appel dit le reste.
+  const contenu = { nom: 'move', arguments: JSON.stringify({ moves: [{ from: 'long.pdf', to: 'x/long.pdf' }, { from: 'b', to: 'c' }] }) };
+  assert.deepEqual(mots({ ...range('long.pdf → x/lon'), contenu }), ['Rangé', 'long.pdf → x/long.pdf et 1 autre']);
+  // Coupé par le serveur à 160 signes, sans son appel : « … », jamais un seul fichier qui serait le tout, ni un nombre faux.
+  const long = 'C:\\' + 'x'.repeat(200) + ' (+213)';
+  for (const bout of ['', ' ', ' (', ' (+', ' (+2', ' (+21', ' (+213']) {
+    const vers = long.slice(0, 160 - 'a.pdf → '.length - bout.length),
+      coupee = range('a.pdf → ' + vers + bout);
+    assert.equal(coupee.resume.length, 160);
+    assert.equal(ligneDite(coupee).objet.replace(/\s…$/, '…'), 'a.pdf → ' + vers + '…', JSON.stringify(bout));
+  }
+  // Ses 160 signes tombent juste après le nombre : il est entier.
+  assert.match(ligneDite(range('a.pdf → ' + long.slice(0, 145) + ' (+213)')).objet, /x et 213 autres$/);
+  // Ses chemins se nomment depuis le dossier du projet ; entiers, ils restent dans la bulle.
+  const ligne = ligneDite(avecSonChemin(range('F:\\Factures\\a.pdf → F:\\Factures\\2026\\a.pdf (+4)'), 'F:\\Factures'));
+  assert.deepEqual([ligne.objet, ligne.entier], ['a.pdf → 2026/a.pdf et 4 autres', 'F:\\Factures\\a.pdf → F:\\Factures\\2026\\a.pdf et 4 autres']);
+});
+
 test('l’étape qui se fait parle au présent ; la pensée qui s’écrit montre où elle en est', () => {
   const enCours = etape => dite({ ...etape }) && ligneDite({ nombre: 1, ...etapeLue(etape), texte: etape.texte, accord: etape.accord, reponse: etape.reponse, vivante: true });
   const mots = etape => {

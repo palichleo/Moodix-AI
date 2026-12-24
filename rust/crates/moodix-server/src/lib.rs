@@ -17,6 +17,8 @@ mod routes;
 pub mod securite;
 mod serveur;
 
+pub use moodix_outils::pdf::{SOUS_COMMANDE as LIRE_PDF, lire_a_part as lire_un_pdf};
+
 pub use controle::{DemandeDeRelance, ReglesControle, Relanceur};
 pub use etat::Etat;
 pub use serveur::{ChoixCoffre, Lance, Options, identite, installation, lancer};

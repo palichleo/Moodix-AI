@@ -38,6 +38,7 @@ impl Outil for Ecrit {
                     supprime: false,
                     continue_: false,
                     ecrit: None,
+                    deplacements: None,
                 })
                 .await?;
             self.rend.clone().map(Rendu::Texte).map_err(Echec)
@@ -96,6 +97,7 @@ async fn appeler(boite: &Boite, nom: &str, arguments: Value, accord: &dyn Accord
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap()
 }
@@ -197,6 +199,7 @@ async fn un_arret_avant_l_appel_ou_pendant_l_attente_de_l_accord_n_est_pas_rendu
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let arrete = boite
         .appeler("write", r#"{"path":"a.txt"}"#, &contexte)
@@ -212,6 +215,7 @@ async fn un_arret_avant_l_appel_ou_pendant_l_attente_de_l_accord_n_est_pas_rendu
         lanceur: None,
         messager: None,
         ecoute: None,
+        temoin: None,
     };
     let arret = annulation.clone();
     let (fait, ()) = tokio::join!(

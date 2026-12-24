@@ -135,7 +135,7 @@ fn un_dossier_laisse_sans_fiche_recoit_la_sienne_et_rien_n_est_reecrit() {
     essai.ecrire("horloge/Agents.md", "# La mienne\n");
     essai.ecrire("seul.py", "");
     fs::create_dir_all(essai.racine().join("vide")).expect("dossier");
-    tour.finir("Compte les mots\nd'un fichier").expect("fiches");
+    tour.finir("Compte les mots\nd'un fichier", None).expect("fiches");
     assert_eq!(
         essai.lire("compteur/AGENTS.md"),
         "# compteur\n\nCompte les mots d'un fichier\n\n- compter.py\n- src/\n"
@@ -153,7 +153,7 @@ fn la_liste_ne_bouge_pas_pour_les_dossiers_que_la_conversation_fait() {
     let premier = essai.tour("a");
     let lue = premier.consignes();
     essai.ecrire("compteur/compter.py", "");
-    premier.finir("Compte les mots").expect("fiche");
+    premier.finir("Compte les mots", None).expect("fiche");
     drop(premier);
     // La même conversation : mot pour mot la même liste, le modèle n'a rien à relire.
     assert_eq!(essai.tour("a").consignes(), lue);
@@ -176,9 +176,9 @@ fn pendant_qu_une_autre_conversation_travaille_aucune_fiche_n_est_ecrite_a_sa_pl
     let essai = Essai::new();
     let (a, b) = (essai.tour("a"), essai.tour("b"));
     essai.ecrire("de-b/debut.py", "");
-    a.finir("Autre chose").expect("rien");
+    a.finir("Autre chose", None).expect("rien");
     assert!(fiche(&essai.racine().join("de-b")).is_none());
     drop(a);
-    b.finir("Le travail de b").expect("fiche");
+    b.finir("Le travail de b", None).expect("fiche");
     assert!(essai.lire("de-b/AGENTS.md").contains("Le travail de b"));
 }

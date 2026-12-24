@@ -8,6 +8,7 @@ mod bobines;
 pub mod capacites;
 pub mod cartes;
 pub mod catalogue;
+mod changements;
 mod chemins;
 mod cloud;
 pub mod conversion;
@@ -70,6 +71,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(cloud::routes())
         .merge(agent::routes())
         .merge(apercus::routes())
+        .merge(changements::routes())
         .merge(reglage_agent::routes())
         .merge(tours::routes())
         .merge(travaux::routes())

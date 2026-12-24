@@ -11,6 +11,7 @@ pub mod accords;
 pub mod agent;
 pub mod appels;
 pub mod bilan;
+pub mod changements;
 pub mod compaction;
 pub mod conduite;
 pub mod contexte;

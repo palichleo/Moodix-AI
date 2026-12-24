@@ -317,13 +317,15 @@ export function registreDesSousAgents({
   /** Le fil : l'état de chaque sous-agent suivi par sa conversation, et la demande d'accord posée à son nom. */
   function brancher(lefil) {
     lefil?.ecouter?.('tour', evenement => {
-      if (evenement?.quoi !== 'etat') return;
+      if (!['etat', 'etape'].includes(evenement?.quoi)) return;
       const sienne = parConversation.get(evenement.conversationId);
       if (sienne) {
-        sienne.tour = { ...(evenement.tour ?? {}), etat: evenement.etat };
+        sienne.tour = { ...(evenement.tour ?? {}), etat: evenement.etat ?? evenement.tour?.etat };
         sienne.recu = now();
         repeindre(sienne);
       }
+      // (L'étape seule a changé : la réponse, elle, en est au même point.)
+      if (evenement.quoi === 'etape') return;
       const principale = evenement.conversationId;
       if (deLaPrincipale(principale).length) {
         const qui = evenement.etat === 'attente' && typeof evenement.tour?.attente?.qui === 'string' ? evenement.tour.attente.qui.trim() : null;

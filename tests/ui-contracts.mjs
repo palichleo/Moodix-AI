@@ -48,6 +48,7 @@ const MODULES = {
   'state.creations': ['chat/creations/creations.mjs'],
   'state.films': ['chat/film/films.mjs'],
   'state.demandes': ['chat/demandes/demandes.mjs'],
+  'state.remises': ['chat/remettre.mjs'],
   projectUI: ['project-navigation.mjs'],
   contextMeter: ['context-meter.mjs'],
 };

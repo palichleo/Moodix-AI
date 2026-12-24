@@ -7,6 +7,8 @@
  * (`{accord: {id, choix}}`) : lui seul retient un « toujours ».
  */
 import { blocDeDemande } from './bloc.mjs';
+import { visible } from './mots.mjs';
+import { estUnRangement, phraseDuRangement, rangementDit } from './rangement.mjs';
 
 const RETENU = 'retenu pour ce projet, dans toutes ses conversations';
 /** Ce que « toujours » retient, en entier : le site, le dossier. */
@@ -18,6 +20,7 @@ export const quiDemande = demande => (typeof demande?.qui === 'string' ? demande
 /** Toute la demande en une question, lue à voix haute. */
 export function titreDe(demande) {
   if (demande.kind === 'continuer') return 'Continuer ?';
+  if (estUnRangement(demande)) return 'Autoriser ce rangement ?';
   switch (demande.genre) {
     case 'commande':
       return 'Autoriser cette commande ?';
@@ -35,23 +38,21 @@ export function titreDe(demande) {
 const VERBES = { commande: 'Lancer', web: 'Lire', lecture: 'Lire', recherche: 'Chercher' };
 /** Les icônes de la trace (trace/etapes.mjs), pour un sous-agent : sa ligne porte déjà le signe « À vous ». */
 const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web' };
-/**
- * Les signes qui ne se voient pas ou retournent l'ordre des lettres, dits par leur numéro : ce qui se lit est ce qui sera
- * fait. (La tabulation reste.)
- */
-const CACHES = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
-export const visible = ligne => ligne.replace(CACHES, signe => (signe === '\t' ? signe : `‹U+${signe.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}›`));
 
-/** Ce qu'il veut faire, et sur quoi : `{verbe, lignes, mono}`. Rien n'y est résumé. */
+/** Ce qu'il veut faire, et sur quoi : `{verbe, lignes, mono}`. Rien n'y est résumé ; un rangement se compte, ses lignes suivent. */
 export function objetDe(demande) {
+  if (estUnRangement(demande)) return rangementDit(demande);
   // D'une page, l'adresse entière : le site seul ne dit pas ce qui est lu.
   const objet = String((demande.genre === 'web' && demande.adresse) || demande.detail || '').replace(/\s+$/, '');
   return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: demande.genre !== 'recherche' };
 }
 
-/** Ce qui sera écrit, d'après le serveur (`write` : le contenu ; `edit` : « - » ôtées, « + » ajoutées) ; rien sinon. */
-export function ecritDe({ ecrit, outil }) {
-  if (!ecrit) return null;
+/**
+ * Ce qui sera écrit, d'après le serveur (`write` : le contenu ; `edit` : « - » ôtées, « + » ajoutées ; `move` : un déplacement
+ * par ligne) ; rien sinon, ni pour un seul déplacement, déjà dit.
+ */
+export function ecritDe({ ecrit, outil, rangement }) {
+  if (!ecrit || (outil === 'move' && (rangement?.total ?? 1) === 1)) return null;
   const vide = outil === 'edit' ? '(aucune ligne visible ne change)' : '(rien : le fichier sera vide)';
   return { lignes: ecrit.texte ? ecrit.texte.split('\n').map(visible) : [vide], reste: Number(ecrit.reste) || 0 };
 }
@@ -86,7 +87,11 @@ export function phraseDe(demande) {
   const qui = quiDemande(demande);
   // Coupé avec Moodix, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là.
   if (qui && demande.kind === 'continuer') return `Le sous-agent « ${qui} » attendait votre accord quand Moodix s’est fermé.`;
-  return [qui && `Demandé par « ${qui} ».`, raisonDite(demande)].filter(Boolean).join(' ');
+  // (D'un rangement, seulement ce qui compte pour répondre : ce qui se lance tout seul, un accord qui vaut plus que lui.)
+  const range = estUnRangement(demande);
+  return [qui && `Demandé par « ${qui} ».`, (!range || demande.raison === 'se-lance' || demande.unique) && raisonDite(demande), range && phraseDuRangement(demande)]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Ce que « Toujours autoriser » retiendrait, d'après le serveur ; '' : il n'y en a pas. */

@@ -122,7 +122,7 @@ export function demandesDuChat({
     },
 
     /** Une création proposée (chat/creations/), ou tout autre bloc conduit ailleurs : posé, redessiné, retiré. */
-    poser: (cle, { talkId, demande, bloc }) => file.poser(cle, { talkId, demande, bloc }),
+    poser: (cle, attente) => file.poser(cle, attente),
     changer: (cle, bloc) => file.changer(cle, bloc),
     retirer: cle => file.retirer(cle),
 

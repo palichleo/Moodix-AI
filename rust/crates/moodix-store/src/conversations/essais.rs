@@ -385,6 +385,12 @@ fn les_consignes_d_une_conversation_se_relisent() {
 fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente_jours() {
     let lieu = lieu();
     ajouter_original(&lieu.historique, AUTRE, &[255, 216, 255, 1]).unwrap();
+    // Ce que l'agent y a changé sur le disque aussi, son journal compris.
+    let carnet = crate::changements::Carnet::de(&lieu.historique, AUTRE).unwrap();
+    carnet
+        .annoncer("un", |_| Map::new(), Some(b"ancien"), &Default::default())
+        .1
+        .unwrap();
     let connexion = lieu.base.tenir();
     let maintenant = instants::maintenant_ms();
     assert_eq!(

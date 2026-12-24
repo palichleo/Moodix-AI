@@ -15,6 +15,8 @@ use moodix_core::evenements::{Fil, Genre};
 pub enum EvenementTour {
     /// Le tour change d'état ; sa vue entière.
     Etat { etat: EtatTour, tour: Value },
+    /// L'étape en cours change pendant que le modèle répond (il écrit un appel d'outil) ; la vue du tour entière.
+    Etape { tour: Value },
     /// Un morceau du modèle, tel que `/api/chat` le relayait.
     Morceau { morceau: Value },
     /// Le modèle se charge ; `apres` : il revient de la carte après une création.
@@ -130,6 +132,12 @@ mod essais {
                     tour: json!({"id": "t"}),
                 },
                 json!({"quoi": "etat", "etat": "attente", "tour": {"id": "t"}}),
+            ),
+            (
+                EvenementTour::Etape {
+                    tour: json!({"id": "t"}),
+                },
+                json!({"quoi": "etape", "tour": {"id": "t"}}),
             ),
             (
                 EvenementTour::Morceau {
@@ -251,7 +259,7 @@ mod essais {
                 json!({"quoi": "sortie", "appel": "a", "texte": "ok\n"}),
             ),
         ];
-        assert_eq!(vus.len(), 23);
+        assert_eq!(vus.len(), 24);
         for (evenement, attendu) in vus {
             let mut complet = json!({"id": "t1", "conversationId": "c1"});
             if let (Some(objet), Value::Object(champs)) = (complet.as_object_mut(), attendu) {

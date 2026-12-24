@@ -10,13 +10,17 @@
 //! - `consignes` : ce que le modèle apprend de l'agent dans ses consignes (le dossier, le système, le shell).
 //! - `dossiers` : où l'agent range ce qu'il fabrique dans le projet par défaut, un dossier par travail.
 //! - `projet` : les consignes qu'un projet donne lui-même (`AGENTS.md`, `CLAUDE.md` à la racine de son Workspace).
+//! - `changements` : ce qu'un appel change sur le disque, gardé avant de le faire ; `remettre` le défait, ou prévoit
+//!   ce que ce serait, sur un disque imaginé (`couche`).
 //! - `empreintes` : ce que chaque conversation a lu des fichiers ; une écriture sur un fichier changé depuis est refusée.
 //! - `octets` : le texte d'un fichier, ses accents et ses fins de ligne, et une écriture qui ne le perd jamais.
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
-//! - `document` : le texte d'un document Word, Excel, PowerPoint ou LibreOffice, pour `read`.
+//! - `document` : le texte d'un document Word, Excel, PowerPoint, LibreOffice ou PDF, pour `read` ; un PDF est lu par un
+//!   programme à part (`pdf`).
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
 //!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
+//! - `deplacer` (`move`) : déplacer et renommer sans jamais écraser. Complet, mais pas offert (`avec_les_deplacements`).
 //! - `programmes` : les commandes qui continuent après leur réponse, et l'outil qui les arrête (`stop_program`). Complets,
 //!   essayés, et pas offerts au modèle (`programmes::OFFERTS`).
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
@@ -34,9 +38,12 @@ pub mod accord;
 pub mod apercu;
 pub mod appel;
 pub mod arguments;
+pub mod changements;
 pub mod chercher;
 pub mod commande;
 pub mod consignes;
+mod couche;
+pub mod deplacer;
 mod document;
 pub mod dossiers;
 pub mod ecrire;
@@ -52,6 +59,7 @@ pub mod outil;
 pub mod plan;
 pub mod programmes;
 pub mod projet;
+pub mod remettre;
 pub mod sous_agent;
 pub mod taille;
 pub mod web;
@@ -61,6 +69,7 @@ use std::sync::Arc;
 
 pub use accord::{Accord, Contexte, Demande, Ecoute, Genre, Refus};
 pub use appel::{Boite, Sortie};
+pub use document::pdf;
 pub use lignes::Lignes;
 pub use outil::{Echec, FinDeCommande, Outil, Rendu, Spec};
 pub use taille::Limites;
@@ -85,12 +94,13 @@ pub struct Options {
 
 /// Les noms des outils d'agent, sans le plan : ceux qu'une conversation garde dans ses appels (l'allègement du contexte
 /// peut retirer leurs vieux résultats même quand la capacité Agent est éteinte). Un essai vérifie qu'ils sont tous là.
-pub const NOMS: [&str; 9] = [
+pub const NOMS: [&str; 10] = [
     "read",
     "glob",
     "grep",
     "edit",
     "write",
+    "move",
     "shell",
     "webfetch",
     "websearch",
@@ -101,6 +111,12 @@ pub const NOMS: [&str; 9] = [
 /// Les outils d'agent et l'outil des sous-agents (`task`), pour la conversation principale.
 pub fn avec_les_sous_agents(boite: Boite) -> Boite {
     boite.avec(Box::new(sous_agent::SousAgent::new()))
+}
+
+/// La boîte avec `move`. Rien ne l'appelle encore : l'outil s'allumera ici une fois ses textes mesurés sur les modèles.
+pub fn avec_les_deplacements(boite: Boite) -> Boite {
+    let workspace = boite.workspace.clone();
+    boite.avec(Box::new(deplacer::Deplacer::new(workspace)))
 }
 
 pub fn outils_d_agent(options: Options) -> Boite {

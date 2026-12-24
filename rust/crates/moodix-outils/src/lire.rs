@@ -1,7 +1,7 @@
 //! Lire un fichier ou la liste d'un dossier (Agentix, `tools/read.rs`) : des lignes numérotées, par pages. Une image
 //! est montrée au modèle comme une image quand il les voit (`image`). Lire est libre dans le Workspace ; hors de lui,
-//! l'outil demande l'accord (le niveau du fournisseur décide s'il faut vous le demander). Un document Word, Excel ou
-//! PowerPoint est rendu en texte (`document`), paginé comme un autre.
+//! l'outil demande l'accord (le niveau du fournisseur décide s'il faut vous le demander). Un document Word, Excel,
+//! PowerPoint ou PDF est rendu en texte (`document`), paginé comme un autre.
 
 use std::fs;
 use std::io::Read as _;
@@ -75,7 +75,7 @@ fn introuvable(workspace: &Workspace, saisi: &str, absolu: &Path) -> Echec {
 pub(crate) enum Contenu {
     Texte(String),
     Image,
-    /// Un document de bureautique, reconnu mais pas encore lu.
+    /// Un document (Word, Excel, PDF…), reconnu mais pas encore lu.
     Document(Document),
 }
 
@@ -288,6 +288,7 @@ impl Lire {
                     supprime: false,
                     continue_: false,
                     ecrit: None,
+                    deplacements: None,
                 })
                 .await?;
         }
@@ -302,10 +303,8 @@ impl Lire {
                 Ok(Rendu::Texte(montre))
             }
             (absolu, Contenu::Document(genre)) => {
-                let annulation = contexte.annulation.clone();
-                let texte = tokio::task::spawn_blocking(move || document::extraire(&absolu, genre, &annulation))
+                let texte = document::extraire(&absolu, genre, contexte.annulation)
                     .await
-                    .map_err(|erreur| Echec(format!("Unable to read {}: {erreur}", saisie.path)))?
                     .map_err(|refus| Echec(refus.dit(&saisie.path)))?;
                 if texte.is_empty() {
                     return Ok(Rendu::Texte(format!("(this {} has no text)", genre.nom())));

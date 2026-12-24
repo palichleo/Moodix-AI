@@ -116,6 +116,9 @@ enum Commande {
     /// Demande à un programme lancé par le serveur, et à ceux de sa console, de s'arrêter (Windows).
     #[command(hide = true)]
     Prier { pid: u32 },
+    /// Écrit le texte d'un PDF, mémoire bornée (lancé par le serveur : un PDF piégé ne le touche pas).
+    #[command(name = moodix_server::LIRE_PDF, hide = true)]
+    LirePdf { fichier: PathBuf },
     /// Garde un programme lancé par le serveur (Linux, Mac) : le tue avec son groupe si le serveur `pid` disparaît.
     #[command(hide = true)]
     Garde {
@@ -149,6 +152,10 @@ fn main() -> ExitCode {
         }) => relancer(lieux, redemarrer, controle),
         Some(Commande::Garde { pid, commande }) => garde(pid, &commande),
         Some(Commande::Prier { pid }) => prier(pid),
+        Some(Commande::LirePdf { fichier }) => {
+            moodix_server::lire_un_pdf(&fichier);
+            ExitCode::SUCCESS
+        }
         Some(Commande::Reprendre { ancien, donnees }) => reprendre(ancien, donnees),
         None if ouverture.navigateur => navigateur(ouverture.lieux),
         None => fenetre(ouverture.lieux),

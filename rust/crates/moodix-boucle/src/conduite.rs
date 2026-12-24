@@ -5,6 +5,7 @@
 mod agent;
 mod compaction;
 pub use compaction::Suivis;
+mod appel_ecrit;
 mod arrivees;
 pub use arrivees::Commence;
 mod a_reprendre;
@@ -17,6 +18,7 @@ mod pause;
 mod personnage;
 mod programmes;
 pub(crate) mod regard;
+mod remise;
 mod reponses;
 mod reprise;
 mod resultats;
@@ -285,6 +287,15 @@ impl Vivant {
         self.appels.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Ajoute `message` à la conversation que ce tour tient, l'historique éteint.
+    fn garder_aussi(&self, message: &Value) {
+        let mut gardee = self.gardee.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let messages = gardee.as_mut().and_then(|gardee| gardee.get_mut("messages"));
+        if let Some(messages) = messages.and_then(Value::as_array_mut) {
+            messages.push(message.clone());
+        }
+    }
+
     /// La conversation qu'il tient en mémoire, l'historique éteint.
     fn gardee(&self) -> Option<Value> {
         self.gardee
@@ -318,6 +329,34 @@ impl Vivant {
     /// L'étape de l'appel d'outil `appel` commence maintenant.
     fn etape_de_l_appel(&self, genre: Genre, resume: &str, appel: &str) {
         self.etape_reprise(Some(Ouverte::new(genre, resume).de_l_appel(appel)));
+    }
+
+    /// La même, avec la page du web qu'elle lit ou ce qu'elle y cherche : son bloc le montre dès maintenant.
+    fn etape_de_l_outil(&self, (nom, genre): (&str, Genre), vise: &str, appel: &str) {
+        self.etape_de_l_appel(genre, vise, appel);
+        if nom == moodix_outils::web::lire::NOM {
+            self.etape_web(crate::agent::page_en_cours(vise));
+        }
+        if nom == moodix_outils::web::chercher::NOM {
+            self.etape_recherche(crate::agent::recherche_en_cours(vise));
+        }
+    }
+
+    /// Le modèle écrit cet appel : son étape se montre déjà ; `suite` : le même appel, dont on sait maintenant plus.
+    fn etape_qui_s_ecrit(&self, ecrit: &appel_ecrit::Ecrit, suite: bool) {
+        let depuis = self.etape_suspendue().filter(|_| suite).map(|avant| avant.depuis);
+        let Some((nom, genre)) = &ecrit.outil else { return };
+        self.etape_de_l_outil((nom, *genre), &ecrit.vise, &ecrit.appel);
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.s_ecrit = true;
+            ouverte.appel = Some(ecrit.appel.clone()).filter(|appel| !appel.is_empty());
+            ouverte.depuis = depuis.unwrap_or(ouverte.depuis);
+        }
     }
 
     /// L'attente de l'accord de l'utilisateur commence ; `demande` : ce qui est demandé ; `appel` : l'appel qui
@@ -378,7 +417,7 @@ impl Vivant {
     }
 
     /// L'étape en cours finit : elle rejoint celles du tour. `resume` : ce qu'elle était, quand on ne le sait qu'à
-    /// sa fin ; une réflexion se résume par sa première ligne.
+    /// sa fin ; une réflexion se résume par sa première ligne. Un appel qui s'écrivait n'est pas une étape : rien n'en reste.
     fn etape_finie(&self, resume: Option<&str>) {
         // Sous le verrou de l'état : qui lit le tour la voit en cours ou finie, jamais ni l'une ni l'autre.
         let mut etat = self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -387,7 +426,9 @@ impl Vivant {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        let Some(ouverte) = ouverte else { return };
+        let Some(ouverte) = ouverte.filter(|ouverte| !ouverte.s_ecrit) else {
+            return;
+        };
         let finie = if ouverte.genre == Genre::Pense && resume.is_none() {
             ouverte.finie(Some(debut_de_pensee(&etat.1.raisonnement)))
         } else {
@@ -684,6 +725,12 @@ async fn commencer_dedans(
         );
     }
     let mut gardes = vivants.lock().await;
+    // Ses fichiers sont en train d'être remis comme avant : elle commence après, et le modèle le lira.
+    while remise::se_fait(&services, &nouveau.conversation) {
+        drop(gardes);
+        remise::attendre().await;
+        gardes = vivants.lock().await;
+    }
     let suite = boite.as_ref().and_then(|boite| boite.suite.clone());
     if let Some(suite) = &suite {
         let occupee = gardes
@@ -869,7 +916,12 @@ async fn commencer_dedans(
             return Err(Probleme::new(Code::BoucleRienARegenerer));
         };
         let message = messages[rang].clone();
-        messages.truncate(rang);
+        // Ce que l'utilisateur a remis depuis reste vrai des réponses d'avant.
+        let notes: Vec<Value> = messages
+            .drain(rang..)
+            .filter(crate::changements::note::est_une_note)
+            .collect();
+        messages.extend(notes);
         message
     } else {
         nouveau.message.clone()
@@ -1156,6 +1208,8 @@ struct RelaisDuFil {
     vitesses: Arc<std::sync::Mutex<Vitesses>>,
     reflexion: Option<Instant>,
     reflexion_finie: Option<f64>,
+    /// L'appel d'outil que le modèle écrit.
+    ecriture: appel_ecrit::Ecriture,
     /// Un passage retenu : ce qu'il pense quand même, et de quoi l'arrêter.
     retenue: Option<(muet::Retenue, Annulation)>,
     /// Un passage qui réfléchit : de quoi voir qu'il tourne en rond, et l'arrêter.
@@ -1196,7 +1250,9 @@ impl Relais for RelaisDuFil {
             self.reflexion = Some(Instant::now());
             self.vivant.etape_commence(Genre::Pense, "");
         }
-        let finie = !mots.is_empty() && self.reflexion.is_some() && self.reflexion_finie.is_none();
+        let rang = self.ecriture.rang();
+        let ecrit = delta.and_then(|delta| self.ecriture.lire(delta));
+        let finie = (!mots.is_empty() || ecrit.is_some()) && self.reflexion.is_some() && self.reflexion_finie.is_none();
         if let (true, Some(depuis)) = (finie, self.reflexion) {
             self.reflexion_finie = Some(depuis.elapsed().as_secs_f64());
         }
@@ -1215,9 +1271,12 @@ impl Relais for RelaisDuFil {
                 arret.annuler();
             }
         }
-        // Ses mots commencent : sa réflexion est une étape finie.
+        // Ses mots commencent, ou l'appel d'un outil : sa réflexion est une étape finie.
         if finie {
             self.vivant.etape_finie(None);
+        }
+        if let Some(ecrit) = &ecrit {
+            self.vivant.etape_qui_s_ecrit(ecrit, rang == Some(ecrit.rang));
         }
         if self.vivant.cachee() {
             return;
@@ -1230,6 +1289,10 @@ impl Relais for RelaisDuFil {
                 morceau: valeur.clone(),
             },
         );
+        if ecrit.is_some() {
+            let tour = self.vivant.vue();
+            crate::evenement::publier(&self.fil, &self.id, &self.conversation, &EvenementTour::Etape { tour });
+        }
     }
 }
 
@@ -1699,6 +1762,7 @@ impl Conduite {
                 vitesses: self.vitesses.clone(),
                 reflexion: None,
                 reflexion_finie: None,
+                ecriture: appel_ecrit::Ecriture::new(self.agent.clone()),
                 retenue: retenue.then(|| (muet::Retenue::default(), passage_seul.arret.clone())),
                 en_rond: reflechit.then(|| (en_rond::EnRond::default(), passage_seul.arret.clone())),
             };
@@ -3074,6 +3138,9 @@ impl Boucle {
             .await?;
         let lignes = self.services.base.faire(|connexion| tours::ouverts(connexion)).await?;
         let nombre = lignes.len();
+        for ligne in &lignes {
+            self.regler_les_changements(&ligne.conversation).await;
+        }
         let coupes = lignes.iter().map(|ligne| ligne.conversation.clone()).collect();
         for ligne in lignes {
             if let Err(probleme) = self.reprendre(ligne, &coupes).await {

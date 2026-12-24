@@ -22,6 +22,7 @@ import {
 import * as chatVideos from '../public/chat-videos.mjs';
 import { imageReference } from '../public/reference-tokens.mjs';
 import { leavingQuestion } from '../public/detached-takes.mjs';
+import { estUneNote } from '../public/chat/remettre.mjs';
 
 const call = (name, id = 'c1') => ({ id, type: 'function', function: { name, arguments: '{}' } });
 const result = (content, id = 'c1') => ({ role: 'tool', tool_call_id: id, content: JSON.stringify(content) });
@@ -161,6 +162,7 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
     ...chatVideos,
     imageReference,
     lastExchange,
+    estUneNote,
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
     leavingQuestion,
     // (`pendant` : ce qui arrive dans la page pendant que la question attend.)
@@ -453,6 +455,9 @@ test('un appel de l’agent relu ne se dit pas « génération interrompue »', 
   assert.equal(callNote({ ...appel, function: { name: 'write' } }, undefined), '');
   // (23/12) Une maquette non plus : relue, elle passait pour une création laissée sans réponse.
   assert.equal(isCreation({ ...appel, function: { name: 'preview' } }), false);
+  // Un rangement non plus.
+  assert.equal(callNote({ ...appel, function: { name: 'move' } }, { role: 'tool', tool_call_id: 'call_0', content: 'Moved all 3.' }), '');
+  assert.equal(isCreation({ ...appel, function: { name: 'move' } }), false);
   // Le plan de travail du modèle non plus : il se montre à part.
   assert.equal(callNote({ ...appel, function: { name: 'todowrite' } }, { role: 'tool', tool_call_id: 'call_0', content: 'Todos cleared' }), '');
   // Une création sans résultat le dit toujours.

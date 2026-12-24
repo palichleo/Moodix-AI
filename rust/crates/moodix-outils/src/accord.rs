@@ -7,10 +7,13 @@
 //! jamais : le choisir, c'est l'autoriser.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use moodix_core::Annulation;
 
+use crate::changements::Temoin;
+use crate::deplacer::Deplacements;
 use crate::ecrit::Ecrit;
 use crate::outil::Echec;
 use crate::workspace::Lieu;
@@ -65,6 +68,9 @@ pub struct Demande {
     pub continue_: bool,
     /// Ce qu’une écriture mettra dans le fichier, montré avec la demande ; rien pour un autre genre.
     pub ecrit: Option<Box<Ecrit>>,
+    /// Une liste de déplacements : les endroits qu'elle touche, `chemin` et `lieu` étant le plus exigeant (l'accord doit valoir
+    /// pour chacun), et ce qui n'y bougera pas. Rien pour tout autre outil.
+    pub deplacements: Option<Box<Deplacements>>,
 }
 
 impl Demande {
@@ -108,6 +114,8 @@ pub struct Contexte<'a> {
     pub messager: Option<&'a dyn crate::sous_agent::Messager>,
     /// Qui suit ce qu'une commande écrit pendant qu'elle tourne ; rien : elle ne se lit qu'à sa fin.
     pub ecoute: Option<&'a dyn Ecoute>,
+    /// Qui garde de quoi défaire ce que l'appel change ; rien : il ne se défait pas.
+    pub temoin: Option<Arc<dyn Temoin>>,
 }
 
 /// Ce qu'une commande écrit, dit au fur et à mesure (`commande::direct`). Le modèle n'en reçoit rien.

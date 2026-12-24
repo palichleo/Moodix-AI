@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { estUneNote } from '../public/chat/remettre.mjs';
 
 const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 /** La fonction `nom` de app.js, telle quelle. */
@@ -32,6 +33,7 @@ function page() {
     notice: mots => fait.push(['dit', mots]),
     busyHere: () => false,
     lastExchange: () => 0,
+    estUneNote,
     savedUser: message => ({ text: message.content, images: [], videos: [] }),
     leavingQuestion: () => '',
     mayBeginBeside: () => true,
@@ -50,6 +52,15 @@ function page() {
   return { state, champs, contexte, fait, tour };
 }
 const souffle = () => new Promise(suite => setTimeout(suite, 5));
+
+test('« Régénérer » garde la note de ce que vous avez remis : elle passe devant le message qui repart', async () => {
+  const { state, contexte } = page(),
+    note = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid…' };
+  state.messages = [{ role: 'user', content: 'Range.' }, { role: 'assistant', content: 'C’est rangé.' }, note, { role: 'user', internal: true, content: 'Autre chose.' }];
+  await contexte.takeBack(true);
+  assert.deepEqual(Array.from(state.messages), [note]);
+  assert.deepEqual(Array.from(state.archiveSnapshot.messages, message => message.content), [note.content, 'Range.']);
+});
 
 test('écrit juste après « Arrêter », le message part seul dès que la réponse a fini et que sa conversation est relue', async () => {
   const { champs, contexte, fait, tour } = page();

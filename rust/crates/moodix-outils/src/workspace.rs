@@ -178,6 +178,19 @@ pub fn maison() -> Option<PathBuf> {
         .filter(|dossier| dossier.is_dir())
 }
 
+impl Lieu {
+    /// Des lieux que touche une même demande, le plus grand est celui qui la décide.
+    pub fn exigence(self) -> u8 {
+        match self {
+            Lieu::Dedans => 0,
+            Lieu::SansWorkspace => 1,
+            Lieu::Dehors => 2,
+            Lieu::Reseau => 3,
+            Lieu::SeLance => 4,
+        }
+    }
+}
+
 impl Workspace {
     /// Le Workspace `racine`, un dossier qui existe.
     pub fn dossier(racine: &Path) -> Result<Self, Probleme> {
@@ -246,6 +259,17 @@ impl Workspace {
             return self.secrets.iter().any(|secret| fin(secret) == fin(absolu));
         }
         self.secrets.iter().any(|secret| meme_fichier(secret, absolu))
+    }
+
+    /// `dossier` contient-il l'un de ces fichiers ? Un serveur du réseau n'est pas joint pour le savoir.
+    pub(crate) fn tient_un_secret(&self, dossier: &Path) -> bool {
+        if self.secrets.is_empty() || self.sur_un_autre_serveur(dossier) {
+            return false;
+        }
+        let reel = plus_proche_reel(dossier);
+        self.secrets
+            .iter()
+            .any(|secret| plus_proche_reel(secret).starts_with(&reel))
     }
 
     /// La même question pendant le parcours d'un dossier, où chaque fichier porte son vrai nom.

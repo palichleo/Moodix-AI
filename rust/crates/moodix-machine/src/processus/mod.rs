@@ -343,6 +343,20 @@ impl Drop for Enfant {
     }
 }
 
+/// Borne la mémoire de ce programme-ci, en octets, jusqu'à sa fin : en demander plus échoue, et l'arrête. Pour un programme
+/// de Moodix qui ouvre un fichier venu d'ailleurs. Windows : la mémoire engagée ; Linux : l'espace d'adresses ; Mac : le
+/// système accepte la borne sans toujours la tenir (jamais essayé).
+pub fn borner_ma_memoire(octets: u64) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        windows::borner_ma_memoire(octets)
+    }
+    #[cfg(unix)]
+    {
+        unix::borner_ma_memoire(octets)
+    }
+}
+
 /// Ce que le processus `pid` a lu depuis son départ, en octets ; rien quand il ne tourne plus.
 pub fn lus(pid: u32) -> Option<u64> {
     let pid = sysinfo::Pid::from_u32(pid);

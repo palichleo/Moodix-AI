@@ -251,7 +251,8 @@ dialog.agrandie > img {
   right: auto;
   left: calc(var(--signes) - 9px);
 }
-.message:is(:hover, :focus-within) > .message-actions {
+.message:is(:hover, :focus-within) > .message-actions,
+.message-actions:has(> [data-fait]) {
   opacity: 1;
 }
 

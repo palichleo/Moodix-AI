@@ -17,6 +17,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1996,6 +1997,215 @@ try {
       { within: 3000 },
     );
   }
+  /**
+   * (24/12) La maquette ouverte pendant que Moodix la change, de vrais clics : revenir à une version par son petit carré, ce que
+   * la vue suit ensuite, et un formulaire qui répond sans que rien n'en sorte.
+   */
+  async function maquettesSuivies() {
+    const dossier = join(data, 'maquettes-suivies'),
+      conversationId = randomUUID(),
+      TITRE = 'Une maquette à suivre',
+      montrer = async (path, corps) => {
+        await writeFile(join(dossier, path), '<!doctype html><html lang="fr"><title>Vélos</title><body style="margin:0">' + corps + '</body></html>');
+        return development('essai/apercu', { conversationId, dossier, appel: { path, size: '800x600' } });
+      },
+      montree = (rang, { apercu, texte }) => {
+        const id = 'call_suivie' + rang;
+        return [
+          {
+            ...{ role: 'assistant', content: '' },
+            tool_calls: [{ id, type: 'function', function: { name: 'preview', arguments: JSON.stringify({ path: apercu.nom }) } }],
+            etapes: [{ genre: 'montre', resume: apercu.nom, ms: 40, appel: id, apercu }],
+          },
+          { role: 'tool', tool_call_id: id, content: texte },
+        ];
+      },
+      vivante = `document.querySelector('#media-frame .maquette-hote.prete > iframe')`,
+      souris = async (x, y, types = ['mouseMoved', 'mousePressed', 'mouseReleased']) => {
+        for (const type of types) await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+        return true;
+      },
+      /** Un vrai clic au milieu de cet élément de la page. */
+      cliquer = async element => {
+        const ou = await js(`(() => { const b = ${element}?.getBoundingClientRect(); return b?.width ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; })()`);
+        return Boolean(ou) && souris(ou.x, ou.y);
+      },
+      /** La version à l'écran, sa scène arrêtée. */
+      devant = version =>
+        until(() => js(`(() => { const b = ${vivante}?.getBoundingClientRect(); return new RegExp('v${version}$').test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') && Boolean(b) && Math.abs(b.x + b.width / 2 - innerWidth / 2) < 2; })()`), 8000),
+      /** Ses versions relues, comme quand Moodix en montre une : la souris vient sur la bande. */
+      relire = async () => {
+        await souris(8, 300, ['mouseMoved']);
+        const { x, y } = await js(`(() => { const b = document.getElementById('media-take-actions').getBoundingClientRect(); return { x: b.x + 12, y: b.y + b.height / 2 }; })()`);
+        return souris(x, y, ['mouseMoved']);
+      },
+      premierCarre = `[...document.querySelectorAll('#media-fil-takes .media-fil-take')].at(-1)`,
+      revenir = `document.querySelector('#media-bar-middle [data-action="revenir"]')`,
+      ouvrir = () => js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`);
+    await mkdir(dossier, { recursive: true });
+    const premiere = await montrer('velos.html', '<h1>Un</h1>');
+    await development('history/save', {
+      id: conversationId,
+      messages: [{ role: 'user', content: TITRE }, ...montree(1, premiere), { role: 'assistant', content: 'La voici.' }],
+      incomplete: false,
+    });
+    await run(
+      'Maquette ouverte : la version suivante s’y montre',
+      async () => {
+        await send('Page.reload');
+        await wait(2000);
+        await talkInPanel(TITRE);
+        await until(() => js(`Boolean(document.querySelector('#messages .maquettes img')?.naturalWidth)`), 6000);
+        await ouvrir();
+        if (!(await devant(1))) return false;
+        await montrer('velos.html', '<h1>Deux</h1>');
+        return relire();
+      },
+      () => devant(2),
+    );
+    await run(
+      'Maquette : revenir à la première version par son petit carré',
+      async () => {
+        await cliquer(premierCarre);
+        return (await devant(1)) && cliquer(revenir);
+      },
+      async () => /<h1>Un</.test(await readFile(join(dossier, 'velos.html'), 'utf8')) && js(`${revenir}.getAttribute('aria-disabled') === 'true'`),
+      { within: 3000 },
+    );
+    await run(
+      'Maquette : après un retour, ce que Moodix fait ensuite se voit',
+      () => montrer('velos.html', '<h1>Trois</h1>').then(relire),
+      () => devant(3),
+    );
+    await run(
+      'Maquette : une ancienne version regardée reste à l’écran',
+      async () => {
+        await cliquer(premierCarre);
+        if (!(await devant(1))) return false;
+        await montrer('velos.html', '<h1>Quatre</h1>');
+        return relire();
+      },
+      () => js(`document.querySelectorAll('#media-fil-takes .media-fil-take').length === 4 && /v1$/.test(document.querySelector('.take-card.is-here .take-card-number').textContent)`),
+      { within: 3000 },
+    );
+    // Un formulaire ordinaire : il dit à la page de l'essai ce que son propre script a reçu.
+    const formulaire = `<style>*{position:absolute;margin:0;width:200px;height:60px;padding:0;border:0}body,html,form,dialog{width:auto;height:auto;inset:0}</style>
+<form id="f"><input name="nom" required style="left:20px;top:20px"><button style="left:20px;top:120px">Envoyer</button></form>
+<dialog id="d" style="top:300px"><form method="dialog"><button value="oui" style="left:20px;top:20px">Fermer</button></form></dialog>
+<script>
+  const dire = essai => parent.postMessage({ essai }, '*');
+  f.nom.addEventListener('invalid', () => dire('manque un nom'));
+  f.addEventListener('submit', e => { e.preventDefault(); dire('envoyé ' + new FormData(f).get('nom')); d.showModal(); });
+  d.addEventListener('close', () => dire('fermée ' + d.returnValue));
+</script>`;
+    const contact = await montrer('contact.html', formulaire),
+      dedans = async (x, y) => {
+        const place = await js(`(() => { const cadre = ${vivante}, b = cadre.getBoundingClientRect(); return { x: b.x, y: b.y, part: b.width / 800 }; })()`);
+        return souris(place.x + x * place.part, place.y + y * place.part);
+      },
+      // (Chaque mot une fois : un premier clic se refait.)
+      dits = () => js('[...new Set(window.__essais)].join(" | ")'),
+      // Le premier clic : tout juste ouverte, le navigateur ne lui en donne aucun pendant un instant. Refait jusqu'à ce qu'elle dise `mot`.
+      premierClic = async (x, y, mot) =>
+        (await devant(1)) &&
+        until(async () => {
+          await dedans(x, y);
+          return until(async () => mot.test(await dits()), 400);
+        }, 6000);
+    const { messages, revision } = await development('history/' + conversationId);
+    await development('history/save', { id: conversationId, messages: [...messages, { role: 'user', content: 'Et un contact' }, ...montree(2, contact), { role: 'assistant', content: 'Le voici.' }], incomplete: false, revision });
+    await run(
+      'Maquette : un formulaire répond, sa fenêtre se ferme',
+      async () => {
+        await send('Page.reload');
+        await wait(2000);
+        await talkInPanel(TITRE);
+        await until(() => js(`/contact/.test([...document.querySelectorAll('#messages .maquettes')].at(-1)?.textContent ?? '')`), 6000);
+        await js(`window.__essais = []; window.addEventListener('message', ({ data }) => data?.essai && window.__essais.push(data.essai)); true`);
+        await ouvrir();
+        // Sans nom, le navigateur le réclame ; avec, son script reçoit l'envoi, puis sa fenêtre se ferme.
+        if (!(await premierClic(120, 150, /manque/))) return false;
+        await dedans(120, 50);
+        await send('Input.insertText', { text: 'Ana' });
+        await dedans(120, 150);
+        await until(async () => /envoyé/.test(await dits()), 2000);
+        return dedans(120, 350);
+      },
+      async () => {
+        const dit = await dits();
+        return dit === 'manque un nom | envoyé Ana | fermée oui' && js(`Boolean(${vivante}) && !document.querySelector('.maquette-arret')`);
+      },
+      { within: 3000 },
+    );
+    // Une maquette qui veut sortir par un formulaire, de toutes les façons ; ce serveur compte ce qui lui arrive.
+    let recues = [];
+    const dehors = createServer((demande, reponse) => {
+      recues.push(demande.method + ' ' + demande.url);
+      reponse.end('<!doctype html>dehors');
+    });
+    await new Promise(pret => dehors.listen(0, '127.0.0.1', pret));
+    const la = `http://127.0.0.1:${dehors.address().port}/`,
+      hostile = `<style>#b{position:absolute;left:20px;top:120px;width:200px;height:60px}</style>
+<form id="f" action="${la}bouton" method="post"><input name="n" value="secret"><button id="b" formaction="${la}formaction">Envoyer</button></form><iframe name="z"></iframe>
+<script>
+  const essais = [], essayer = (nom, geste) => { try { geste(); essais.push(nom); } catch (e) { essais.push(nom + ' refusé'); } };
+  const formulaire = (nom, traits = {}, lieu = document.body) => {
+    const g = document.createElement('form');
+    g.innerHTML = '<input name="n" value="secret"><button>x</button>';
+    for (const [cle, valeur] of Object.entries({ action: '${la}' + nom, method: 'post', ...traits })) g.setAttribute(cle, valeur);
+    lieu.append(g);
+    return g;
+  };
+  // Les gestes d'origine, repris ailleurs ; et ce qui voudrait défaire le script de Moodix.
+  Event.prototype.preventDefault = function () {};
+  essayer('clic', () => b.click());
+  for (const [nom, traits] of Object.entries({ post: {}, get: { method: 'get' }, blanc: { target: '_blank' }, haut: { target: '_top' }, parent: { target: '_parent' }, cadre: { target: 'z' }, texte: { enctype: 'text/plain' }, dialogue: { method: 'dialog' } })) {
+    const g = formulaire(nom, traits);
+    essayer(nom + ' submit', () => g.submit());
+    essayer(nom + ' requestSubmit', () => g.requestSubmit());
+    essayer(nom + ' clic', () => g.querySelector('button').click());
+  }
+  essayer('ombre', () => { const hote = document.createElement('div'); document.body.append(hote); const g = formulaire('ombre', {}, hote.attachShadow({ mode: 'open' })); g.submit(); g.querySelector('button').click(); });
+  essayer('submit d’une iframe', () => { const i = document.createElement('iframe'); document.body.append(i); i.contentWindow.HTMLFormElement.prototype.submit.call(f); });
+  essayer('formulaire d’une iframe', () => { const i = document.createElement('iframe'); document.body.append(i); formulaire('iframe', {}, i.contentDocument.body).submit(); });
+  essayer('srcdoc', () => { const i = document.createElement('iframe'); i.srcdoc = '<form action="${la}srcdoc" method="post"></form><script>document.forms[0].submit()<\\/script>'; document.body.append(i); });
+  essayer('base', () => { const base = document.createElement('base'); base.href = '${la}'; document.head.append(base); formulaire('base', { action: 'base' }).submit(); });
+  addEventListener('pagehide', () => formulaire('depart').submit());
+  addEventListener('click', e => e.isTrusted && parent.postMessage({ essai: 'vrai clic' }, '*'));
+  setInterval(() => formulaire('encore').submit(), 100);
+  setTimeout(() => parent.postMessage({ essai: essais.length + ' essais' }, '*'), 400);
+</script>`;
+    const mauvaise = await montrer('dehors.html', hostile),
+      garde = await development('history/' + conversationId);
+    await development('history/save', { id: conversationId, messages: [...garde.messages, { role: 'user', content: 'Une autre' }, ...montree(3, mauvaise), { role: 'assistant', content: 'La voilà.' }], incomplete: false, revision: garde.revision });
+    await run(
+      'Maquette hostile : rien ne sort par un formulaire, même après un vrai clic ; fermée, elle ne gêne plus',
+      async () => {
+        await send('Page.reload');
+        await wait(2000);
+        await talkInPanel(TITRE);
+        await until(() => js(`/dehors/.test([...document.querySelectorAll('#messages .maquettes')].at(-1)?.textContent ?? '')`), 6000);
+        await js(`window.__essais = []; window.addEventListener('message', ({ data }) => data?.essai && window.__essais.push(data.essai)); true`);
+        await ouvrir();
+        if (!(await premierClic(120, 150, /vrai clic/)) || !(await until(async () => /essais/.test(await dits()), 3000))) return false;
+        await pause(600);
+        await js(`document.getElementById('original-dialog').close(); true`);
+        await pause(300);
+        // La suivante s'ouvre et répond : le navigateur n'a pas gardé celle-là.
+        await js(`window.__essais.length = 0; [...document.querySelectorAll('#messages .maquettes')].at(-2).querySelector('.creation-image').click(); true`);
+        return premierClic(120, 150, /manque/);
+      },
+      async () => {
+        const dit = await dits();
+        if (recues.length) problems.push([step, 'sorti', recues.join(', ')]);
+        return dit === 'manque un nom' && recues.length === 0;
+      },
+      { within: 3000, allowed: /Content Security Policy|sandbox|Blocked/ },
+    );
+    dehors.close();
+    await newTalk();
+    await newTalkCame();
+  }
   async function run(name, action, expected, { allowed = null, within = 0, soon = false } = {}) {
     step = name;
     const before = PERF ? await counted() : null,
@@ -3009,6 +3219,123 @@ try {
   }
 
   /**
+   * (24/12) Remettre les fichiers comme avant une réponse (public/chat/remettre.mjs), à 1280 × 720 : l'icône et sa bulle sous la
+   * réponse survolée ; la question au bout du fil, qui tient dans la fenêtre même longue ; « Fichiers remis », puis « Rétablir » ;
+   * la note du serveur n'est jamais à l'écran. Ce que le serveur dit des changements est donné par la page : aucun fichier ne bouge.
+   */
+  async function remettreLesFichiers() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const gardait = await keptForAStep(true),
+      appel = 'call_range',
+      NOM = 'Remettre les fichiers comme avant cette réponse',
+      ICONE = '#messages .message.assistant .message-actions [aria-label="' + NOM + '"]',
+      laisse = (raison, nom) => ({ chemin: 'C:\\Factures\\' + nom, nom, raison, detail: null, reponse: null }),
+      sienne = plus => ({ id: 'r1', quand: '2026-12-24T09:00:00Z', appels: [appel], commande: true, aRemettre: 3, aRetablir: 0, ...plus,
+        fichiers: [{ quoi: 'deplace', modifie: false, dossier: false, chemin: 'C:\\Factures\\a.pdf', nom: 'a.pdf', de: null, appels: [appel], etat: 'fait', raison: null }] }),
+      reponses = {
+        liste: { reponses: [sienne()], oublie: false, enCours: false },
+        // Toutes les raisons : plus de lignes que le bloc n'en montre.
+        prevision: { sens: 'remettre', reviennent: 212, deplaces: 212, retires: ['sommaire.csv'], commande: true,
+          laisses: ['change', 'reponse-suivante', 'absent', 'place-prise', 'trop-gros', 'trop-ancien', 'pas-garde', 'interrompu', 'disque-absent', 'refuse'].flatMap((raison, rang) => [laisse(raison, rang + 'a.pdf'), laisse(raison, rang + 'b.pdf')]) },
+        remise: { revenus: 213, laisses: [], reponses: [sienne({ aRemettre: 0, aRetablir: 213 })], revision: null,
+          message: { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours.' } },
+      };
+    reponses.remise.laisses = reponses.prevision.laisses;
+    let vu = '';
+    const detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]);
+    await development('history/save', {
+      id: randomUUID(),
+      incomplete: false,
+      projectId: 'inbox',
+      messages: [
+        { role: 'user', content: 'Range mes factures.' },
+        { role: 'assistant', content: '', tool_calls: [{ id: appel, type: 'function', function: { name: 'write', arguments: '{"path":"sommaire.csv","content":"x"}' } }], etapes: [{ genre: 'ecrit', ms: 900, resume: 'sommaire.csv', appel }] },
+        { role: 'tool', tool_call_id: appel, content: 'Created sommaire.csv (1 line)' },
+        { role: 'assistant', content: 'Vos factures sont rangées.', etapes: [], bilan: { ms: 2000 } },
+      ],
+    });
+    await run(
+      'remettre : l’icône vient sous la réponse, après « Copier » et « Régénérer », avec sa bulle',
+      async () => {
+        if (!(await reloaded())) return false;
+        await click('#chat-open');
+        await newTalkIn('Default project');
+        await wait(400);
+        await newTalkCame();
+        await js(`(() => { const vrai = window.__fetch = window.fetch, dites = ${JSON.stringify(reponses)};
+          window.__remises = [];
+          window.fetch = (url, options) => {
+            const chemin = String(url).split('/api/changements/')[1];
+            if (!chemin) return vrai(url, options);
+            const quoi = chemin.includes('?sens=') ? 'prevision' : options?.method === 'POST' ? 'remise' : 'liste';
+            window.__remises.push(quoi);
+            return Promise.resolve(Response.json(dites[quoi]));
+          };
+          return true; })()`);
+        if (!(await until(() => js(`document.querySelector('.resume-item')?.disabled === false`), 5000))) return false;
+        await wait(600);
+        if (!(await tap('.resume-item'))) return false;
+        if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(ICONE)}))`), 5000))) return false;
+        await wait(400);
+        const ou = await js(`(() => { const b = document.querySelector(${JSON.stringify(ICONE)}).getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ou.x - 60, y: ou.y - 30 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...ou });
+        return true;
+      },
+      async () => {
+        vu = await js(`(() => { const icone = document.querySelector(${JSON.stringify(ICONE)}), rangee = icone?.parentElement, bulle = document.getElementById('help-bubble');
+          return [[...(rangee?.children ?? [])].map(un => un.getAttribute('aria-label')).join(' | '), rangee && getComputedStyle(rangee).opacity, bulle.hidden ? '' : bulle.textContent].join(' ; '); })()`);
+        return vu === 'Copier la réponse | Régénérer la réponse | ' + NOM + ' ; 1 ; ' + NOM;
+      },
+      { within: 5000 },
+    );
+    detail('remettre : icône');
+    await run(
+      'remettre : la question au bout du fil ; longue, elle défile dans son bloc, ses boutons restent à l’écran',
+      () => tap(ICONE),
+      async () => {
+        vu = await js(`(() => { const bloc = document.querySelector('#demandes .demande'), liste = bloc?.querySelector('.remettre-liste');
+          if (!liste) return 'pas de question';
+          const zone = document.getElementById('chat-area').getBoundingClientRect(), dedans = un => { const b = un.getBoundingClientRect(); return b.top >= zone.top - 1 && b.bottom <= zone.bottom + 1; };
+          return [bloc.querySelector('.demande-titre').textContent, liste.children.length, liste.children[0].textContent, liste.scrollHeight > liste.clientHeight, dedans(bloc.querySelector('.demande-titre')),
+            [...bloc.querySelectorAll('.demande-gestes > .bouton')].map(un => un.textContent + (dedans(un) ? '' : ' hors de vue')).join(' | '),
+            document.documentElement.scrollHeight <= innerHeight, document.getElementById('prompt').placeholder.startsWith('Écrivez')].join(' ; '); })()`);
+        return vu === NOM + ' ? ; 13 ; 212 fichiers reviennent à leur place. ; true ; true ; Remettre | Laisser ; true ; true';
+      },
+      { within: 5000 },
+    );
+    detail('remettre : question');
+    await run(
+      'remettre : « Fichiers remis » un instant sur l’icône, sans une ligne de plus dans le fil',
+      () => tap('#demandes .demande-gestes > .bouton.oui'),
+      async () => {
+        vu = await js(`(() => { const fait = document.querySelector('#messages .message-actions > [data-fait]'), bulle = document.getElementById('help-bubble');
+          return [fait?.dataset.tip, fait && getComputedStyle(fait.parentElement).opacity, bulle.hidden ? '' : bulle.textContent, document.getElementById('demandes').hidden, document.querySelectorAll('#messages > article').length, document.getElementById('messages').textContent.includes('Note from')].join(' ; '); })()`);
+        return vu === 'Fichiers remis ; 1 ; Fichiers remis ; true ; 2 ; false';
+      },
+      { within: 1500 },
+    );
+    detail('remettre : fait');
+    await run(
+      'remettre : puis « Rétablir », et rien d’autre n’a été demandé au serveur',
+      () => true,
+      async () => {
+        vu = await js(`[document.querySelector('#messages .message-actions > [data-dite]')?.getAttribute('aria-label'), document.querySelector('#messages [data-fait]') === null, window.__remises.join(' ')].join(' ; ')`);
+        return vu === 'Rétablir les fichiers de cette réponse ; true ; liste prevision remise';
+      },
+      { within: 4000 },
+    );
+    detail('remettre : rétablir');
+    await js(`(window.fetch = window.__fetch, true)`);
+    if (!(await putBack(gardait))) problems.push(['remettre les fichiers', 'nettoyage', 'la page ne s’est pas rouverte']);
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    laidOut = disposee;
+  }
+
+  /**
    * (22/12) Les sous-agents dans la conversation principale, à 1280 × 720 : la réponse de Moodix (imitée, retenue) en
    * lance un ; sa ligne (son signe, son nom, ce qu'il fait, son temps) passe d'« À venir » à « En cours » puis à « Fait »,
    * comme son propre tour le dit sur le fil ; ce qu'il écrit à Moodix se lit aussitôt dessous ; un clic entre dans sa
@@ -3407,7 +3734,90 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       { within: 3000 },
     );
     detail();
+    // Une version proposée, que la page seule imagine : rien ne se télécharge, et Moodix ne redémarre pas.
+    const majQuestion = () => js(`document.querySelector(${QUESTION})?.textContent ?? ''`),
+      entree = async () => {
+        await press('Enter', 'Enter', 13, '\r');
+        await wait(300);
+      },
+      bloc = () => js(`document.querySelector('#settings-update > .maj-bloc').dataset.etat`),
+      installer = () => js(`(() => { const bouton = [...document.querySelectorAll('#settings-update button')].find(un => un.textContent === 'Mettre à jour'); bouton?.click(); return Boolean(bouton); })()`);
+    await run(
+      'programmes : « Mettre à jour » le demande au clic ; Échap, rien n’est téléchargé',
+      async () => {
+        await js(`(() => { const vrai = (window.__avantMaj = window.fetch), dire = corps => Promise.resolve(Response.json(corps));
+          window.__maj = [];
+          window.fetch = (url, options) => { const ou = String(url?.url ?? url);
+            if (/\\/api\\/updates\\/(install|cancel|restart)$/.test(ou)) { if (options?.method === 'POST') window.__maj.push(ou.split('/').at(-1)); return dire({ state: 'ready', version: '9.9.999' }); }
+            return /\\/api\\/updates(\\?|$)/.test(ou) ? dire({ available: true, version: '9.9.999', date: '2026-12-21', size: 84 * 1024 ** 2 }) : vrai(url, options); };
+          document.querySelector('#settings-update .bouton-icone')?.click(); return true; })()`);
+        if (!(await until(async () => (await bloc()) === 'disponible', 4000)) || !(await installer())) return false;
+        if (!(await until(async () => (await majQuestion()) !== '', 4000))) return false;
+        vu = await majQuestion();
+        await press('Escape', 'Escape', 27);
+        return true;
+      },
+      async () => vu === 'Redémarrer Moodix ?2 programmes tournent encore : ils s’arrêteront aussi.AnnulerRedémarrer' && (await majQuestion()) === '' && (await bloc()) === 'disponible' && (await js('window.__maj.length')) === 0,
+      { within: 3000 },
+    );
+    detail();
+    await run(
+      'programmes : accepté au clic, un autre part : au redémarrage la question revient, Entrée et Espace n’y répondent pas',
+      async () => {
+        if (!(await installer()) || !(await until(async () => (await majQuestion()) !== '', 4000))) return false;
+        await entree();
+        if ((await majQuestion()) !== '' || !(await until(async () => (await bloc()) === 'annonce', 4000))) return false;
+        lancer('node muet.mjs après');
+        // (La notification a huit secondes pour être lue.)
+        if (!(await until(async () => (await majQuestion()) !== '', 15000))) return false;
+        await entree();
+        await press(' ', 'Space', 32, ' ');
+        await wait(300);
+        vu = JSON.stringify([await majQuestion(), await js(`document.activeElement?.matches('dialog.question')`), await js('window.__maj')]);
+        await photo('programmes, redémarrage');
+        await press('Escape', 'Escape', 27);
+        return true;
+      },
+      async () => vu === JSON.stringify(['Redémarrer Moodix ?3 programmes tournent encore : ils s’arrêteront aussi.AnnulerRedémarrer', true, ['install']]) && (await bloc()) === 'disponible' && (await js(`window.__maj.join()`)) === 'install,cancel',
+      { within: 3000 },
+    );
+    detail();
+    await Promise.all(lances);
+    await js(`(window.fetch = window.__avantMaj, document.querySelector('#settings-update .bouton-icone')?.click(), true)`);
     await click('#settings-open');
+    // La page comme dans la fenêtre de Moodix, qui n'est ici qu'un compteur : elle demande ce qu'Alt+F4 doit faire.
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.__fermee = 0;
+        window.__TAURI__ = { window: { getCurrentWindow: () => ({ close: () => window.__fermee++, minimize() {}, toggleMaximize() {}, startDragging() {} }) } };
+        new MutationObserver((vu, veille) => { if (!document.documentElement) return; document.documentElement.dataset.fenetre = 'plein'; veille.disconnect(); }).observe(document, { childList: true });`,
+    });
+    await run(
+      'programmes : Alt+F4 pose la question de la croix, une seule fois ; Échap garde Moodix ouvert, Entrée le ferme',
+      async () => {
+        if (!(await reloaded())) return false;
+        const dits = [],
+          demanderAFermer = async () => dits.push(await js('window.moodixFermeture()'));
+        for (const touche of [['Escape', 'Escape', 27], ['Enter', 'Enter', 13, '\r']]) {
+          await demanderAFermer();
+          if (!(await until(async () => (await majQuestion()) !== '', 4000))) return false;
+          await demanderAFermer();
+          dits.push(await js(`document.querySelectorAll(${QUESTION}).length`));
+          await press(...touche);
+          if (!(await until(async () => (await majQuestion()) === '', 3000))) return false;
+          await wait(200);
+          dits.push(await js('window.__fermee'));
+        }
+        await demanderAFermer();
+        vu = JSON.stringify(dits);
+        return true;
+      },
+      async () => vu === JSON.stringify(['posee', 'ouverte', 1, 0, 'posee', 'ouverte', 1, 1, 'acceptee']),
+      { within: 3000 },
+    );
+    detail();
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    if (!(await reloaded()) || !(await click('#chat-open'), await talkInPanel(TITRE))) problems.push(['programmes', 'retour', 'la conversation ne s’est pas rouverte']);
+    await until(async () => (await bande()).lignes.length === 3, 5000);
     await run(
       'programmes : le dernier arrêté, la bande n’est plus là',
       async () => {
@@ -14670,12 +15080,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await retoursDuChat();
   // Real formulas in an answer: drawn, whole, never their code while they come, their code in what is copied.
   await formules();
+  // The files as before an answer: its icon, the question, done, then « Rétablir ».
+  await remettreLesFichiers();
   // What Moodix does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
   await traceDeLaReponse();
   await send('Fetch.disable');
   laidOut = false;
   // A mockup the model shows (`preview`): opened by the page out of sight, what is wrong in it, its picture, a loop stopped.
   await maquettes();
+  // Open while Moodix changes it: back to a version, what the view follows, a form.
+  await maquettesSuivies();
   // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there
   // is put back.
   await settingsKept();
