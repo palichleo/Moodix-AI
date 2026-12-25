@@ -11,6 +11,7 @@ import { vignette } from '../agrandir.mjs';
 import { placeVide } from '../creations/cadres.mjs';
 import { pasParti } from '../remettre.mjs';
 import { poserLeTexte } from '../texte.mjs';
+import { direSiVide } from '../vide.mjs';
 import { traceDeReponse } from '../trace/trace.mjs';
 
 /**
@@ -33,7 +34,9 @@ function replyWords(article) {
 export function filDuChat(moodix) {
   const { $, state, node, api, notice, busyHere, shownHere, iconeDuSite } = moodix;
   function scrollToBottom() {
-    if (state.stickToBottom) pinChat($('chat-area'));
+    if (!state.stickToBottom) return;
+    direSiVide($('messages'));
+    pinChat($('chat-area'));
   }
   /** `vivante` : le modèle écrit encore (une formule pas finie n'y montre pas son code). */
   function renderText(target, text, { vivante = false } = {}) {

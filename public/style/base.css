@@ -6,7 +6,18 @@
 @scope (.neuf) to (.ancien) {
   /* (Tout en « :where », et « button:scope » à côté de « button » : une pièce est elle-même « .neuf », dans un endroit
      « .neuf ». Sans le nommer, la racine d'un « @scope » n'est pas prise par ses règles.) */
-  :where(:scope, :scope *:not(svg, svg *)) {
+  /* Seulement ce que moodix.css ou un attribut habille : posé sur chaque élément, « all: revert » prenait la moitié du temps
+     de style de toute la page. Une règle de plus sur un élément nu dans moodix.css : son nom vient ici. */
+  :where(button),
+  :where(button:scope),
+  :where(input),
+  :where(textarea),
+  :where(select),
+  :where(canvas),
+  :where(canvas:scope),
+  :where(.sr-only),
+  :where([draggable]),
+  :where([draggable]:scope) {
     all: revert;
     box-sizing: border-box;
   }
@@ -18,18 +29,32 @@
     text-transform: none;
     -webkit-font-smoothing: antialiased;
   }
-  :where(p, h1, h2, h3, h4, ul, ol, figure, fieldset) {
+  /* (Un nom par ligne : une liste dans un seul « :where » est essayée sur chaque élément de la page.) */
+  :where(p),
+  :where(h1),
+  :where(h2),
+  :where(h3),
+  :where(h4),
+  :where(ul),
+  :where(ol),
+  :where(figure),
+  :where(fieldset) {
     margin: 0;
     padding: 0;
     border: 0;
   }
-  :where(h1, h2, h3, h4) {
+  :where(h1),
+  :where(h2),
+  :where(h3),
+  :where(h4) {
     font: inherit;
   }
-  :where(ul, ol) {
+  :where(ul),
+  :where(ol) {
     list-style: none;
   }
-  :where(button, button:scope) {
+  :where(button),
+  :where(button:scope) {
     margin: 0;
     padding: 0;
     border: 0;
@@ -41,10 +66,14 @@
     text-align: left;
     cursor: pointer;
   }
-  :where(button:disabled, [aria-disabled='true'], [aria-disabled='true']:scope) {
+  :where(button:disabled),
+  :where(button:disabled:scope),
+  :where([aria-disabled='true']),
+  :where([aria-disabled='true']:scope) {
     cursor: default;
   }
-  :where(input, textarea) {
+  :where(input),
+  :where(textarea) {
     margin: 0;
     padding: 0;
     border: 0;
@@ -56,7 +85,8 @@
     letter-spacing: inherit;
     resize: none;
   }
-  :where(input, textarea)::placeholder {
+  :where(input)::placeholder,
+  :where(textarea)::placeholder {
     color: var(--gris-2);
     opacity: 1;
   }
@@ -76,7 +106,9 @@
   :where(a:hover) {
     color: #fff;
   }
-  :where(img, video, canvas) {
+  :where(img),
+  :where(video),
+  :where(canvas) {
     display: block;
   }
   /* Un seul contour pour le clavier. Un champ où l'on écrit montre le sien (composants/champ.css). */
@@ -127,6 +159,9 @@
   .defile::-webkit-scrollbar {
     display: none;
   }
+}
+* {
+  box-sizing: border-box;
 }
 /* Un texte sélectionné : l'ivoire, jamais le bleu du navigateur. */
 ::selection {

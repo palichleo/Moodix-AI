@@ -486,11 +486,21 @@ export function setupMontage({
   });
   // (A take to create has no take yet: nothing is found for it.) (0.6.517) A sound brought from the computer is found
   // among those the server said of this project (`imported`), read as a take of sound without a number.
+  // Le rang de chaque prise dans la liste du projet, retenu : la bobine relit les siennes à chaque image, parmi des milliers.
+  const ranks = new WeakMap();
+  const runOf = (source, list = runs() ?? []) => {
+    const same = run => run?.id === source.runId && run.conversationId === source.conversationId;
+    if (!ranks.has(list)) ranks.set(list, new Map());
+    const known = ranks.get(list),
+      // (Vérifié : la liste a pu changer sur place.)
+      at = same(list[known.get(source.runId)]) ? known.get(source.runId) : list.findIndex(same);
+    if (at >= 0) known.set(source.runId, at);
+    return list[at] ?? partialRuns().find(same);
+  };
   const recordOf = source => {
     if (source?.file !== undefined) return imported.get(source.file) ?? null;
-    const same = run => run.id === source.runId && run.conversationId === source.conversationId;
     if (!source) return null;
-    const record = (runs() ?? []).find(same) ?? partialRuns().find(same);
+    const record = runOf(source);
     const index = source.output ?? 0, output = record?.outputs?.[index];
     if (!record || output?.gone || output?.removed) return null;
     return index ? { ...record, outputIndex: index } : record;

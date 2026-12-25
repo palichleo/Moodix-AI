@@ -173,6 +173,9 @@ async function settingsUI({
     // (20/12) The chapters of the conversation (chat/chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
     filLeger() {},
+    // Le fil vide ou non (chat/vide.mjs), le curseur laissé par un clic (fenetre/curseur.mjs) : rien de ces essais.
+    suivreLeFil() {},
+    sansCurseurPerdu() {},
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.

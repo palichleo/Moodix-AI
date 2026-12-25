@@ -5,6 +5,8 @@
  * `partir()` se demande juste avant que la page change, et rend ce qui joue le passage une fois qu'elle a changé, dans le
  * même tour : rien ne se voit entre les deux. Hors de l'accueil, ou avec « moins d'animations », il ne se passe rien.
  */
+import { direSiVide } from './vide.mjs';
+
 const PASSE = 'cubic-bezier(.5,0,.1,1)',
   DOUX = 'cubic-bezier(.3,.9,.2,1)';
 
@@ -15,6 +17,7 @@ export function partir({ page = document, saisie, texte, fil, recentes }) {
   const mots = texte.getBoundingClientRect(),
     taille = parseFloat(vue.getComputedStyle(texte).fontSize);
   return () => {
+    direSiVide(fil);
     const apres = saisie.getBoundingClientRect(),
       va = (element, images, reglages) => element?.animate(images, { duration: 720, easing: PASSE, fill: 'backwards', ...reglages });
     va(saisie, [

@@ -14,12 +14,19 @@ export function debutDit(texte, max = 80) {
   return ligne.length > max ? ligne.slice(0, max - 1).trimEnd() + '…' : ligne;
 }
 
-/** Le rang du dernier échange entré dans la zone : le dernier dont le message commence au-dessus de `ligne` (le bas
- * de la zone). */
-export function dernierEntre(hauts, ligne) {
-  let rang = 0;
-  for (let i = 0; i < hauts.length; i++) if (hauts[i] <= ligne) rang = i;
-  return rang;
+/**
+ * Le rang du dernier échange entré dans la zone : le dernier dont le message commence au-dessus de `ligne` (le bas de la
+ * zone). `haut` : où l'un d'eux commence. Ils se suivent : huit lectures suffisent pour deux cents échanges.
+ */
+export function dernierEntre(echanges, ligne, haut = echange => echange) {
+  let avant = 0,
+    apres = echanges.length;
+  while (apres - avant > 1) {
+    const milieu = (avant + apres) >> 1;
+    if (haut(echanges[milieu]) <= ligne) avant = milieu;
+    else apres = milieu;
+  }
+  return avant;
 }
 
 /**
@@ -66,10 +73,7 @@ export function chapitres({
     const rang =
       voulu !== null && voulu < traits.length
         ? voulu
-        : dernierEntre(
-            echanges.map(article => hautDe(article)),
-            zone.scrollTop + zone.clientHeight - marge(),
-          );
+        : dernierEntre(echanges, boite(zone).top + zone.clientHeight - marge(), article => boite(article).top);
     if (rang === courant) return;
     traits[courant]?.removeAttribute('aria-current');
     traits[courant]?.classList.remove('is-current');

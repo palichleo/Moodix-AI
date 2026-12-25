@@ -1,7 +1,7 @@
 /* L'accueil : la saisie en grand, l'icône de l'exemple sous elle, trois conversations récentes au pied. La saisie grandit
-   vers le haut : ce qu'il y a sous elle ne bouge pas. */
+   vers le haut : ce qu'il y a sous elle ne bouge pas. « data-fil-vide » : vide.mjs. */
 /* Du fil, une seule chose y a sa place, juste au-dessus de la saisie : la carte graphique restée prise. */
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) > #chat-area {
+body[data-fil-vide] .workspace > #chat-panel > #chat-area {
   position: absolute;
   /* (La région de la saisie prend toute la hauteur : son vide couvrait le bouton.) */
   z-index: 5;
@@ -12,38 +12,38 @@
   position-anchor: --saisie-d-accueil;
   mask-image: none;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) > #chat-area:not(:has(> .demandes:not([hidden]))) {
+body[data-fil-vide] .workspace > #chat-panel > #chat-area:not([data-demande]) {
   display: none;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) .demandes {
+body[data-fil-vide] .workspace > #chat-panel .demandes {
   margin: 0;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) .composer {
+body[data-fil-vide] .workspace > #chat-panel .composer {
   anchor-name: --saisie-d-accueil;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) > .composer-region {
+body[data-fil-vide] .workspace > #chat-panel > .composer-region {
   flex: 1 1 0;
   justify-content: flex-end;
   min-height: 0;
   padding-bottom: 0;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) > .composer-region::after {
+body[data-fil-vide] .workspace > #chat-panel > .composer-region::after {
   content: '';
   flex: none;
   /* Le reste de la hauteur : 269 au-dessus pour 321 au-dessous, et jamais moins que les récentes. */
   height: max(118px, (100% - 270px) * 0.544);
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) .composer {
+body[data-fil-vide] .workspace > #chat-panel .composer {
   width: min(816px, 100%);
   padding: 24px 18px 13px 28px;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) #prompt {
+body[data-fil-vide] .workspace > #chat-panel #prompt {
   min-height: 66px;
   max-height: 231px;
   font-size: var(--t-accueil);
   line-height: 33px;
 }
-.workspace > #chat-panel:has(> #chat-area > #messages:empty) .context-meter {
+body[data-fil-vide] .workspace > #chat-panel .context-meter {
   display: none;
 }
 
@@ -82,7 +82,7 @@
   transition: opacity var(--d-petit);
 }
 .prompt-icon[hidden],
-#chat-panel:not(:has(> #chat-area > #messages:empty)) .prompt-icon,
+body:not([data-fil-vide]) .prompt-icon,
 body[data-chat='open'] .prompt-icon {
   display: none;
 }
@@ -297,7 +297,7 @@ body[data-chat='open'] .prompt-icon {
   pointer-events: none;
 }
 .resume[hidden],
-.resume:not(:has(~ #chat-panel > #chat-area > #messages:empty)):not(.part),
+body:not([data-fil-vide]) .resume:not(.part),
 body:not([data-view='chat']) .resume {
   display: none;
 }

@@ -27,10 +27,10 @@ body .composer[data-question] {
   padding: 0 var(--dedans) var(--dedans);
 }
 /* Une petite fenêtre : la conversation garde quelques lignes, et c'est la question qui défile dans ses blocs. */
-#chat-panel:has(.composer[data-question]) > .chat-area {
+#chat-panel[data-question] > .chat-area {
   min-height: 72px;
 }
-.composer-region:has(> .composer[data-question]) {
+#chat-panel[data-question] > .composer-region {
   flex: 0 1 auto;
   min-height: 0;
 }

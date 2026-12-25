@@ -20,6 +20,10 @@ devant et derrière (`::before`, `::after`). `.ancien` sur un bloc, à l'intéri
 fiche d'un personnage dans la vue d'une prise (`prises/fiche.css`, reprise par `prises/personnage.css`). `.conversation` sur le chat : les arrondis deviennent 20 / 14 / 10 / 7 / 5 ; partout ailleurs,
 angles vifs (2 px). Utilisez `--r-bloc`, `--r-bouton`, `--r-petit`, `--r-code` : l'endroit décide.
 
+Rester léger (24/12, `tests/ecran-leger.mjs`) : jamais de `:has()` sur ce qui tient toute la conversation ou toute la page, il fait revoir
+tout ce qu'il contient à chaque mot changé ; l'état se dit en attribut (`chat/vide.mjs`). Une valeur `--x` qui change à chaque image
+ne s'hérite pas (`@property`, `inherits: false`). `all: revert` ne vaut que pour les éléments nommés dans `style/base.css`.
+
 Un attribut `style="…"` est refusé par la page (règle de sécurité) : `element.style.x`, ou `noeud(…, { style })`.
 
 ## Les composants

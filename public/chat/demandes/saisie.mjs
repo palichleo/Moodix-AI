@@ -55,8 +55,10 @@ export function saisieDesQuestions({ cadre, texte, chat = cadre, libre = () => t
       bouger(() => {
         bloc?.element.remove();
         bloc = neuve;
-        if (!bloc) return void delete cadre.dataset.question;
-        cadre.dataset.question = bloc.saisie.mots ? 'mots' : 'seule';
+        for (const un of [cadre, chat])
+          if (bloc) un.dataset.question = bloc.saisie.mots ? 'mots' : 'seule';
+          else delete un.dataset.question;
+        if (!bloc) return;
         cadre.prepend(bloc.element);
         bloc.arrive(bouger);
       });

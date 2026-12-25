@@ -86,9 +86,6 @@ html {
   overflow: hidden;
   background: var(--room-bg);
 }
-* {
-  box-sizing: border-box;
-}
 /* (La salle est derrière la page : le corps ne la couvre pas.) */
 body {
   position: relative;
@@ -217,8 +214,8 @@ select.glass-select-native {
   border: 0;
 }
 /* Hors des endroits refaits, un seul arrondi. */
-@scope (body, .ancien) to (.neuf) {
-  :where(:scope) *:not(x-rien):not(.room, .room *, .room-dither) {
+@scope (body, .ancien) to (.neuf, .room, .room-dither) {
+  :where(:scope) *:not(x-rien) {
     border-radius: 2px !important;
   }
 }
@@ -242,9 +239,13 @@ select:focus-visible {
 }
 
 /* ---------- le défilement : une barre fine, sans piste ni flèche. Firefox a la sienne ; ailleurs elle est dessinée ici. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  @scope (:root, .ancien) to (.neuf) {
+    :where(:scope, :scope *) {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+    }
+  }
 }
 @supports selector(::-webkit-scrollbar) {
   * {

@@ -3,6 +3,7 @@
  * retour : la promesse « tout ce que vous faites est enregistré ». La conversation ouverte et son brouillon sont tenus par
  * conversations/restaurer.mjs (`sessionOfPage`) ; ici, les brouillons des autres conversations et l'endroit où l'utilisateur en était.
  */
+import { direSiVide } from '../chat/vide.mjs';
 
 /** Les images d'une saisie, sans le fichier d'où elles viennent : il ne s'écrit pas. */
 const sansFichier = images => (images ?? []).map(({ source, ...image }) => image);
@@ -50,6 +51,7 @@ export function placeDuFil(zone, messages, colle) {
 export function remettreLaPlace(zone, messages, place, { duree = 4000 } = {}) {
   const message = messages.children[place?.rang];
   if (!message || place.colle) return false;
+  direSiVide(messages);
   const poser = () => {
     // (Le fil redessiné entre-temps : sa place est celle d'un autre.)
     if (!message.isConnected) return finir();

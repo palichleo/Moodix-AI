@@ -347,12 +347,19 @@
   height: 0;
   z-index: 5;
 }
+/* (Sa part, à elle seule : une valeur héritée refaisait à chaque image toutes les coupures de la bobine.) */
+@property --lecture {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
 .scene .player-line::before {
+  --lecture: inherit;
   content: '';
   position: absolute;
   top: -1px;
   left: 0;
-  width: var(--progress, 0%);
+  width: var(--lecture);
   height: 2px;
   background: var(--ivoire);
 }

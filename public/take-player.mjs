@@ -413,7 +413,7 @@ export function playerLine({ node, what = 'la prise', seek, home = null }) {
       if (line.disabled !== still) line.disabled = still;
       box.classList?.toggle?.('is-still', still);
       if (!held) line.value = String(Math.round(share * 1000));
-      box.style?.setProperty?.('--progress', (share * 100).toFixed(2) + '%');
+      box.style?.setProperty?.('--lecture', (share * 100).toFixed(2) + '%');
     },
     /** The cuts between the plans of a bobine: a small mark at each, none at its two ends. */
     cuts(times = [], total = 0) {

@@ -62,6 +62,8 @@ import { partir } from './chat/passage.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
 import { filLeger } from './chat/fil-leger.mjs';
+import { suivreLeFil } from './chat/vide.mjs';
+import { sansCurseurPerdu } from './fenetre/curseur.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
 import { creationsDuChat } from './chat/creations/creations.mjs';
 import { gestesDesPrises } from './chat/creations/gestes.mjs';
@@ -224,6 +226,7 @@ const temperatureControl = (moodix.temperatureControl = setupTemperatureControl(
 // The one tooltip of the page: the « ? » of the settings and of the Studio, the names of the
 // controls (their titles become its tips), in one bubble (help-tips.mjs).
 const helpTips = (moodix.helpTips = setupHelpTips(document.body));
+sansCurseurPerdu();
 // No list of the system (white on white in the dark room): each `<select>` shown is a menu of glass.
 setupGlassSelects(document.body);
 // (0.6.783) A link that leaves Moodix (« Lire » a licence, a page of Hugging Face): in the window of Moodix, where a
@@ -893,6 +896,7 @@ const contextMeter = (moodix.contextMeter = setupContextMeter({
   getConversation: () => state.conversationId,
 }));
 // À gauche du fil, un trait par échange ; à droite, le plan que Moodix s'est donné, pendant sa réponse.
+suivreLeFil({ messages: $('messages'), demandes: $('demandes') });
 state.filLeger = filLeger({ messages: $('messages') });
 $('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
 state.plan = panneauDuPlan({
