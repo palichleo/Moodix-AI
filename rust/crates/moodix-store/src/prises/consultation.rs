@@ -138,7 +138,7 @@ pub fn listes(
     }
     for liste in listes.values_mut() {
         // Les copies de la session seulement quand on les demande et qu'il y en a : 10 000 fiches ne se recopient pas.
-        if images && !tenir(&session.copies).is_empty() {
+        if images && !tenir(&session.copies).est_vide() {
             for creation in liste.iter_mut() {
                 *creation = session.avec_copies(creation, images, None);
             }

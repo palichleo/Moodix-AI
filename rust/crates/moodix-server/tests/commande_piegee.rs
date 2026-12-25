@@ -265,7 +265,7 @@ fn boite(dossier: &Path) -> Boite {
         },
         images: None,
         interprete: Some(Interprete::detecter()),
-        web: Some(toile()),
+        web: Some(toile().into()),
         recherche: Some(moodix_outils::web::Exa::pour_essais(toile(), "https://exa.test/mcp")),
     })
 }

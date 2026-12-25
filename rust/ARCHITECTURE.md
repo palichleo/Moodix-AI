@@ -636,7 +636,7 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   recomposée de morceaux (une commande, un fichier qu'il a écrit) ;
   « Toujours autoriser » retient le site (`accords`, genre `site`, format 7). L'étape « Lit » garde la page lue
   (`moodix-store/src/web.rs` : adresse, site, titre, début du texte, erreur) ; l'icône du site est gardée par l'outil
-  (`tmp/icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :
+  (`tmp/icones`, dit une fois : `routes::web::dossier_des_icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :
   `public/chat/trace/web.mjs` (les sites d'une recherche et le texte d'une page, dans le puits de leur ligne). Essais :
   `moodix-net/tests/toile.rs`, `moodix-outils/tests/web.rs`, `tests/trace-contenu.mjs`, l'étape « pages du web » du
   contrôle d'interface.
@@ -717,6 +717,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   liste lue par une conversation ne change pas pour les dossiers qu'elle fait elle-même : le modèle relirait tout. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
+- Moodix reste ouvert des jours (25/12) : le résultat d'outil trop long pour le modèle est gardé entier dans
+  `history/<conversation>/resultats/`, parti avec elle ; ceux d'avant (`tmp/agent`) partent 30 jours après leur écriture, au passage des corbeilles. Les copies réduites des prises que le
+  modèle regarde tiennent en mémoire dans 32 Mo ; au-delà, les plus anciennes se refont d'après leur fichier.
 - Revenir en arrière (24/12, `moodix_outils::changements` et `remettre`, `moodix_store::changements`, `moodix_boucle::changements`,
   `conduite/remise.rs`) : ce que `write`, `edit` et `move` changent est annoncé AVANT, avec l'ancien contenu, puis confirmé ; une
   annonce sans suite se lit sur le disque, jamais supposée. Toute écriture passe par `octets::ecrire`, donc par là. Gardé dans

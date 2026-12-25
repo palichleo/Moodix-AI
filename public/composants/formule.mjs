@@ -144,9 +144,8 @@ function dessiner(place) {
     return place.replaceChildren(code);
   }
   if (large) place.classList.add('large');
-  // Le premier va dans la page tel quel ; les suivants sont ses copies.
-  place.replaceChildren(...(dessin.pose ? traces.map(un => un.cloneNode(true)) : traces));
-  dessin.pose = true;
+  // Toujours une copie : posé dans la page, le dessin gardé retiendrait toute la conversation quittée.
+  place.replaceChildren(...traces.map(un => un.cloneNode(true)));
 }
 
 /**

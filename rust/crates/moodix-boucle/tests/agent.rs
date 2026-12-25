@@ -362,7 +362,7 @@ impl Modeles for ModelesAgent {
                 images: Some(Arc::new(FaussesImages)),
                 // Une commande ne part qu'après l'accord : celle des essais écrit un fichier, dans tous les shells.
                 interprete: Some(Interprete::detecter()),
-                web: self.web.clone(),
+                web: self.web.clone().map(Into::into),
                 recherche: self.recherche.clone(),
             });
             // Comme le serveur : les consignes d'un projet à Workspace, relues à chaque tour.

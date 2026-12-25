@@ -239,6 +239,16 @@ test('KaTeX se charge à la première formule, une seule fois ; en attendant, so
   assert.deepEqual([suite.appels.feuilles, tard, plaintes, suite.plaintes], [0, 1, [], []]);
 });
 
+test('le dessin gardé n’est jamais celui de la page : il retiendrait la conversation quittée', async t => {
+  const premiere = page(t, ['$q_7$']);
+  dessinerLesFormules(premiere.racine);
+  await charge();
+  premiere.places[0].firstElementChild.className = 'de la page';
+  const suite = page(t, ['$q_7$']);
+  dessinerLesFormules(suite.racine);
+  assert.equal(suite.places[0].firstElementChild.className, 'katex');
+});
+
 test('fausse, elle montre son code intact et sa raison ; les autres ne sont pas touchées', async t => {
   const fausses = { '$\\foo{x}$': 'Commande inconnue : \\foo', '$\\frac{a}{b$': 'Formule inachevée', '$$\\begin{truc} a \\end{truc}$$': 'Formule mal écrite', '$x^2^3$': 'Formule mal écrite' },
     { racine, places } = page(t, [...Object.keys(fausses), '$x$']);

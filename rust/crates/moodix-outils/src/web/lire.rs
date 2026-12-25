@@ -7,10 +7,10 @@
 //! avant même de vous demander quoi que ce soit. Ce qui revient est borné à la part de la fenêtre du modèle
 //! (`Limites`) ; au-delà, son début et sa fin, et le texte entier gardé dans un fichier que le modèle peut relire.
 //!
-//! Une page HTML lue, l'icône de son site est cherchée une fois pour son bloc à l'écran (`icone`), gardée à côté des
-//! sorties (`tmp/icones`).
+//! Une page HTML lue, l'icône de son site est cherchée une fois pour son bloc à l'écran (`icone`), et gardée dans le
+//! dossier donné avec le client du web (`Lecture`).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,8 +20,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 
-use super::icone;
 use super::page::{Format, Page, decoder, lire_html};
+use super::{Lecture, icone};
 use crate::accord::{Contexte, Demande, Genre};
 use crate::image::Images;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, texte};
@@ -37,6 +37,7 @@ pub const JAVASCRIPT: &str = "This page seems to need JavaScript; its text could
 pub struct LirePage {
     spec: Spec,
     toile: Toile,
+    icones: Option<PathBuf>,
     limites: Limites,
     images: Option<Arc<dyn Images>>,
 }
@@ -93,10 +94,11 @@ fn html(genre: &str) -> bool {
 }
 
 impl LirePage {
-    pub fn new(toile: Toile, limites: Limites, images: Option<Arc<dyn Images>>) -> Self {
+    pub fn new(Lecture { toile, icones }: Lecture, limites: Limites, images: Option<Arc<dyn Images>>) -> Self {
         LirePage {
             spec: spec(),
             toile,
+            icones,
             limites,
             images,
         }
@@ -167,15 +169,6 @@ impl LirePage {
         Err(Echec(erreur.pour_le_modele()))
     }
 
-    /// Le dossier des icônes : à côté de celui des sorties gardées ; rien sans lui.
-    fn icones(&self) -> Option<PathBuf> {
-        self.limites
-            .dossier
-            .as_deref()
-            .and_then(Path::parent)
-            .map(|dossier| dossier.join(icone::DOSSIER))
-    }
-
     async fn rendre(
         &self,
         reponse: Reponse,
@@ -199,10 +192,10 @@ impl LirePage {
             let page = self
                 .lire_la_page(texte, &reponse.adresse, format, contexte, temps)
                 .await?;
-            if let Some(icones) = self.icones() {
+            if let Some(icones) = &self.icones {
                 icone::garder(
                     &self.toile,
-                    &icones,
+                    icones,
                     &reponse.adresse,
                     page.icone.as_ref(),
                     contexte.annulation,

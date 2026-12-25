@@ -130,6 +130,14 @@ pub fn dossier(historique: &Path, id: &str) -> PathBuf {
     historique.join(id)
 }
 
+/// Dans ce dossier, celui des résultats d'outils trop longs pour le modèle, gardés entiers.
+const RESULTATS: &str = "resultats";
+
+/// Le dossier des résultats entiers de `conversation` ; rien si ce n'est pas un identifiant.
+pub fn resultats(historique: &Path, conversation: &str) -> Option<PathBuf> {
+    est_uuid(conversation).then(|| dossier(historique, conversation).join(RESULTATS))
+}
+
 /// Un fichier ordinaire, jamais un lien, au plus `max` octets.
 fn fichier_ordinaire(chemin: &Path, max: usize) -> io::Result<bool> {
     let info = fs::symlink_metadata(chemin)?;
@@ -1103,8 +1111,8 @@ pub fn couverture_jointe(historique: &Path, id: &str, nom: &str) -> Result<Optio
 }
 
 /// Les pièces jointes de conversations jamais enregistrées (l'historique désactivé, une conversation fermée avant
-/// son premier enregistrement) : un dossier qui ne tient que des originaux, des maquettes, des sorties de programmes et les
-/// changements de l'agent, sans conversation ni prise, est effacé 30 jours après son dernier fichier. `garder` : les
+/// son premier enregistrement) : un dossier qui ne tient que des originaux, des maquettes, des sorties de programmes, des
+/// résultats entiers et les changements de l'agent, sans conversation ni prise, est effacé 30 jours après son dernier fichier. `garder` : les
 /// conversations de la session reprise.
 pub fn elaguer_jamais_enregistrees(
     connexion: &Connection,
@@ -1147,6 +1155,7 @@ pub fn elaguer_jamais_enregistrees(
                 crate::programmes::DOSSIER,
                 crate::lectures::DOSSIER,
                 crate::changements::DOSSIER,
+                RESULTATS,
             ];
             let des_notres = connus.contains(&nom.as_str()) && info.as_ref().is_some_and(fs::Metadata::is_dir);
             if !des_notres && (!motifs::original().is_match(&nom) || !info.as_ref().is_some_and(fs::Metadata::is_file))
@@ -1174,6 +1183,27 @@ pub fn elaguer_jamais_enregistrees(
         effaces += 1;
     }
     Ok(effaces)
+}
+
+/// Les résultats entiers d'avant qu'ils soient gardés avec leur conversation (`tmp/agent`) : de vieilles conversations y
+/// renvoient encore. Chacun part 30 jours après sa dernière écriture ; le dossier, une fois vide. Combien sont partis.
+pub fn elaguer_anciens_resultats(donnees: &Path, maintenant_ms: i64) -> usize {
+    let dossier = donnees.join("tmp").join("agent");
+    let Ok(entrees) = fs::read_dir(&dossier) else {
+        return 0;
+    };
+    let vieux = |chemin: &Path| {
+        let info = fs::symlink_metadata(chemin).ok().filter(fs::Metadata::is_file)?;
+        let ecrit = info.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(maintenant_ms - i64::try_from(ecrit.as_millis()).ok()? > CORBEILLE_MS)
+    };
+    let partis = entrees
+        .flatten()
+        .filter(|entree| vieux(&entree.path()) == Some(true) && fs::remove_file(entree.path()).is_ok())
+        .count();
+    // Refusé tant qu'il en reste.
+    let _ = fs::remove_dir(&dossier);
+    partis
 }
 
 /// Les conversations de `projet` (hors corbeille), pour un projet supprimé.

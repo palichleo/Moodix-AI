@@ -184,7 +184,7 @@ pub async fn au_lancement(etat: &Etat) {
 }
 
 /// Ce qui a attendu 30 jours dans les corbeilles des conversations, des prises et des bobines, effacé pour de bon, et ce que
-/// Windows tenait au passage d'avant.
+/// Windows tenait au passage d'avant ; les anciens résultats de l'agent, au même âge.
 async fn passer_les_corbeilles(etat: &Etat) {
     let session = etat.session.clone();
     let (historique, sorties, donnees) = lieux(etat);
@@ -216,6 +216,13 @@ async fn passer_les_corbeilles(etat: &Etat) {
         }
         Ok(_) => {}
         Err(erreur) => tracing::warn!("corbeille des bobines : {erreur}"),
+    }
+    let donnees = etat.dossiers.donnees.clone();
+    let elaguer = move || conversations::elaguer_anciens_resultats(&donnees, moodix_store::instants::maintenant_ms());
+    match tokio::task::spawn_blocking(elaguer).await {
+        Ok(partis) if partis > 0 => tracing::info!("anciens résultats de l'agent : {partis} effacé(s) après 30 jours"),
+        Ok(_) => {}
+        Err(erreur) => tracing::warn!("anciens résultats de l'agent : {erreur}"),
     }
 }
 

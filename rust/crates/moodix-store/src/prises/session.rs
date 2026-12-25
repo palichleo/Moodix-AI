@@ -1,7 +1,7 @@
 //! Ce que le serveur garde en mémoire seulement : les créations de l'historique désactivé, les copies d'analyse
 //! pour le modèle, et le projet nommé pour une conversation pas encore enregistrée.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
@@ -10,12 +10,66 @@ use super::ecriture::sorties_mut;
 use super::retiree;
 use super::verification::Copies;
 
+/// Les copies gardées ensemble, au plus : Moodix reste ouvert des jours, et chaque prise que le modèle regarde en laisse.
+/// Celles d'une prise partie d'ici se refont d'après son fichier (`Creations::refaire_les_copies`).
+const COPIES_MAX: usize = 32 * 1024 * 1024;
+
+/// Les copies d'analyse de chaque prise, de la première gardée à la dernière.
+#[derive(Default)]
+pub(super) struct Gardees(VecDeque<((String, String), Copies)>);
+
+impl Gardees {
+    pub(super) fn est_vide(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn de(&self, cle: &(String, String)) -> Option<&Copies> {
+        self.0
+            .iter()
+            .find(|(sienne, _)| sienne == cle)
+            .map(|(_, copies)| copies)
+    }
+
+    /// Celles de `cle`, qui partent d'ici.
+    pub(super) fn prendre(&mut self, cle: &(String, String)) -> Copies {
+        let rang = self.0.iter().position(|(sienne, _)| sienne == cle);
+        rang.and_then(|rang| self.0.remove(rang))
+            .map(|(_, copies)| copies)
+            .unwrap_or_default()
+    }
+
+    /// Garde `copies`, s'il y en a ; les plus anciennes partent au-delà de `COPIES_MAX`, jamais celles-ci.
+    pub(super) fn garder(&mut self, cle: (String, String), copies: Copies) {
+        if copies.iter().all(Option::is_none) {
+            return;
+        }
+        self.0.push_back((cle, copies));
+        let mut poids: usize = self.0.iter().map(|(_, copies)| pese(copies)).sum();
+        while poids > COPIES_MAX && self.0.len() > 1 {
+            poids -= self.0.pop_front().map_or(0, |(_, copies)| pese(&copies));
+        }
+    }
+}
+
+/// La place des images de `copies`.
+fn pese(copies: &Copies) -> usize {
+    fn texte(valeur: &Value) -> usize {
+        match valeur {
+            Value::String(texte) => texte.len(),
+            Value::Array(liste) => liste.iter().map(texte).sum(),
+            Value::Object(objet) => objet.values().map(texte).sum(),
+            Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+        }
+    }
+    copies.iter().flatten().flat_map(Map::values).map(texte).sum()
+}
+
 /// Ce que la session garde : les créations jamais écrites (l'historique désactivé), les copies d'analyse pour le
 /// modèle, et le projet que la page a nommé pour une conversation pas encore enregistrée.
 #[derive(Default)]
 pub struct Session {
     pub(super) creations: Mutex<BTreeMap<(String, String), Map<String, Value>>>,
-    pub(super) copies: Mutex<HashMap<(String, String), Copies>>,
+    pub(super) copies: Mutex<Gardees>,
     projets_nommes: Mutex<HashMap<String, String>>,
 }
 
@@ -51,13 +105,13 @@ impl Session {
     /// Oublie ce que la session tient d'une conversation (supprimée).
     pub fn oublier_conversation(&self, conversation: &str) {
         tenir(&self.creations).retain(|(de, _), _| de != conversation);
-        tenir(&self.copies).retain(|(de, _), _| de != conversation);
+        tenir(&self.copies).0.retain(|((de, _), _)| de != conversation);
     }
 
     /// Oublie tout (l'historique supprimé).
     pub fn vider(&self) {
         tenir(&self.creations).clear();
-        tenir(&self.copies).clear();
+        tenir(&self.copies).0.clear();
     }
 
     /// Une création avec ses copies d'analyse de la session (`#withAnalysis`), quand on demande les images.
@@ -79,7 +133,7 @@ impl Session {
                 .to_string(),
         );
         let copies = tenir(&self.copies);
-        let Some(copies) = copies.get(&cle) else {
+        let Some(copies) = copies.de(&cle) else {
             return avec;
         };
         if let Some(Value::Array(sorties)) = avec.get_mut("outputs") {
@@ -122,10 +176,45 @@ pub fn retirer_de_la_session(session: &Session, conversation: &str, creation: &s
     };
     if entiere {
         creations.remove(&cle);
-        tenir(&session.copies).remove(&cle);
-    } else if let (Some(rang), Some(copies)) = (rang, tenir(&session.copies).get_mut(&cle))
-        && let Some(copie) = copies.get_mut(rang)
-    {
-        *copie = None;
+        tenir(&session.copies).prendre(&cle);
+    } else if let Some(rang) = rang {
+        let mut gardees = tenir(&session.copies);
+        let mut copies = gardees.prendre(&cle);
+        if let Some(copie) = copies.get_mut(rang) {
+            *copie = None;
+        }
+        gardees.garder(cle, copies);
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Des jours sans fermer Moodix : chaque prise que le modèle regarde laisse sa copie.
+    #[test]
+    fn les_copies_les_plus_anciennes_partent_et_la_derniere_reste() {
+        let cle = |rang: usize| ("une".to_string(), rang.to_string());
+        let copies = |poids: usize| -> Copies {
+            let copie = json!({"analysisDataUrl": "x".repeat(poids), "analysisFrames": [{"time": 0, "url": "x".repeat(poids)}]});
+            vec![None, copie.as_object().cloned()]
+        };
+        let mut gardees = Gardees::default();
+        for rang in 0..100 {
+            gardees.garder(cle(rang), copies(1024 * 1024));
+        }
+        assert_eq!(gardees.0.len(), 16);
+        assert!(gardees.de(&cle(83)).is_none() && gardees.de(&cle(84)).is_some());
+        // Regardée de nouveau, une ancienne redevient la dernière.
+        let relues = gardees.prendre(&cle(84));
+        gardees.garder(cle(84), relues);
+        gardees.garder(cle(100), copies(1024 * 1024));
+        assert!(gardees.de(&cle(85)).is_none() && gardees.de(&cle(84)).is_some());
+        // Plus grande que toute la place, la dernière est gardée quand même : on va la lire.
+        gardees.garder(cle(101), copies(COPIES_MAX));
+        assert_eq!(gardees.0.len(), 1);
+        assert!(gardees.de(&cle(101)).is_some());
+        gardees.garder(cle(102), vec![None]);
+        assert!(gardees.de(&cle(102)).is_none());
     }
 }

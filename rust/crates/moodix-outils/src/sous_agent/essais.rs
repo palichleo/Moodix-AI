@@ -107,7 +107,7 @@ fn les_textes_ne_nomment_que_des_outils_qui_existent() {
         },
         images: None,
         interprete: Some(crate::commande::Interprete::new(std::path::Path::new("bash"))),
-        web: Some(toile()),
+        web: Some(toile().into()),
         recherche: Some(crate::web::Exa::pour_essais(toile(), "https://exa.test/mcp")),
     }));
     let noms: Vec<String> = boite

@@ -129,7 +129,7 @@ pub fn mettre_et_finir(
         .unwrap_or_default();
     {
         let mut copies = tenir(&session.copies);
-        let gardees = copies.entry(cle.clone()).or_default();
+        let mut gardees = copies.prendre(&cle);
         for (rang, sortie) in sorties_mut(&mut creation).into_iter().flatten().enumerate() {
             if anciennes.get(rang).is_some_and(retiree) || retiree(sortie) {
                 *sortie = json!({ "removed": true });
@@ -167,9 +167,7 @@ pub fn mettre_et_finir(
                 }
             }
         }
-        if gardees.iter().all(Option::is_none) {
-            copies.remove(&cle);
-        }
+        copies.garder(cle.clone(), gardees);
     }
     let sans_numero: Vec<usize> = creation["outputs"]
         .as_array()

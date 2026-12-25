@@ -60,7 +60,8 @@ export function ouverture(moodix) {
     if (state.projectWorking || state.preparing || state.loadingHistory) return;
     state.loadingHistory = true;
     updateControls();
-    let setNow = false;
+    let setNow = false,
+      aLacher = null;
     // Where what is written in the one shown is kept, if it is left (keepDraft).
     const from = leftKey(state.conversationId, state.projectId);
     try {
@@ -69,7 +70,7 @@ export function ouverture(moodix) {
       const quittee = state.conversationId,
         enregistree = saveBeforeLeaving(),
         attendue = Boolean(quittee) && state.historyDirty;
-      void enregistree.then(() => attendue && pruneAsides());
+      if (attendue) aLacher = enregistree;
       // The one set aside comes back as it was left; the one left while its work goes on is set aside.
       const returning = asideOf(id);
       // Without the history, the one shown takes the place of the one coming back (0.6.103): left, it was
@@ -171,6 +172,8 @@ export function ouverture(moodix) {
       notice(error.message);
     } finally {
       state.loadingHistory = false;
+      // L'autre montrée : enregistrée plus tôt, celle qu'on quitte passait encore pour la conversation montrée, et restait.
+      void aLacher?.then(() => pruneAsides());
       updateControls();
       moodix.contextMeter.schedule();
       // (Not from a panel opened meanwhile: the projects.)

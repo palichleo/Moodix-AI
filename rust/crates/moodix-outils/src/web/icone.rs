@@ -13,8 +13,6 @@ use moodix_core::Annulation;
 use moodix_net::toile::{self, Toile};
 use url::Url;
 
-/// Le dossier des icônes, à côté de celui des sorties gardées (`tmp/agent` → `tmp/icones`).
-pub const DOSSIER: &str = "icones";
 /// La plus grande icône gardée.
 pub const MAX_OCTETS: usize = 64 * 1024;
 /// Le temps laissé à une icône.

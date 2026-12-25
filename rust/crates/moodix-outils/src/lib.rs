@@ -89,8 +89,8 @@ pub struct Options {
     pub images: Option<Arc<dyn image::Images>>,
     /// Le programme qui lance les commandes (`commande::Interprete::detecter`) ; rien : pas d'outil de commande.
     pub interprete: Option<commande::Interprete>,
-    /// Le client du web (`moodix_net::toile::Toile`) ; rien : pas de lecture de page (`webfetch`).
-    pub web: Option<moodix_net::toile::Toile>,
+    /// Le client du web, et où garder l'icône des sites lus ; rien : pas de lecture de page (`webfetch`).
+    pub web: Option<web::Lecture>,
     /// Le service de recherche (`moodix_net::exa::Exa`) ; rien : pas de recherche sur le web (`websearch`).
     pub recherche: Option<moodix_net::exa::Exa>,
 }
@@ -152,9 +152,9 @@ pub fn outils_d_agent(options: Options) -> Boite {
             limites.clone(),
         )));
     }
-    if let Some(toile) = options.web {
+    if let Some(lecture) = options.web {
         outils.push(Box::new(web::lire::LirePage::new(
-            toile,
+            lecture,
             limites.clone(),
             options.images,
         )));

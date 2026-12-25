@@ -67,8 +67,13 @@ async fn garder_la_cle(State(etat): State<Etat>, requete: Request) -> Resultat {
     Ok(json(StatusCode::OK, &json!({ "hasKey": garde })))
 }
 
+/// Où sont les icônes des sites lus : l'outil les y garde, `servir` les y prend.
+pub fn dossier_des_icones(etat: &Etat) -> std::path::PathBuf {
+    etat.dossiers.donnees.join("tmp").join("icones")
+}
+
 async fn servir(State(etat): State<Etat>, Path(site): Path<String>) -> Resultat {
-    let dossier = etat.dossiers.donnees.join("tmp").join(icone::DOSSIER);
+    let dossier = dossier_des_icones(&etat);
     let introuvable = || Probleme::new(Code::PageIntrouvable);
     let chemin = icone::fichier(&dossier, &site).ok_or_else(introuvable)?;
     let octets = tokio::fs::read(&chemin).await.unwrap_or_default();

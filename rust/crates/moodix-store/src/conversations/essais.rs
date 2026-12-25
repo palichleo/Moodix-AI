@@ -414,6 +414,8 @@ fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente
         .annoncer("un", |_| Map::new(), Some(b"ancien"), &Default::default())
         .1
         .unwrap();
+    // Et un résultat trop long pour le modèle.
+    fs::create_dir_all(resultats(&lieu.historique, AUTRE).unwrap()).unwrap();
     let connexion = lieu.base.tenir();
     let maintenant = instants::maintenant_ms();
     assert_eq!(
@@ -431,6 +433,26 @@ fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente
         1
     );
     assert!(!lieu.historique.join(AUTRE).exists());
+}
+
+#[test]
+fn les_anciens_resultats_partent_trente_jours_apres_leur_ecriture_et_leur_dossier_une_fois_vide() {
+    let donnees = tempfile::tempdir().unwrap();
+    let dossier = donnees.path().join("tmp").join("agent");
+    fs::create_dir_all(&dossier).unwrap();
+    let ecrire = |nom: &str, jours: u64| {
+        let fichier = fs::File::create(dossier.join(nom)).unwrap();
+        let age = std::time::Duration::from_secs(jours * 24 * 3600);
+        fichier.set_modified(std::time::SystemTime::now() - age).unwrap();
+    };
+    ecrire("tool_vieux.txt", 31);
+    ecrire("tool_hier.txt", 1);
+    let maintenant = instants::maintenant_ms();
+    assert_eq!(elaguer_anciens_resultats(donnees.path(), maintenant), 1);
+    assert!(!dossier.join("tool_vieux.txt").exists() && dossier.join("tool_hier.txt").exists());
+    assert_eq!(elaguer_anciens_resultats(donnees.path(), maintenant + CORBEILLE_MS), 1);
+    assert!(!dossier.exists());
+    assert_eq!(elaguer_anciens_resultats(donnees.path(), maintenant), 0);
 }
 
 #[test]

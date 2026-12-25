@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
 use moodix_essais::{AU_PLUS, attendre_que};
+use moodix_outils::commande::Interprete;
 use moodix_server::{ChoixCoffre, Lance, Options, ReglesControle, Relanceur, lancer};
 use serde_json::{Value, json};
 
@@ -35,7 +36,7 @@ fn recevoir(flux: &mut TcpStream) -> Option<Value> {
     }
 }
 
-/// Le faux modèle : à « Agents : 2. », deux agents, qui ne répondent jamais ; à « Une commande. », une commande à accepter ; à tout autre message, « Voilà. ». (Un service distant a
+/// Le faux modèle : à « Agents : 2. », deux agents, qui ne répondent jamais ; à « Une commande. », une commande à accepter ; à « Une longue commande. », une qui écrit trop pour lui ; à tout autre message, « Voilà. ». (Un service distant a
 /// quatre places : à quatre agents, plus rien d'autre ne passerait.)
 fn faux_modele() -> String {
     let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -66,8 +67,15 @@ fn faux_modele() -> String {
                         json!({"index": rang, "id": format!("call_{rang}"), "type": "function", "function": {"name": "task", "arguments": arguments.to_string()}})
                     };
                     let commande = json!({"index": 0, "id": "call_c", "type": "function", "function": {"name": "shell", "arguments": r#"{"command": "echo x > neuf.txt"}"#}});
+                    let lignes = if Interprete::detecter().est_powershell() {
+                        "1..20000"
+                    } else {
+                        "seq 20000"
+                    };
+                    let longue = json!({"index": 0, "id": "call_l", "type": "function", "function": {"name": "shell", "arguments": json!({"command": lignes}).to_string()}});
                     let (delta, fin) = match combien {
                         _ if dernier == "Une commande." => (json!({"tool_calls": [commande]}), "tool_calls"),
+                        _ if dernier == "Une longue commande." => (json!({"tool_calls": [longue]}), "tool_calls"),
                         0 => (json!({"content": "Voilà."}), "stop"),
                         n => (
                             json!({"tool_calls": (0..n).map(appel).collect::<Vec<_>>()}),
@@ -356,4 +364,35 @@ async fn redemarrer_arrete_les_agents_en_fond_et_part() {
     banc.poster("/api/relaunch", json!({"always": true})).await;
     assert_eq!(*banc.relances.lock().unwrap(), 1);
     banc.plus_rien().await;
+}
+
+/// Ce qu'une commande a écrit de trop long pour le modèle est gardé entier avec sa conversation, et part avec elle.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_resultat_garde_entier_part_avec_sa_conversation() {
+    let banc = Banc::new().await;
+    let connexions = banc.lire("/api/remote").await["connections"].clone();
+    let niveau = json!({"fournisseur": connexions[0]["fournisseur"], "niveau": "tout-autoriser"});
+    banc.poster("/api/agent/settings", niveau).await;
+    let message = json!({"role": "user", "content": "Une longue commande."});
+    banc.poster(
+        "/api/tours",
+        json!({"conversationId": UNE, "project": "inbox", "message": message}),
+    )
+    .await;
+    banc.plus_rien().await;
+    let lue = banc.lire(&format!("/api/history/{UNE}")).await;
+    let dit = lue["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|un| un["role"] == "tool");
+    let dit = dit.unwrap()["content"].as_str().unwrap().to_string();
+    let garde = dit.split_once("full output saved to ").expect(&dit).1;
+    let garde = std::path::PathBuf::from(garde.split_once(']').unwrap().0);
+    assert!(fs::read_to_string(&garde).unwrap().contains("\n19999"));
+    for geste in ["delete", "erase"] {
+        banc.poster(&format!("/api/history/{geste}"), json!({"id": UNE, "confirm": true}))
+            .await;
+    }
+    assert!(!garde.exists(), "{}", garde.display());
 }

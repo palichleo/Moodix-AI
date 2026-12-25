@@ -48,7 +48,7 @@ impl Dossier {
             },
             images: None,
             interprete: Some(Interprete::detecter()),
-            web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).unwrap()),
+            web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).unwrap().into()),
             recherche: Some(moodix_outils::web::Exa::pour_essais(
                 moodix_outils::web::Toile::pour_essais(&[], &[]).unwrap(),
                 "https://exa.test/mcp",

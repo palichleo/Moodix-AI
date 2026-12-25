@@ -29,6 +29,9 @@ use futures_util::StreamExt;
 use moodix_core::file::Politique;
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Morceau, Reponse};
 
+/// Les conversations suivies, sous-agents compris ; au-delà, tout est oublié : la réponse suivante le réapprend.
+const CONVERSATIONS: usize = 256;
+
 /// Ce que l'allègement a appris de chaque conversation (le facteur qui corrige l'estimation, le rythme), gardé d'un
 /// message à l'autre tant que l'application tourne.
 #[derive(Clone, Default)]
@@ -46,10 +49,11 @@ impl Suivis {
     }
 
     fn garder(&self, conversation: &str, suivi: &Suivi) {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(conversation.to_string(), suivi.clone());
+        let mut suivis = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if suivis.len() >= CONVERSATIONS && !suivis.contains_key(conversation) {
+            suivis.clear();
+        }
+        suivis.insert(conversation.to_string(), suivi.clone());
     }
 }
 
@@ -503,4 +507,18 @@ pub(super) struct Modele<'a> {
     pub vue: &'a VueDuModele,
     pub catalogue: &'a CatalogueDuChat,
     pub resumer: bool,
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_conversations_suivies_ne_s_entassent_pas() {
+        let suivis = Suivis::default();
+        for rang in 0..3 * CONVERSATIONS {
+            suivis.garder(&rang.to_string(), &Suivi::default());
+            assert!(suivis.0.lock().unwrap().len() <= CONVERSATIONS);
+        }
+    }
 }

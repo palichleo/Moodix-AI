@@ -110,7 +110,10 @@ impl Essai {
             },
             images,
             interprete: None,
-            web: Some(Toile::pour_essais(&annuaire, &[ip("127.0.0.1")]).unwrap()),
+            web: Some(moodix_outils::web::Lecture {
+                toile: Toile::pour_essais(&annuaire, &[ip("127.0.0.1")]).unwrap(),
+                icones: Some(self.temp.path().join("icones")),
+            }),
             recherche: None,
         })
     }

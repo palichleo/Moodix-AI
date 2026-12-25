@@ -211,6 +211,20 @@ test('(22/12) une autre conversation s’ouvre sans attendre que la première so
   assert.deepEqual([state.conversationId, fields.messages.names(), seen.confirms], ['B', ['b1'], []]);
 });
 
+test('enregistrée avant que l’autre soit montrée, la conversation quittée ne reste pas dans la page', async t => {
+  const page = await pageOfAsides(t, {
+    stored: { B: record('B', 'b1') },
+    enregistrer: async () => {
+      await null;
+      page.state.asides.get('A').historyDirty = false;
+      return true;
+    },
+  });
+  await page.loadConversation('B');
+  await new Promise(setImmediate);
+  assert.deepEqual([page.state.conversationId, page.state.asides.size], ['B', 0]);
+});
+
 test('le brouillon d’une nouvelle conversation attend dans son projet, et le suit quand on supprime ce projet', async t => {
   const page = await pageOfAsides(t),
     { fields, state } = page;

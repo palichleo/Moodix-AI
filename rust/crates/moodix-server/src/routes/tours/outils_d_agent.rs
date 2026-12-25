@@ -15,6 +15,7 @@ use moodix_outils::chaque_fichier::ChaqueFichier;
 use moodix_outils::commande::Interprete;
 use moodix_outils::image::Images;
 use moodix_outils::taille::taille_pour;
+use moodix_outils::web::{Lecture, Toile};
 use moodix_outils::workspace::maison;
 use moodix_outils::{Boite, Limites, Options, Workspace, dossiers, outils_d_agent};
 use moodix_store::projets::INBOX;
@@ -66,6 +67,18 @@ pub(super) async fn boite(
     conversation: &str,
     memoire: &Arc<dossiers::Memoire>,
 ) -> Result<Option<Boite>, Probleme> {
+    // Le client du web, gardé de cet ordinateur et du réseau de la maison ; sans lui, pas de `webfetch`.
+    boite_avec(etat, projet, conversation, memoire, Toile::new().ok()).await
+}
+
+/// `boite`, avec ce client du web.
+async fn boite_avec(
+    etat: &Etat,
+    projet: &str,
+    conversation: &str,
+    memoire: &Arc<dossiers::Memoire>,
+    toile: Option<Toile>,
+) -> Result<Option<Boite>, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
     if !allumee(reglage.as_ref()) {
         return Ok(None);
@@ -108,12 +121,14 @@ pub(super) async fn boite(
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
             octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),
-            dossier: Some(etat.dossiers.donnees.join("tmp").join("agent")),
+            dossier: moodix_store::conversations::resultats(&etat.dossiers.historique, conversation),
         },
         images: images.clone(),
         interprete: Some(Interprete::detecter()),
-        // Le client du web, gardé de cet ordinateur et du réseau de la maison ; sans lui, pas de `webfetch`.
-        web: moodix_outils::web::Toile::new().ok(),
+        web: toile.map(|toile| Lecture {
+            toile,
+            icones: Some(crate::routes::web::dossier_des_icones(etat)),
+        }),
         // La recherche par Exa, avec votre clé d'Exa si vous en avez gardé une (Paramètres › Cloud), sinon sans ;
         // sans elle, pas de `websearch`.
         recherche: match moodix_outils::web::Exa::new() {
@@ -193,6 +208,7 @@ impl Images for ImagesDuServeur {
 mod essais {
     use super::*;
     use serde_json::json;
+    use std::io::{Read, Write};
 
     #[test]
     fn un_resultat_suit_la_fenetre_du_modele_qui_repond_distant_compris() {
@@ -215,6 +231,94 @@ mod essais {
         let ecrit = workspace.resoudre("compteur/compter.py").unwrap();
         assert!(ecrit.absolu.ends_with("travaux/compteur/compter.py"));
         assert_eq!(ecrit.lieu, moodix_outils::Lieu::SansWorkspace);
+    }
+
+    struct Oui;
+    impl moodix_outils::Accord for Oui {
+        fn demander<'a>(&'a self, _: &'a moodix_outils::Demande) -> BoxFuture<'a, bool> {
+            Box::pin(async { true })
+        }
+    }
+
+    /// Un site : une page trop longue pour le modèle, et son icône. Son port.
+    fn site() -> u16 {
+        let ecoute = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = ecoute.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for client in ecoute.incoming() {
+                let (mut client, mut lu) = (client.unwrap(), [0; 4096]);
+                let n = client.read(&mut lu).unwrap_or(0);
+                let (genre, corps): (&str, Vec<u8>) = if lu[..n].starts_with(b"GET /i.png") {
+                    ("image/png", ICONE.to_vec())
+                } else {
+                    let page = r#"<html><head><link rel="icon" href="/i.png"></head><body><p>mot </p></body></html>"#;
+                    ("text/html", page.replace("mot ", &"mot ".repeat(30_000)).into_bytes())
+                };
+                let tete = format!(
+                    "HTTP/1.1 200 X\r\nConnection: close\r\nContent-Type: {genre}\r\nContent-Length: {}\r\n\r\n",
+                    corps.len()
+                );
+                let _ = client
+                    .write_all(tete.as_bytes())
+                    .and_then(|()| client.write_all(&corps));
+            }
+        });
+        port
+    }
+
+    const ICONE: &[u8] = b"\x89PNG\r\n\x1a\nicone";
+
+    /// Une page lue par l'agent : la route rend l'icône de son site, et la conversation ne garde que ses résultats entiers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn l_icone_d_un_site_que_l_agent_lit_est_rendue_a_la_page() {
+        const UNE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+        let [donnees, public] = [0; 2].map(|_| moodix_essais::dossier().unwrap());
+        std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let lance = crate::lancer(crate::Options {
+            port: 0,
+            dossiers: moodix_core::chemins::Dossiers::depuis(
+                donnees.path().to_path_buf(),
+                None,
+                public.path().to_path_buf(),
+            ),
+            coffre: crate::ChoixCoffre::Memoire,
+            controle: Default::default(),
+        })
+        .await
+        .unwrap();
+        let ici = std::net::IpAddr::from([127, 0, 0, 1]);
+        let toile = Toile::pour_essais(&[("site.test", ici)], &[ici]).unwrap();
+        let boite = boite_avec(&lance.etat, INBOX, UNE, &Arc::default(), Some(toile))
+            .await
+            .unwrap()
+            .unwrap();
+        let contexte = moodix_outils::Contexte {
+            accord: &Oui,
+            annulation: &Annulation::new(),
+            lanceur: None,
+            messager: None,
+            ecoute: None,
+            temoin: None,
+        };
+        let adresse = json!({"url": format!("http://site.test:{}/", site())}).to_string();
+        assert!(boite.appeler("webfetch", &adresse, &contexte).await.is_ok());
+
+        let (port, jeton) = (lance.adresse.port(), lance.etat.jeton.clone());
+        let recu = tokio::task::spawn_blocking(move || {
+            let mut flux = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let tete = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {jeton}\r\nConnection: close");
+            write!(flux, "GET /api/web/icone/site.test HTTP/1.1\r\n{tete}\r\n\r\n").unwrap();
+            let mut recu = Vec::new();
+            flux.read_to_end(&mut recu).unwrap();
+            recu
+        });
+        let recu = recu.await.unwrap();
+        assert!(recu.ends_with(ICONE), "{}", String::from_utf8_lossy(&recu));
+        let gardes: Vec<_> = std::fs::read_dir(lance.etat.dossiers.historique.join(UNE))
+            .unwrap()
+            .map(|entree| entree.unwrap().file_name())
+            .collect();
+        assert_eq!(gardes, ["resultats"]);
     }
 
     #[test]

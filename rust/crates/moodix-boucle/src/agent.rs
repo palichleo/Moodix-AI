@@ -290,7 +290,7 @@ mod essais {
             },
             images: None,
             interprete: Some(moodix_outils::commande::Interprete::new(std::path::Path::new("bash"))),
-            web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).expect("toile")),
+            web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).expect("toile").into()),
             recherche: Some(moodix_outils::web::Exa::pour_essais(
                 moodix_outils::web::Toile::pour_essais(&[], &[]).expect("toile"),
                 "https://exa.test/mcp",

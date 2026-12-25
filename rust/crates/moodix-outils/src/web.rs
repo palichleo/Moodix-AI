@@ -11,3 +11,17 @@ pub use icone::site;
 pub use moodix_net::exa::Exa;
 
 pub use moodix_net::toile::Toile;
+
+/// De quoi lire une page du web.
+pub struct Lecture {
+    pub toile: Toile,
+    /// Où garder l'icône de chaque site lu ; rien : aucune n'est cherchée.
+    pub icones: Option<std::path::PathBuf>,
+}
+
+impl From<Toile> for Lecture {
+    /// Sans icônes.
+    fn from(toile: Toile) -> Self {
+        Lecture { toile, icones: None }
+    }
+}

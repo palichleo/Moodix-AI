@@ -545,7 +545,7 @@ pub async fn effacer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value
     .await
 }
 
-/// Au lancement : les bobines mises de côté depuis plus de 30 jours partent pour de bon. Celles parties :
+/// Les bobines mises de côté depuis plus de 30 jours partent pour de bon. Celles parties :
 /// `(projet, id)`.
 pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<(String, String)>, Probleme> {
     base.faire(move |connexion| {
