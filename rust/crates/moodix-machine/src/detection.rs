@@ -142,12 +142,50 @@ impl Systeme for Reel {
     }
 }
 
+/// Les cartes que nvidia-smi donne, avec leur génération et le CUDA que leur pilote prend ; rien quand il n'a pas répondu.
+/// Un pilote trop ancien pour connaître la génération refuse la question : elle est reposée sans elle.
+pub async fn cartes_nvidia(systeme: &impl Systeme) -> Option<Vec<CarteVue>> {
+    let huit = Duration::from_secs(8);
+    let mut listees = None;
+    for champs in ["--query-gpu=name,compute_cap", "--query-gpu=name"] {
+        let reponse = systeme
+            .executer("nvidia-smi", &[champs, "--format=csv,noheader"], huit)
+            .await?;
+        if reponse.code == Some(0) {
+            listees = Some(reponse.sortie);
+            break;
+        }
+    }
+    let Some(listees) = listees else {
+        return Some(Vec::new());
+    };
+    let cuda = systeme
+        .executer("nvidia-smi", &[], huit)
+        .await
+        .and_then(|r| cuda_de(&r.sortie));
+    let cartes = listees.lines().filter_map(|ligne| {
+        let mut morceaux = ligne.split(',').map(str::trim);
+        let nom = morceaux.next().filter(|nom| !nom.is_empty())?;
+        let capacite = morceaux
+            .next()
+            .and_then(|c| c.parse::<f64>().ok())
+            .filter(|c| *c != 0.0);
+        Some(CarteVue {
+            vendor: Fabricant::Nvidia,
+            name: nom.into(),
+            compute_cap: Some(capacite),
+            cuda: Some(cuda),
+        })
+    });
+    Some(cartes.collect())
+}
+
 /// Cet ordinateur. Une carte NVIDIA que nvidia-smi ne donne pas (pas de réponse en 8 s, un pilote abîmé, Debian
 /// qui le livre à part) compte quand même, sans sa génération ni son CUDA : chaque build CUDA est alors essayé,
 /// le plus récent d'abord. Une fois que nvidia-smi a donné des cartes, ce sont elles les NVIDIA.
 pub async fn detecter(systeme: &impl Systeme, plateforme: &str, arch: &str) -> Appareil {
-    let mut cartes = Vec::new();
     if plateforme == "darwin" {
+        let mut cartes = Vec::new();
         if arch == "arm64" {
             cartes.push(CarteVue {
                 vendor: Fabricant::Apple,
@@ -162,36 +200,7 @@ pub async fn detecter(systeme: &impl Systeme, plateforme: &str, arch: &str) -> A
             gpus: cartes,
         };
     }
-    let huit = Duration::from_secs(8);
-    let listees = systeme
-        .executer(
-            "nvidia-smi",
-            &["--query-gpu=name,compute_cap", "--format=csv,noheader"],
-            huit,
-        )
-        .await;
-    if let Some(listees) = listees.filter(|reponse| reponse.code == Some(0)) {
-        let cuda = systeme
-            .executer("nvidia-smi", &[], huit)
-            .await
-            .and_then(|r| cuda_de(&r.sortie));
-        for ligne in listees.sortie.lines() {
-            let mut morceaux = ligne.split(',').map(str::trim);
-            let nom = morceaux.next().unwrap_or_default();
-            let capacite = morceaux
-                .next()
-                .and_then(|c| c.parse::<f64>().ok())
-                .filter(|c| *c != 0.0);
-            if !nom.is_empty() {
-                cartes.push(CarteVue {
-                    vendor: Fabricant::Nvidia,
-                    name: nom.into(),
-                    compute_cap: Some(capacite),
-                    cuda: Some(cuda),
-                });
-            }
-        }
-    }
+    let mut cartes = cartes_nvidia(systeme).await.unwrap_or_default();
     let donnees = cartes.len();
     let mut ajouter = |fabricant: Option<Fabricant>, nom: String| match fabricant {
         Some(Fabricant::Nvidia) if donnees == 0 => cartes.push(CarteVue {

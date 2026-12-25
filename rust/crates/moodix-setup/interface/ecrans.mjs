@@ -53,7 +53,7 @@ export const ECRANS = {
       contenu: [
         titre(d.interrompue ? T.coupee : 'Moodix', !d.interrompue),
         phrase(
-          non && l ? non : d.interrompue ? T.coupeeDetail : d.gardees ? T.toujoursLa : etat.creation && !etat.creation.oui ? T.sansCarte : T.phrase,
+          non && l ? non : d.interrompue ? T.coupeeDetail : d.gardees ? T.toujoursLa : etat.creation && !etat.creation.oui ? T.sansCreation(etat.creation.detail) : T.phrase,
         ),
         gestes(oui(d.interrompue ? T.reprendre : T.installer, actions.installer, { eteint: non })),
         bas,

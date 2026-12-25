@@ -973,7 +973,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   données, deux dossiers ouverts à la fois ne se gênent pas ; Mac : celui du système, WKWebView n'en prend pas).
 - **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
   dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à
-  sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié.
+  sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié. Une carte
+  NVIDIA d'avant les RTX 20, ou un pilote d'avant CUDA 13, est refusée d'avance, avec quoi faire (`python/materiel.rs`).
 - **Les modèles** : `--models-dir`, sinon `modeles` du même fichier (`installation.json`, sinon `dossiers.json`), sinon `models/` des données ; le dossier choisi
   dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.
 - Un dossier choisi par l'utilisateur est pris tel quel : jamais déplacé, jamais vidé par Moodix.
@@ -1128,6 +1129,9 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   dans son `paquet/`). La version avance d'un cran par enregistrement : enregistrer avant de fabriquer. Son dessin est
   dans `rust/crates/moodix-setup/interface/`, à part de la logique ; il reprend les valeurs, les polices et les
   composants de `public/`, servis par `src/fenetre/page.rs` (une pièce de plus y est à ajouter, un essai le rappelle).
+- Les programmes livrés tiennent Visual C++ en eux (`+crt-static`) : un Windows neuf ne l'a pas, et ne les ouvrirait pas ;
+  `fabriquer.mjs` refuse d'emballer un programme qui le demande. llama.cpp et PyTorch en ont besoin quand même : son absence
+  se lit au code de sortie (`SANS_BIBLIOTHEQUE`), et l'installation dit quoi installer au lieu d'essayer un autre build.
 - Essayer l'installeur sans rien écrire chez soi : `--racine-essai <dossier>`.
 - Essayer la fenêtre sans la montrer : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1` (l'installeur :
   compilation de mise au point et `MOODIX_INSTALLEUR_VOILE=1`), et lancer sans console (`CreateNoWindow`).

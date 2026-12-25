@@ -35,7 +35,7 @@ use moodix_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande}
 use moodix_engines::python::protocole::Methode;
 use moodix_engines::python::{MoteurPython, OptionsMoteurPython};
 use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
-use moodix_machine::commande::Reponse;
+use moodix_machine::detection::{CarteVue, Fabricant};
 use moodix_machine::processus::{self, Commande};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -577,6 +577,16 @@ async fn arreter_le_moteur_arrete_ce_qu_il_a_lance() {
 
 // ---- Le moteur vu par le reste de Moodix (`MoteurPython`) ----
 
+/// Une carte qui peut créer, son pilote aussi.
+fn carte_nvidia() -> CarteVue {
+    CarteVue {
+        vendor: Fabricant::Nvidia,
+        name: "NVIDIA GeForce RTX 4070 SUPER".into(),
+        compute_cap: Some(Some(8.9)),
+        cuda: Some(Some([13, 3])),
+    }
+}
+
 fn service(systeme: Systeme, nvidia: bool, donnees: &std::path::Path) -> (MoteurPython, Arc<File>) {
     let file = File::new();
     let mut options = OptionsMoteurPython::new(PathBuf::from("."), donnees.join("donnees"), donnees.join("sorties"));
@@ -584,8 +594,8 @@ fn service(systeme: Systeme, nvidia: bool, donnees: &std::path::Path) -> (Moteur
     // Le Python de l'utilisateur : ce programme, en faux moteur.
     options.reglages.python = Some(std::env::current_exe().unwrap());
     options.nvidia = Arc::new(move || {
-        let sortie = nvidia.then(|| "NVIDIA GeForce RTX 4070 SUPER, 610.88, 12282\n".to_owned());
-        Box::pin(async move { sortie.map(|sortie| Reponse { code: Some(0), sortie }) })
+        let cartes = nvidia.then(carte_nvidia).into_iter().collect();
+        Box::pin(async move { Some(cartes) })
     });
     let mut moteur = Options::new(PathBuf::from("."));
     moteur.arret = Duration::from_millis(500);
@@ -687,8 +697,8 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
         );
         options.systeme = systeme;
         options.nvidia = Arc::new(move || {
-            let sortie = nvidia.then(|| "NVIDIA GeForce RTX 4070 SUPER, 610.88, 12282\n".to_owned());
-            Box::pin(async move { sortie.map(|sortie| Reponse { code: Some(0), sortie }) })
+            let cartes = nvidia.then(carte_nvidia).into_iter().collect();
+            Box::pin(async move { Some(cartes) })
         });
         let lances = Arc::new(std::sync::Mutex::new(0));
         let mut environnement =
@@ -715,6 +725,36 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
     }
 }
 
+/// Un portable qui s'allume : sa carte dort, nvidia-smi ne répond pas à temps. « Aucune carte NVIDIA » ne reste pas dit
+/// toute la session.
+async fn nvidia_smi_trop_lent_au_lancement_est_redemande() {
+    let dossier = tempfile::tempdir().unwrap();
+    let mut options = OptionsMoteurPython::new(
+        PathBuf::from("."),
+        dossier.path().join("donnees"),
+        dossier.path().join("sorties"),
+    );
+    options.systeme = windows_ou_linux();
+    let demandes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    options.nvidia = {
+        let demandes = demandes.clone();
+        Arc::new(move || {
+            let premiere = demandes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+            Box::pin(async move { (!premiere).then(|| vec![carte_nvidia()]) })
+        })
+    };
+    let service = MoteurPython::new(options, File::new());
+    assert_eq!(
+        service.materiel().await,
+        Materiel::Impossible(Code::CreationLocaleSansNvidia)
+    );
+    assert_eq!(service.impossible(), None, "rien n'est sûr");
+    assert_eq!(service.materiel().await, Materiel::Possible);
+    // Lue une fois, elle ne l'est plus.
+    service.materiel().await;
+    assert_eq!(demandes.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
 /// Une autre carte choisie pendant que le moteur démarre (sa carte déjà lue) : `demarre` le dit, et le changement
 /// n'a rien à faire tant qu'il n'est pas prêt (Paramètres attend donc la fin du démarrage) ; prêt, il redémarre
 /// aussitôt sur la nouvelle.
@@ -729,14 +769,7 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
     );
     options.systeme = windows_ou_linux();
     options.reglages.python = Some(std::env::current_exe().unwrap());
-    options.nvidia = Arc::new(|| {
-        Box::pin(async {
-            Some(Reponse {
-                code: Some(0),
-                sortie: "NVIDIA GeForce RTX 3090, 610.88, 24576\n".to_owned(),
-            })
-        })
-    });
+    options.nvidia = Arc::new(|| Box::pin(async { Some(vec![carte_nvidia()]) }));
     let mut moteur = Options::new(PathBuf::from("."));
     moteur.arret = Duration::from_millis(500);
     moteur.commande = Some(Arc::new(|_python, _demarrage| {
@@ -843,7 +876,7 @@ fn main() -> ExitCode {
     }
     // Sous Linux et Mac, ce programme garde aussi ses faux moteurs (`moodix garde` dans Moodix).
     processus::definir_gardien(std::env::current_exe().unwrap(), vec!["garde".into()]);
-    let essais: [(&'static str, Futur); 14] = [
+    let essais: [(&'static str, Futur); 15] = [
         ("poignee_progression_liberation_et_fermeture", || {
             Box::pin(poignee_progression_liberation_et_fermeture())
         }),
@@ -878,6 +911,9 @@ fn main() -> ExitCode {
         }),
         ("sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe", || {
             Box::pin(sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe())
+        }),
+        ("nvidia_smi_trop_lent_au_lancement_est_redemande", || {
+            Box::pin(nvidia_smi_trop_lent_au_lancement_est_redemande())
         }),
         ("une_autre_carte_choisie_pendant_le_demarrage", || {
             Box::pin(une_autre_carte_choisie_pendant_le_demarrage())

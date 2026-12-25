@@ -148,6 +148,29 @@ fn un_lien_du_web_seulement() {
     assert!(lien_ouvrable(&format!("https://a.test/{}", "x".repeat(2000))).is_err());
 }
 
+/// Un Windows français, sa console en page 850 : le Bureau de « Léo » revient entier.
+#[cfg(windows)]
+#[test]
+fn powershell_rend_un_nom_accentue_quelle_que_soit_la_page_de_sa_console() {
+    use std::os::windows::process::CommandExt as _;
+    const NOM: &str = r"C:\Users\Léo d'Été\Área de Trabalho";
+    const SANS_FENETRE: u32 = 0x0800_0000;
+    let lire = |script: &str| {
+        let dit = std::process::Command::new("cmd.exe")
+            .raw_arg(format!(
+                "/d /s /c \"chcp 850 >nul & powershell.exe -NoProfile -NonInteractive -Command \"{script}\"\""
+            ))
+            .env("MOODIX_ESSAI", NOM)
+            .creation_flags(SANS_FENETRE)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&dit.stdout).trim().to_string()
+    };
+    let script = "Write-Output $env:MOODIX_ESSAI";
+    assert_ne!(lire(script), NOM);
+    assert_eq!(lire(&script_lu(script)), NOM);
+}
+
 #[tokio::test]
 async fn le_raccourci_n_est_offert_que_la_ou_est_le_programme() {
     let dossier = tempfile::tempdir().unwrap();

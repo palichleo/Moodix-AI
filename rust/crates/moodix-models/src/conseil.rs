@@ -32,7 +32,8 @@ pub fn table() -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// La machine pour le choix : la mémoire de sa carte en octets (rien sans carte), sa mémoire vive.
+/// La machine pour le choix : la mémoire de sa carte en octets (rien sans carte), la mémoire vive posée dedans
+/// (`memoire_installee` : un portable de 16 Go dont la puce graphique en prend 2 reste un portable de 16 Go).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Machine {
     pub carte: Option<f64>,

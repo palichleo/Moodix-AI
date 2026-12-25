@@ -69,6 +69,8 @@ test('what the block says of the LLM advised: for which card, its size, its quan
     mono: '9 B · Q6_K · 7,4 Go · Licence MIT',
   });
   assert.equal(adviceLine(advice({ card: null })).lead, 'La version pour votre processeur : ');
+  // A card too small for it: never « votre carte » above « Sans carte graphique adaptée ».
+  assert.equal(adviceLine(advice({ card: 6 * GIB, lenteur: 'Sans carte graphique adaptée, …' })).lead, 'La version pour votre processeur : ');
   assert.equal(progressText(3.1 * GIB, 7.4 * GIB), '3,1 / 7,4 Go');
 });
 

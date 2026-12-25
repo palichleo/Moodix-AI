@@ -213,13 +213,15 @@ impl MoteurPython {
         }
     }
 
-    /// Le matériel de cette machine, lu une fois.
+    /// Le matériel de cette machine, lu une fois ; `nvidia-smi` qui n'a pas répondu à temps sera redemandé.
     pub async fn materiel(&self) -> Materiel {
-        *self
+        let lu = self
             .0
             .materiel
-            .get_or_init(|| materiel(self.0.options.systeme, &self.0.options.nvidia))
-            .await
+            .get_or_try_init(|| async { materiel(self.0.options.systeme, &self.0.options.nvidia).await.ok_or(()) });
+        lu.await
+            .copied()
+            .unwrap_or(Materiel::Impossible(Code::CreationLocaleSansNvidia))
     }
 
     /// Ce qu'on sait du matériel sans attendre : le système, puis ce que `nvidia-smi` a dit s'il l'a déjà dit.

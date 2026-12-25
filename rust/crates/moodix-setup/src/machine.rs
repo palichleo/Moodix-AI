@@ -33,6 +33,7 @@ pub struct Possible {
 pub struct Bilan {
     /// « Windows 11 · x64 ».
     pub systeme: String,
+    /// Celle posée dans l'ordinateur : c'est elle que le conseil d'un modèle demande.
     pub memoire: u64,
     pub cartes: Vec<Carte>,
     /// Le chat sur l'ordinateur : toujours possible, avec le moteur qui conviendra.
@@ -130,6 +131,11 @@ fn raison_courte(code: Code) -> String {
         (Code::CreationLocaleMac, Code::InstallationCreationMac),
         (Code::CreationLocaleSansNvidia, Code::InstallationCreationSansNvidia),
         (Code::CreationLocaleProcesseur, Code::InstallationCreationProcesseur),
+        (
+            Code::CreationLocaleCarteAncienne,
+            Code::InstallationCreationCarteAncienne,
+        ),
+        (Code::CreationLocalePiloteAncien, Code::InstallationCreationPiloteAncien),
     ]
     .into_iter()
     .find_map(|(longue, courte)| (longue == code).then_some(courte))
@@ -145,7 +151,9 @@ pub async fn reconnaitre() -> Bilan {
     let materiel = if sans_nvidia {
         Materiel::Impossible(Code::CreationLocaleSansNvidia)
     } else {
-        materiel::materiel(systeme, &materiel::nvidia_smi()).await
+        materiel::materiel(systeme, &materiel::nvidia_smi())
+            .await
+            .unwrap_or(Materiel::Impossible(Code::CreationLocaleSansNvidia))
     };
     let creation = match materiel {
         Materiel::Possible => {
@@ -181,7 +189,7 @@ pub async fn reconnaitre() -> Bilan {
     };
     Bilan {
         systeme: nom_du_systeme(),
-        memoire: moodix_machine::direct::memoire_vive().0,
+        memoire: moodix_machine::direct::memoire_installee(),
         cartes: cartes(&appareil).await,
         chat: Possible {
             oui: true,
@@ -269,8 +277,10 @@ mod essais {
             Code::CreationLocaleMac,
             Code::CreationLocaleSansNvidia,
             Code::CreationLocaleProcesseur,
+            Code::CreationLocaleCarteAncienne,
+            Code::CreationLocalePiloteAncien,
         ] {
-            assert!(!raison_courte(code).is_empty());
+            assert!(raison_courte(code).len() < 40, "{}", raison_courte(code));
         }
     }
 

@@ -249,6 +249,8 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
         moodix_core::Code::CreationLocaleSansNvidia,
         moodix_core::Code::CreationLocaleMac,
         moodix_core::Code::CreationLocaleProcesseur,
+        moodix_core::Code::CreationLocaleCarteAncienne,
+        moodix_core::Code::CreationLocalePiloteAncien,
     ]
     .map(|code| attendu("unavailable", &moodix_core::Probleme::new(code).texte()));
     assert!(

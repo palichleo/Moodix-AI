@@ -283,6 +283,30 @@ async fn un_releve_rate_est_refait_plus_tard_un_releve_reussi_est_garde() {
 }
 
 /// nvidia-smi absent (un ordinateur sans carte NVIDIA) : « aucune carte » est gardé, comme avant, sans le relancer.
+/// Ce que Windows dit de ses barrettes, lu d'une autre façon ; rien sur une machine virtuelle qui n'en a pas.
+#[cfg(windows)]
+#[tokio::test]
+async fn la_memoire_posee_est_celle_des_barrettes() {
+    let dite = crate::commande::lire_systeme()(
+        "powershell.exe".into(),
+        [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum",
+        ]
+        .map(String::from)
+        .to_vec(),
+        Duration::from_secs(30),
+    )
+    .await;
+    let installee = memoire_installee();
+    assert!(installee >= memoire_vive().0);
+    if let Some(barrettes) = dite.trim().parse::<u64>().ok().filter(|octets| *octets > 0) {
+        assert_eq!(installee, barrettes);
+    }
+}
+
 #[tokio::test]
 async fn sans_nvidia_smi_aucune_carte_est_garde() {
     let (lire, demandes) = lecteur(|_, _| String::new());

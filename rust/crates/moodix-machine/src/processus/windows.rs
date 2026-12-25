@@ -13,12 +13,13 @@ use std::io;
 use std::mem;
 use std::process::Stdio;
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
+use windows_sys::Win32::System::Diagnostics::Debug::{GetErrorMode, SEM_FAILCRITICALERRORS, SetErrorMode};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
@@ -211,7 +212,20 @@ fn relacher(pid: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// Un programme à qui il manque une bibliothèque rend son code (`SANS_BIBLIOTHEQUE`) au lieu d'attendre derrière une fenêtre
+/// de Windows : ce réglage de Moodix passe à ce qu'il lance.
+fn sans_fenetre_d_erreur() {
+    static UNE_FOIS: Once = Once::new();
+    UNE_FOIS.call_once(|| {
+        // SAFETY: deux nombres propres à ce programme, sans mémoire partagée.
+        unsafe {
+            SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
+        }
+    });
+}
+
 pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
+    sans_fenetre_d_erreur();
     let travail = Arc::new(Travail::new()?);
     // Suivie avant d'être relâchée : elle ne peut rien demander à Moodix sans être reconnue.
     let suivie = commande.agent.then(|| agent::suivre(Arc::downgrade(&travail)));

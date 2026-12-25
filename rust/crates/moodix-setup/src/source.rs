@@ -203,7 +203,7 @@ const REPRISES: [Duration; 4] = [
 /// Refaire ? Après la `faites`-ième tentative, coupée par le réseau : attend, puis vrai. Faux : l'échec est à dire (autre
 /// chose qu'une coupure, trop de fois, ou un arrêt demandé).
 pub async fn se_reprend(probleme: &Probleme, faites: usize, annulation: &Annulation) -> bool {
-    if probleme.code != Code::TelechargementCoupe || annulation.est_annulee() {
+    if !matches!(probleme.code, Code::TelechargementCoupe | Code::DistantLent) || annulation.est_annulee() {
         return false;
     }
     let Some(attente) = REPRISES.get(faites) else {

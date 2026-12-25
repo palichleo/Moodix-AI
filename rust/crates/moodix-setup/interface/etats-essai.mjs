@@ -34,6 +34,7 @@ export const ETATS = {
   '01d-accueil-installation-coupee': avec([{ ...DEPART, interrompue: true }, LIEUX, MACHINE]),
   '01e-accueil-disque-plein': avec([DEPART, { ...LIEUX, disque: { ...LIEUX.disque, libre: '2,4 Go', pris: 0.995, manque: '6,7 Go' } }, MACHINE]),
   '01f-accueil-sans-nvidia': avec([DEPART, LIEUX, { ...MACHINE, creation: { oui: false, detail: 'Demande une carte NVIDIA' }, carte: null }]),
+  '01g-accueil-pilote-ancien': avec([DEPART, LIEUX, { ...MACHINE, creation: { oui: false, detail: 'Demande un pilote NVIDIA plus récent' } }]),
   '02-dossiers': avec([DEPART, LIEUX, MACHINE], "aller('ou');"),
   '02b-dossiers-sans-nvidia-ancien': avec([DEPART, LIEUX, { ...MACHINE, creation: { oui: false, detail: 'Demande une carte NVIDIA' } }, APERCU], "aller('ou');"),
   '02c-dossier-refuse': avec([DEPART, { ...LIEUX, programme: 'C:\\Program Files\\Moodix', refuse: 'C:\\Program Files\\Moodix' }, MACHINE], "aller('ou');"),

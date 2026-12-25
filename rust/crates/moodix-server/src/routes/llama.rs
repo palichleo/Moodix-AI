@@ -423,7 +423,7 @@ async fn lire_le_conseil(etat: &Etat) -> Result<Conseil, Probleme> {
         });
     let machine = Machine {
         carte,
-        ram: moodix_machine::direct::memoire_vive().0 as f64,
+        ram: moodix_machine::direct::memoire_installee() as f64,
     };
     let table = etat
         .llama

@@ -40,11 +40,41 @@ pub const HEURE: Duration = Duration::from_secs(3600);
 pub const REFUS_REESSAYES: u32 = 2;
 pub const PAUSE_REFUS: Duration = Duration::from_secs(3);
 
-/// Un refus passager du système (« Access is denied », l'erreur 5 de Windows), dit par uv.
+/// Un refus passager du système, dit par uv : l'accès refusé (5), le fichier qu'un autre programme tient (32, 33). Le numéro
+/// seul est le même dans toutes les langues de Windows.
 fn refus_passager(probleme: &Probleme) -> bool {
     let texte = probleme.texte();
-    texte.contains("Access is denied") || texte.contains("os error 5)")
+    ["os error 5)", "os error 32)", "os error 33)"]
+        .iter()
+        .any(|refus| texte.contains(refus))
 }
+
+/// Ce qu'uv et Python disent dans leurs mots d'une panne de l'ordinateur, dit avec quoi faire ; `quoi` : ce qui se
+/// téléchargeait. Le reste tel quel : leurs mots sont tout ce qu'on en sait.
+fn en_clair(probleme: Probleme, quoi: &str) -> Probleme {
+    const PLEIN: [&str; 2] = ["os error 112)", "os error 28)"];
+    const RESEAU: [&str; 5] = [
+        "error sending request",
+        "error decoding response body",
+        "operation timed out",
+        "dns error",
+        "tcp connect error",
+    ];
+    let texte = probleme.texte();
+    let dit = |mots: &[&str]| mots.iter().any(|mot| texte.contains(mot));
+    let clair = if dit(&PLEIN) {
+        Probleme::new(Code::DisquePlein).avec("nom", "Python")
+    } else if dit(&RESEAU) {
+        Probleme::new(Code::TelechargementCoupe).avec("nom", quoi)
+    } else if dit(&["[WinError 126]"]) {
+        // PyTorch ne trouve pas une bibliothèque de Windows : la seule qu'il n'apporte pas.
+        Probleme::new(Code::VisualCppAbsent)
+    } else {
+        return probleme;
+    };
+    clair.cause(texte)
+}
+
 /// La plus grande taille permise d'uv (archive ou programme).
 const UV_MAX: u64 = 100 * 1024 * 1024;
 const BINAIRE_MAX: u64 = 200 * 1024 * 1024;
@@ -714,7 +744,8 @@ impl Environnement {
             &["python", "install", VERSION_PYTHON, "--no-bin", "--no-registry"],
             annulation,
         ))
-        .await?;
+        .await
+        .map_err(|probleme| en_clair(probleme, "Python"))?;
         self.avancer("Vérification et mise à jour des bibliothèques de génération…");
         let projet = self.0.options.projet.to_string_lossy().into_owned();
         let arguments = [
@@ -739,7 +770,7 @@ impl Environnement {
                         () = annulation.annulee() => return Err(Probleme::new(Code::OperationAnnulee)),
                     }
                 }
-                fait => break fait?,
+                fait => break fait.map_err(|probleme| en_clair(probleme, "PyTorch"))?,
             }
         };
         let python = self.interprete();
@@ -757,7 +788,9 @@ impl Environnement {
             let mut appel = self.appel(&python, &["-s", "-c", VERIFICATION], annulation);
             appel.variables.push(("HF_HUB_OFFLINE".into(), "1".into()));
             appel.variables.push(("TRANSFORMERS_OFFLINE".into(), "1".into()));
-            self.lancer(appel).await?;
+            self.lancer(appel)
+                .await
+                .map_err(|probleme| en_clair(probleme, "PyTorch"))?;
             if annulation.est_annulee() {
                 return Err(Probleme::new(Code::OperationAnnulee));
             }

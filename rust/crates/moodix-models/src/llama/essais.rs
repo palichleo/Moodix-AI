@@ -384,6 +384,121 @@ impl Outils for Faux {
     }
 }
 
+/// Un ordinateur à qui il manque quelque chose : `code`, ce que rend un programme essayé ; `libre`, la place du disque.
+struct Demuni {
+    code: i32,
+    libre: u64,
+}
+
+impl Outils for Demuni {
+    fn essayer(
+        &self,
+        _serveur: &Path,
+        _v: Vec<(String, String)>,
+    ) -> futures_util::future::BoxFuture<'static, Option<(Option<i32>, String)>> {
+        let code = self.code;
+        Box::pin(async move { Some((Some(code), String::new())) })
+    }
+
+    fn decompresser(
+        &self,
+        _archive: &Path,
+        vers: &Path,
+    ) -> futures_util::future::BoxFuture<'static, Result<(), Probleme>> {
+        let vers = vers.to_path_buf();
+        Box::pin(async move { std::fs::write(vers.join(PROGRAMME), b"programme").map_err(Probleme::interne) })
+    }
+
+    fn appareil(&self) -> futures_util::future::BoxFuture<'static, Appareil> {
+        Box::pin(async { appareil("win32", "x64", vec![autre(Fabricant::Intel)]) })
+    }
+
+    fn libre(&self, _dossier: &Path) -> Option<u64> {
+        Some(self.libre)
+    }
+}
+
+/// Un Windows neuf n'a pas Visual C++ : aucun build n'y démarrerait. Dit avec quoi faire, sans télécharger les autres.
+#[tokio::test]
+async fn sans_visual_c_l_installation_s_arrete_et_dit_quoi_installer() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, demandes) = github(contenus(), false).await;
+    let demuni = Demuni {
+        code: moodix_machine::commande::SANS_BIBLIOTHEQUE,
+        libre: u64::MAX,
+    };
+    let builds = Builds::new(racine.path().to_path_buf(), base, Arc::new(demuni));
+    let refus = builds.installer("").await.unwrap_err().texte();
+    assert!(refus.contains("vc_redist.x64.exe"), "{refus}");
+    let pris = demandes.lock().unwrap().iter().filter(|d| d.ends_with(".zip")).count();
+    assert_eq!(pris, 1);
+    // Une fois Visual C++ installé, rien n'est à reprendre.
+    assert!(racine.path().join("b12110-vulkan").join(PROGRAMME).exists());
+}
+
+/// La place se compte avant : un disque plein ne se découvre pas au milieu d'une décompression, dite « impossible ».
+#[tokio::test]
+async fn un_disque_presque_plein_est_dit_avant_de_telecharger() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, demandes) = github(contenus(), false).await;
+    let demuni = Demuni {
+        code: 0,
+        libre: 20 << 20,
+    };
+    let builds = Builds::new(racine.path().to_path_buf(), base, Arc::new(demuni));
+    let refus = builds.installer("").await.unwrap_err().texte();
+    assert!(refus.starts_with("Pas assez de place dans"), "{refus}");
+    assert!(refus.contains("20 Mo libres"), "{refus}");
+    assert!(!demandes.lock().unwrap().iter().any(|d| d.ends_with(".zip")));
+}
+
+#[tokio::test]
+async fn sans_internet_c_est_la_connexion_qui_est_dite() {
+    let racine = tempfile::tempdir().unwrap();
+    let demuni = Demuni {
+        code: 0,
+        libre: u64::MAX,
+    };
+    let builds = Builds::new(
+        racine.path().to_path_buf(),
+        "http://127.0.0.1:9/releases".into(),
+        Arc::new(demuni),
+    );
+    let refus = builds.installer("").await.unwrap_err().texte();
+    assert_eq!(
+        refus,
+        "GitHub ne répond pas à temps : vérifiez la connexion à Internet."
+    );
+}
+
+/// Le `tar` de Windows lit ses arguments dans la page de code du système : « C:\Users\Dvořák » n'y existe pas partout. Les
+/// chemins qu'il reçoit partent du dossier où il tourne.
+#[tokio::test]
+async fn une_archive_se_decompresse_chez_un_nom_que_la_page_de_code_n_a_pas() {
+    let ici = tempfile::tempdir().unwrap();
+    let racine = ici.path().join("Dvořák 李明").join("llama.cpp");
+    let (archives, vers) = (racine.join("downloads"), racine.join("b1-cpu.unpack"));
+    std::fs::create_dir_all(&archives).unwrap();
+    std::fs::create_dir_all(&vers).unwrap();
+    let archive = archives.join("a.tar.gz");
+    std::fs::write(ici.path().join(PROGRAMME), b"programme").unwrap();
+    let fait = std::process::Command::new(tar())
+        .current_dir(&archives)
+        .args(["-czf", "a.tar.gz", "-C", "../../..", PROGRAMME])
+        .status()
+        .unwrap();
+    assert!(fait.success());
+    let vue = vue_depuis(&archive, &vers);
+    assert_eq!(vue, Path::new("..").join("downloads").join("a.tar.gz"));
+    Systeme.decompresser(&archive, &vers).await.unwrap();
+    assert_eq!(std::fs::read(vers.join(PROGRAMME)).unwrap(), b"programme");
+    // Sur un autre disque, il n'y a pas d'autre chemin.
+    if cfg!(windows) {
+        let ailleurs = Path::new(r"Q:\x\a.zip");
+        assert_eq!(vue_depuis(ailleurs, Path::new(r"R:\y")), ailleurs);
+    }
+}
+
 fn contenus() -> HashMap<String, Vec<u8>> {
     [
         "llama-b12110-bin-win-cuda-13.4-x64.zip",

@@ -101,6 +101,36 @@ async fn les_cartes_nvidia_avec_leur_generation_les_autres_par_leur_fabricant() 
     assert!(detecter(&mac, "darwin", "x64").await.gpus.is_empty());
 }
 
+/// Un pilote d'avant la question « compute_cap » : il la refuse, et dit encore sa carte et son CUDA.
+#[tokio::test]
+async fn un_pilote_qui_ne_connait_pas_la_generation_dit_quand_meme_son_cuda() {
+    struct Ancien;
+    impl Systeme for Ancien {
+        async fn executer(&self, programme: &str, arguments: &[&str], _delai: Duration) -> Option<Reponse> {
+            let (code, sortie) = match (programme, arguments.first()) {
+                ("nvidia-smi", None) => (0, "| NVIDIA-SMI 456.71  Driver Version: 456.71  CUDA Version: 11.1 |"),
+                ("nvidia-smi", Some(&"--query-gpu=name")) => (0, "GeForce RTX 2060\r\n"),
+                ("nvidia-smi", Some(_)) => (2, "Field \"compute_cap\" is not a valid field to query.\r\n"),
+                _ => (0, "NVIDIA|NVIDIA GeForce RTX 2060\r\n"),
+            };
+            Some(Reponse {
+                code: Some(code),
+                sortie: sortie.into(),
+            })
+        }
+        async fn lire_texte(&self, _chemin: &str) -> Option<String> {
+            None
+        }
+        async fn lister(&self, _dossier: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+    assert_eq!(
+        serde_json::to_value(detecter(&Ancien, "win32", "x64").await.gpus).unwrap(),
+        json!([{ "vendor": "nvidia", "name": "GeForce RTX 2060", "computeCap": null, "cuda": [11, 1] }])
+    );
+}
+
 #[tokio::test]
 async fn une_carte_nvidia_se_voit_sans_nvidia_smi_et_jamais_deux_fois() {
     let windows = Faux {

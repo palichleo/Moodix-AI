@@ -137,7 +137,7 @@ impl Sources {
 pub const RELECTURE: Duration = Duration::from_secs(30);
 
 /// `programme` se trouve-t-il dans les dossiers du `PATH` (avec `.exe` sous Windows) ?
-fn programme_present(programme: &str) -> bool {
+pub fn programme_present(programme: &str) -> bool {
     let Some(chemins) = std::env::var_os("PATH") else {
         return false;
     };
@@ -566,6 +566,25 @@ fn peser(dossier: &Path, jusqu_a: Instant) -> Option<u64> {
 
 #[cfg(test)]
 mod essais;
+
+/// La mémoire vive posée dans l'ordinateur, celle que sa fiche annonce, en octets. Une puce graphique intégrée en prend sa
+/// part : un portable de 16 Go n'en montre parfois que 13,9. Inconnue : celle que le système voit.
+pub fn memoire_installee() -> u64 {
+    let vue = memoire_vive().0;
+    #[cfg(windows)]
+    let vue = vue.max(posee().unwrap_or(0));
+    vue
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code, reason = "une question au système, qui écrit un nombre à nous")]
+fn posee() -> Option<u64> {
+    let mut kio = 0u64;
+    // SAFETY: l'adresse d'un nombre à nous, vivant le temps de l'appel.
+    let lue =
+        unsafe { windows_sys::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory(&raw mut kio) };
+    (lue != 0).then(|| kio.saturating_mul(1024))
+}
 
 /// La mémoire vive de cet ordinateur, en octets : toute, et ce qui est libre (les fichiers que le système garde
 /// comptent comme libres).

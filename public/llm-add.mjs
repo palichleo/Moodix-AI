@@ -23,7 +23,7 @@ export function progressText(received, total) {
 
 /** Under the name of the LLM advised: for which card, its size, its quantification, its bytes and its licence. */
 export function adviceLine(advice) {
-  const card = advice.card ? `votre carte (${Math.round(advice.card / 1024 ** 3)} Go)` : 'votre processeur';
+  const card = advice.card && !advice.lenteur ? `votre carte (${Math.round(advice.card / 1024 ** 3)} Go)` : 'votre processeur';
   const go = `${(advice.bytes / 1024 ** 3).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`;
   const licence = advice.license?.name ? `Licence ${advice.license.name}` : '';
   return { lead: `La version pour ${card} : `, mono: [advice.params, advice.quant, go, licence].filter(Boolean).join(' · ') };

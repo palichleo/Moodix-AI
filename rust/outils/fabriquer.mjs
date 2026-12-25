@@ -95,6 +95,8 @@ const renommer = travail
         [depot, 'moodix'],
       ]
         .map(([de, vers]) => `--remap-path-prefix=${de}=${vers}`)
+        // Visual C++ dedans, comme dans le programme livré (livrer).
+        .concat(systeme === 'windows' ? '-Ctarget-feature=+crt-static' : [])
         .join('\u001f'),
     };
 lancer(
@@ -106,6 +108,10 @@ lancer(
   { ...env, ...renommer },
 );
 const binaire = nom => join(cible, profil, nom + exe);
+// Un Windows neuf n'a pas les bibliothèques de Visual C++ : un programme qui les demande ne s'y ouvre pas.
+if (systeme === 'windows' && !travail)
+  for (const fait of [programme, binaire('installer-moodix'), binaire('moodix-lanceur')])
+    if (readFileSync(fait).includes('VCRUNTIME140')) throw new Error(`${fait} demande Visual C++, qu'un Windows neuf n'a pas.`);
 
 // 2. La version telle qu'elle sera installée.
 const sortie = join(cibleTravail, 'paquet');

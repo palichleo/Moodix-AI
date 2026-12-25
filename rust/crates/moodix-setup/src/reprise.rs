@@ -144,8 +144,7 @@ pub fn reprendre(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        commande.creation_flags(CREATE_NO_WINDOW);
+        commande.creation_flags(crate::integration::SANS_FENETRE);
     }
     let sortie = commande
         .output()

@@ -154,6 +154,8 @@ fn livrer() -> Result<String, String> {
     ]
     .iter()
     .map(|(de, vers)| format!("--remap-path-prefix={}={vers}", de.display()))
+    // Visual C++ dans le programme : un Windows neuf n'en a pas les bibliothèques, et ne l'ouvrirait pas.
+    .chain(cfg!(windows).then(|| "-Ctarget-feature=+crt-static".to_string()))
     .collect::<Vec<_>>()
     // Séparés par ce caractère, pas par des espaces : un dossier peut en avoir.
     .join("\u{1f}");

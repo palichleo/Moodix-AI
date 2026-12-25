@@ -18,8 +18,11 @@ pub struct Reponse {
     pub sortie: String,
 }
 
+/// Le code d'un programme que Windows n'a pas pu ouvrir, une de ses bibliothèques introuvable (`STATUS_DLL_NOT_FOUND`).
+pub const SANS_BIBLIOTHEQUE: i32 = 0xC000_0135_u32 as i32;
+
 /// Ce qui est gardé de ce qu'un programme écrit (`runVersion`).
-const GARDE: usize = 8000;
+pub const GARDE: usize = 8000;
 
 /// Lance `programme` et rend ce qu'il a écrit (sa sortie et ses erreurs, dans l'ordre d'arrivée) ; rien quand il
 /// ne démarre pas ou ne finit pas à temps (`runVersion`).
@@ -44,6 +47,11 @@ pub async fn executer_en_gardant<S: AsRef<OsStr>>(
     for (nom, valeur) in variables {
         commande = commande.variable(nom, valeur);
     }
+    repondre(commande, delai, garde).await
+}
+
+/// `executer_en_gardant` pour une commande déjà faite (son dossier, sa priorité).
+pub async fn repondre(commande: Commande, delai: Duration, garde: usize) -> Option<Reponse> {
     let mut enfant = processus::lancer(commande).await.ok()?;
     let ecrit = Arc::new(Mutex::new(Vec::<u8>::new()));
     let lire = |flux: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
@@ -202,6 +210,28 @@ mod essais {
         )
         .await;
         assert_eq!(lu, "ok");
+    }
+
+    /// Un Windows neuf n'a pas les bibliothèques de Visual C++ : ce programme, à qui il en manque une, le dit aussitôt.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn un_programme_sans_sa_bibliotheque_rend_son_code_sans_attendre() {
+        let ici = tempfile::tempdir().unwrap();
+        let mut octets = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let (vraie, absente) = (b"KERNEL32.dll", b"KERNEL3X.dll");
+        let places: Vec<usize> = octets
+            .windows(vraie.len())
+            .enumerate()
+            .filter(|(_, mot)| mot.eq_ignore_ascii_case(vraie))
+            .map(|(place, _)| place)
+            .collect();
+        for place in places {
+            octets[place..place + vraie.len()].copy_from_slice(absente);
+        }
+        let programme = ici.path().join("sans-bibliotheque.exe");
+        std::fs::write(&programme, octets).unwrap();
+        let reponse = executer(&programme, &["--list"], &[], Duration::from_secs(30)).await;
+        assert_eq!(reponse.unwrap().code, Some(SANS_BIBLIOTHEQUE));
     }
 
     #[test]

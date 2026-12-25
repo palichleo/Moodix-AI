@@ -316,6 +316,8 @@ codes! {
     CreationLocaleMac => "creation-locale-mac", 503;
     CreationLocaleSansNvidia => "creation-locale-sans-nvidia", 503;
     CreationLocaleProcesseur => "creation-locale-processeur", 503;
+    CreationLocaleCarteAncienne => "creation-locale-carte-ancienne", 503;
+    CreationLocalePiloteAncien => "creation-locale-pilote-ancien", 503;
     // Une création que la carte n'a pas pu faire, dite dans les mots de l'utilisateur (lib/generation-failure.mjs).
     CarteSansMemoire => "carte-sans-memoire", 503;
     CarteSansMemoireSuite => "carte-sans-memoire-suite", 503;
@@ -346,6 +348,7 @@ codes! {
     LlamaEnUtilisation => "llama-en-utilisation", 409;
     LlamaArchiveSansProgramme => "llama-archive-sans-programme", 502;
     LlamaNeDemarrePas => "llama-ne-demarre-pas", 400;
+    VisualCppAbsent => "visual-cpp-absent", 503;
     LlamaNeVoitPasLaCarte => "llama-ne-voit-pas-la-carte", 400;
     LlamaDecompression => "llama-decompression", 502;
     LlamaBibliothequesIntrouvables => "llama-bibliotheques-introuvables", 502;
@@ -1261,6 +1264,8 @@ codes! {
     InstallationCreationMac => "installation-creation-mac", 200;
     InstallationCreationSansNvidia => "installation-creation-sans-nvidia", 200;
     InstallationCreationProcesseur => "installation-creation-processeur", 200;
+    InstallationCreationCarteAncienne => "installation-creation-carte-ancienne", 200;
+    InstallationCreationPiloteAncien => "installation-creation-pilote-ancien", 200;
     RepriseEchouee => "reprise-echouee", 500;
     ReparationSansPaquet => "reparation-sans-paquet", 404;
     MiseAJourRefusee => "mise-a-jour-refusee", 409;

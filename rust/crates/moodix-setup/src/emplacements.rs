@@ -299,13 +299,13 @@ fn icones_du_systeme() -> Option<PathBuf> {
 fn bureau_du_systeme() -> Option<PathBuf> {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt as _;
         let sortie = std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(moodix_machine::systeme::script_lu(
                 "[Environment]::GetFolderPath('Desktop')",
-            ])
+            ))
+            .creation_flags(crate::integration::SANS_FENETRE)
             .output()
             .ok()?;
         let texte = String::from_utf8_lossy(&sortie.stdout).trim().to_string();

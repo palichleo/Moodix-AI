@@ -14,8 +14,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use moodix_core::{Annulation, Code, Probleme};
+use moodix_machine::commande::{self, SANS_BIBLIOTHEQUE};
 use moodix_machine::detection::Appareil;
+use moodix_machine::processus::Commande;
 use serde_json::{Map, Value, json};
+
+use crate::telechargements::octets_lisibles;
 
 pub const VERSIONS: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases";
 /// Les builds installés gardés : celui en usage et celui d'avant, pour y revenir.
@@ -274,6 +278,11 @@ fn fichier_de_github(valeur: &Value) -> Fichier {
     }
 }
 
+/// GitHub qui ne répond pas : l'ordinateur n'est pas connecté, ou la liaison s'est coupée.
+fn injoignable(erreur: impl std::fmt::Display) -> Probleme {
+    Probleme::new(Code::DistantLent).avec("hote", "GitHub").cause(erreur)
+}
+
 /// Une page des versions de GitHub.
 async fn demander(adresse: &str) -> Result<Value, Probleme> {
     let reponse = moodix_net::client()?
@@ -281,11 +290,11 @@ async fn demander(adresse: &str) -> Result<Value, Probleme> {
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| Probleme::new(Code::LlamaGithubRepond).avec("statut", "rien").cause(e))?;
+        .map_err(injoignable)?;
     if !reponse.status().is_success() {
         return Err(Probleme::new(Code::LlamaGithubRepond).avec("statut", reponse.status().as_u16()));
     }
-    let octets = reponse.bytes().await.map_err(Probleme::interne)?;
+    let octets = reponse.bytes().await.map_err(injoignable)?;
     serde_json::from_slice(&octets).map_err(Probleme::interne)
 }
 
@@ -319,10 +328,10 @@ pub async fn derniere_version(base: &str) -> Result<(String, Vec<Fichier>), Prob
             .get(&pointeur.adresse)
             .send()
             .await
-            .map_err(Probleme::interne)?
+            .map_err(injoignable)?
             .text()
             .await
-            .map_err(Probleme::interne)?;
+            .map_err(injoignable)?;
         let nom = nom.trim();
         if numero(nom).is_none() {
             return Err(Probleme::new(Code::LlamaNuitIllisible));
@@ -396,6 +405,31 @@ pub trait Outils: Send + Sync {
     ) -> futures_util::future::BoxFuture<'static, Result<(), Probleme>>;
     /// Cet ordinateur.
     fn appareil(&self) -> futures_util::future::BoxFuture<'static, Appareil>;
+    /// La place libre du disque de `dossier`, en octets ; rien : elle ne se lit pas.
+    fn libre(&self, dossier: &Path) -> Option<u64> {
+        moodix_core::disque::place(dossier).ok().map(|place| place.libre)
+    }
+}
+
+/// Le `tar` du système.
+fn tar() -> PathBuf {
+    if cfg!(windows) {
+        let racine = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
+        racine.join("System32").join("tar.exe")
+    } else {
+        PathBuf::from("tar")
+    }
+}
+
+/// `cible` vue depuis `dossier` (« ../downloads/x.zip ») ; telle quelle sur un autre disque.
+fn vue_depuis(cible: &Path, dossier: &Path) -> PathBuf {
+    let (voulue, ici) = (cible.components(), dossier.components());
+    let communes = voulue.clone().zip(ici.clone()).take_while(|(a, b)| a == b).count();
+    if communes == 0 {
+        return cible.to_path_buf();
+    }
+    let remonter = ici.skip(communes).map(|_| std::path::Component::ParentDir);
+    remonter.chain(voulue.skip(communes)).collect()
 }
 
 /// Les vrais outils : le `tar` du système, le programme lancé lié à Moodix.
@@ -422,24 +456,18 @@ impl Outils for Systeme {
     ) -> futures_util::future::BoxFuture<'static, Result<(), Probleme>> {
         let (archive, vers) = (archive.to_path_buf(), vers.to_path_buf());
         Box::pin(async move {
-            let tar = if cfg!(windows) {
-                let racine = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
-                racine.join("System32").join("tar.exe")
-            } else {
-                PathBuf::from("tar")
-            };
             let option = if archive.extension().is_some_and(|e| e == "zip") {
                 "-xf"
             } else {
                 "-xzf"
             };
-            let arguments = [
-                option.into(),
-                archive.as_os_str().to_owned(),
-                "-C".into(),
-                vers.as_os_str().to_owned(),
-            ];
-            let reponse = moodix_machine::commande::executer(&tar, &arguments, &[], Duration::from_secs(600)).await;
+            // Aucun chemin entier : celui de Windows lit ses arguments dans la page de code du système, qui n'a pas toutes
+            // les lettres d'un nom d'utilisateur (« Dvořák », « 李明 »).
+            let commande = Commande::new(tar())
+                .argument(option)
+                .argument(vue_depuis(&archive, &vers))
+                .dossier(vers);
+            let reponse = commande::repondre(commande, Duration::from_secs(600), commande::GARDE).await;
             if reponse.is_some_and(|r| r.code == Some(0)) {
                 Ok(())
             } else {
@@ -1041,9 +1069,13 @@ impl Builds {
             ("state", json!("trying")),
             ("step", json!(format!("Essai de llama.cpp {tag} ({})…", candidat.label))),
         ]);
-        let liste = self.essayer_le_serveur(&serveur).await;
-        let Some((Some(0), sortie)) = liste else {
-            return Err(Err(Inapte(Probleme::new(Code::LlamaNeDemarrePas))));
+        let sortie = match self.essayer_le_serveur(&serveur).await {
+            Some((Some(0), sortie)) => sortie,
+            // Aucun des autres n'y démarrerait : ils sont tous faits avec Visual C++.
+            Some((Some(SANS_BIBLIOTHEQUE), _)) => {
+                return Err(arretee(Probleme::new(Code::VisualCppAbsent)));
+            }
+            Some(_) | None => return Err(Err(Inapte(Probleme::new(Code::LlamaNeDemarrePas)))),
         };
         if let Some(attendu) = candidat.attendu
             && !voit(&sortie, attendu)
@@ -1086,6 +1118,29 @@ impl Builds {
         self.outils.essayer(serveur, variables).await
     }
 
+    /// L'archive et ce qui s'en décompresse tiennent-ils ensemble sur le disque ? Mesuré pour CUDA : 578 Mo, puis 805 de plus.
+    fn verifier_la_place(&self, telechargements: &Path, fichiers: &[Fichier], total: u64) -> Result<(), Probleme> {
+        const MARGE: u64 = 64 << 20;
+        let deja: u64 = fichiers
+            .iter()
+            .map(|fichier| telechargements.join(&fichier.nom))
+            .flat_map(|entier| [moodix_net::chemin_partiel(&entier), entier])
+            .filter_map(|chemin| std::fs::metadata(chemin).ok())
+            .map(|infos| infos.len())
+            .sum();
+        let voulu = (total.saturating_mul(5) / 2 + MARGE).saturating_sub(deja);
+        match self.outils.libre(telechargements) {
+            Some(libre) if libre < voulu => Err(Probleme::new(Code::TelechargementPlace)
+                .avec("dossier", self.racine.display())
+                .avec(
+                    "demande",
+                    format!("{} pour installer llama.cpp", octets_lisibles(voulu)),
+                )
+                .avec("libre", octets_lisibles(libre))),
+            Some(_) | None => Ok(()),
+        }
+    }
+
     /// Télécharge `fichiers` dans `downloads` (l'empreinte vérifiée, une coupure reprise une fois d'où elle s'est
     /// arrêtée), en disant ce qui arrive.
     async fn telecharger(
@@ -1096,8 +1151,9 @@ impl Builds {
         annulation: &Annulation,
     ) -> Result<(), Probleme> {
         let telechargements = self.racine.join("downloads");
-        std::fs::create_dir_all(&telechargements).map_err(Probleme::interne)?;
+        std::fs::create_dir_all(&telechargements).map_err(|erreur| moodix_net::disque(erreur, "llama.cpp"))?;
         let total: u64 = fichiers.iter().map(|f| f.taille).sum();
+        self.verifier_la_place(&telechargements, fichiers, total)?;
         self.dire(&[
             ("state", json!("downloading")),
             ("label", json!(label)),

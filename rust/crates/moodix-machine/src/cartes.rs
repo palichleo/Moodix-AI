@@ -23,6 +23,8 @@ pub const PROCESSEUR: &str = "cpu";
 /// Le moteur de génération est PyTorch pour CUDA 13, qui ne sert plus les cartes d'avant Turing (7.5, les
 /// GeForce RTX 20) : la même limite que les builds CUDA 13 de llama.cpp. Ces cartes prennent encore llama.cpp.
 pub const CAPACITE_GENERATION: f64 = 7.5;
+/// Le CUDA que ce PyTorch demande au pilote (le `cu130` de runner/pyproject.toml).
+pub const CUDA_GENERATION: u32 = 13;
 
 const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
 

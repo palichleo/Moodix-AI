@@ -2,7 +2,12 @@
 export const T = {
   // L'accueil.
   phrase: 'Des images, des vidéos et des sons, créés sur votre ordinateur.',
-  sansCarte: 'Sans carte NVIDIA, vos images et vos vidéos se créeront en ligne.',
+  /** `detail` : pourquoi rien ne se crée ici (« Demande une carte NVIDIA », « Pas encore sur Mac »). */
+  sansCreation: detail => {
+    const enLigne = 'os images et vos vidéos se créeront en ligne.',
+      manque = detail.match(/^Demande une? (.+)$/)?.[1];
+    return manque ? `Sans ${manque}, v${enLigne}` : `V${enLigne}`;
+  },
   toujoursLa: 'Vos conversations et vos créations sont toujours là.',
   installer: 'Installer',
   changer: 'Changer',

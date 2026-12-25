@@ -774,11 +774,58 @@ fn un_environnement_d_avant_sert_tel_quel_s_il_est_le_bon() {
     assert_eq!(environnement_verifie(&candidats, &runner, ici().os), None);
 }
 
+/// Ce que disent uv et PyTorch dans leurs mots, dit à l'utilisateur dans les siens : que faire, et rien d'anglais.
+#[tokio::test]
+async fn les_pannes_de_l_ordinateur_sont_dites_avec_quoi_faire() {
+    const HORS_LIGNE: &str = "error: Request failed after 3 retries\n  Caused by: Failed to download `torch==2.14.0+cu130`\n  Caused by: error sending request for url (https://download.pytorch.org/whl/cu130/torch.whl)\n  Caused by: client error (Connect)\n  Caused by: dns error: Hôte inconnu. (os error 11001)";
+    const COUPE: &str = "error: Failed to download `torch==2.14.0+cu130`\n  Caused by: error decoding response body\n  Caused by: request or response body error\n  Caused by: operation timed out";
+    const PLEIN: &str = "error: Failed to install: torch-2.14.0+cu130.whl\n  Caused by: failed to write to file `C:\\x\\torch_cuda.dll`: Espace insuffisant sur le disque. (os error 112)";
+    const SANS_VISUAL_C: &str = "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nOSError: [WinError 126] Le module spécifié est introuvable. Error loading \"C:\\x\\torch\\lib\\c10.dll\" or one of its dependencies.";
+    for (quand, dit, code) in [
+        ("python", HORS_LIGNE, Code::TelechargementCoupe),
+        ("sync", HORS_LIGNE, Code::TelechargementCoupe),
+        ("sync", COUPE, Code::TelechargementCoupe),
+        ("sync", PLEIN, Code::DisquePlein),
+        ("verification", SANS_VISUAL_C, Code::VisualCppAbsent),
+        // Ce qui n'est pas de l'ordinateur reste dit tel quel.
+        ("sync", "error: The lockfile needs to be updated", Code::PythonDit),
+        (
+            "sync",
+            "error: Failed to fetch: `https://x/y`\n  Caused by: HTTP status client error (404 Not Found)",
+            Code::PythonDit,
+        ),
+    ] {
+        let banc = Banc::new();
+        let environnement = banc.environnement(Arc::new(move |appel| {
+            if etape(appel) == quand {
+                return Err(Probleme::new(Code::PythonDit).avec("message", dit));
+            }
+            Ok(Sortie::default())
+        }));
+        uv_en_cache(&environnement);
+        let refus = environnement.assurer(false).await.unwrap_err();
+        assert_eq!(refus.code, code, "{quand} : {}", refus.texte());
+        if code != Code::PythonDit {
+            let texte = refus.texte();
+            assert!(!texte.contains("error") && !texte.contains('{'), "{texte}");
+        }
+    }
+}
+
 /// `uv sync` refusé un instant par Windows (« Access is denied ») : redemandé deux fois après une pause ; un troisième
 /// refus est dit tel quel, comme toute autre erreur (celle d'un verrou, plus haut, n'est jamais redemandée).
 #[tokio::test]
 async fn un_refus_passager_de_windows_est_redemande_deux_fois() {
-    for (refus, reussit) in [(1, true), (2, true), (3, false)] {
+    const REFUSE: &str =
+        "error: failed to remove file `venv\\Lib\\site-packages\\torch\\lib\\c10.dll`: Access is denied. (os error 5)";
+    // Un antivirus qui lit le fichier : un autre refus, dit dans la langue de Windows.
+    const TENU: &str = "error: failed to rename file `venv\\torch.dll`: Le processus ne peut pas accéder au fichier car ce fichier est utilisé par un autre processus. (os error 32)";
+    for (dit, refus, reussit) in [
+        (REFUSE, 1, true),
+        (REFUSE, 2, true),
+        (REFUSE, 3, false),
+        (TENU, 2, true),
+    ] {
         let banc = Banc::new();
         let restants = Arc::new(Mutex::new(refus));
         let mut options = banc.options(
@@ -787,10 +834,7 @@ async fn un_refus_passager_de_windows_est_redemande_deux_fois() {
                 let mut restants = restants.lock().unwrap();
                 if etape(appel) == "sync" && *restants > 0 {
                     *restants -= 1;
-                    return Err(Probleme::new(Code::PythonDit).avec(
-                        "message",
-                        "error: failed to remove file `venv\\Lib\\site-packages\\torch\\lib\\c10.dll`: Access is denied. (os error 5)",
-                    ));
+                    return Err(Probleme::new(Code::PythonDit).avec("message", dit));
                 }
                 Ok(Sortie::default())
             }),

@@ -421,6 +421,12 @@ const NOM_RACCOURCI: &str = "Moodix.lnk";
 const ETAT_RACCOURCI: &str = "$place = Join-Path ([Environment]::GetFolderPath('Desktop')) $env:MOODIX_SHORTCUT; Write-Output $place; if (Test-Path -LiteralPath $place) { Write-Output 'oui' } else { Write-Output 'non' }";
 const FAIRE_RACCOURCI: &str = "$place = Join-Path ([Environment]::GetFolderPath('Desktop')) $env:MOODIX_SHORTCUT; $link = (New-Object -ComObject WScript.Shell).CreateShortcut($place); $link.TargetPath = $env:MOODIX_PROGRAM; $link.WorkingDirectory = $env:MOODIX_FOLDER; $link.IconLocation = $env:MOODIX_PROGRAM + ',0'; $link.Description = 'Moodix'; $link.Save(); Write-Output $place; if (Test-Path -LiteralPath $place) { Write-Output 'oui' } else { Write-Output 'non' }";
 
+/// `script` pour un PowerShell dont la réponse est lue ici : en UTF-8. Sans cela, il écrit dans la page de code de sa
+/// console, et « C:\Users\Léo » revient abîmé sur presque tous les Windows.
+pub fn script_lu(script: &str) -> String {
+    format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; {script}")
+}
+
 impl Raccourci {
     async fn executer(&self, script: &str) -> Result<(String, bool), String> {
         let dossier = self.programme.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -440,7 +446,7 @@ impl Raccourci {
                 "-ExecutionPolicy",
                 "Bypass",
                 "-Command",
-                script,
+                &script_lu(script),
             ],
             &variables,
             Duration::from_secs(15),
