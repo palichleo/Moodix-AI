@@ -900,7 +900,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   des mots de l'utilisateur se lit dans la conversation entière (`corps::conversation`). Rien n'est allégé avant lui. Le cadre a une
   taille bornée, quelle que soit la conversation : le dernier message de l'utilisateur y est toujours entier, les plus vieux y sont
   comptés (« 2-57. […] »), les plus vieilles images ne sont que nommées quand leur place manque. Arrêté pendant qu'il s'écrit, il
-  n'est pas posé. Essai : `moodix-boucle/tests/agent/longue.rs`, des conversations au hasard et les règles que tient chaque demande.
+  n'est pas posé. Ce que le modèle a lu et pensé depuis sa dernière réponse finie ne part qu'une fois recopié dans un résumé (retiré sans
+  l'être, il était relu, et le reste partait à son tour) ; sans résumé, il part comme le reste.
+  On allège quand une demande, pesée juste avant de partir, ne laisserait plus sa place au résumé, jamais plus tôt (25/12 : le seuil
+  reculait aussi du plus gros ajout déjà vu, jusque sous la cible ; une seule grosse lecture faisait alléger à moitié plein).
+  Essai : `moodix-boucle/tests/agent/longue.rs`, des conversations au hasard et les règles que tient chaque demande.
 - La plus longue réponse (23/12, `moodix_models::sortie`, `maxOutputTokens`) : `null`, « Automatique », est le défaut ; un nombre est
   celui de l'utilisateur, et ne change jamais. Automatique demande au modèle local toute sa fenêtre, 32 000 jetons au plus (le plafond
   d'OpenCode 1.x) : le moteur s'arrête seul quand elle est pleine. La conversation est allégée quand il en reste moins de 15 %

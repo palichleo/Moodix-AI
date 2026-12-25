@@ -84,6 +84,19 @@ pub fn passage_en_cours(messages: &[Value]) -> usize {
         .unwrap_or(dernier_ecrit)
 }
 
+/// Le premier message du travail en cours : ce qui suit la dernière réponse finie de Moodix (des mots, aucun appel). Ce que
+/// le modèle y a lu et pensé n'est encore écrit nulle part.
+pub fn travail_en_cours(messages: &[Value]) -> usize {
+    let finie = |m: &Value| {
+        role_est(m, "assistant")
+            && m.get("content")
+                .and_then(Value::as_str)
+                .is_some_and(|mots| !mots.trim().is_empty())
+            && m.get("tool_calls").and_then(Value::as_array).is_none_or(Vec::is_empty)
+    };
+    messages.iter().rposition(finie).map_or(0, |rang| rang + 1)
+}
+
 /// Ce message vient-il vraiment de l'utilisateur (ses mots, ses images) ? Le seul endroit où l'allègement le décide :
 /// un message de rôle utilisateur ajouté par Moodix (une image lue, une note interne, demain le rapport d'un
 /// sous-agent) n'en est pas un. Il n'est jamais recopié comme ses mots dans un résumé, et peut être allégé.

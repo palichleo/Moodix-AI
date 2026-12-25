@@ -65,6 +65,7 @@ fn rien_n_est_allege_dans_ce_qu_un_resume_remplace() {
         effacables: &effacables(),
         corrige: &tel_quel,
         reflexions: true,
+        travail: true,
     });
     let rangs: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();
     assert_eq!(rangs, [8]);
@@ -86,6 +87,7 @@ fn le_niveau_1_suffit_alors_rien_d_autre_ne_part() {
         effacables: &effacables(),
         corrige: &tel_quel,
         reflexions: true,
+        travail: true,
     });
     assert_eq!(fait.marques.len(), 1);
     assert_eq!(fait.marques[0].0, 3);
@@ -105,6 +107,7 @@ fn le_niveau_1_part_toujours_en_entier_puis_le_niveau_2_jusqu_a_la_cible() {
         effacables: &effacables(),
         corrige: &tel_quel,
         reflexions: true,
+        travail: true,
     });
     let rangs: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();
     // La lecture couverte (niveau 1), puis le plus vieux résultat qui reste (la recherche) ; jamais la commande en
@@ -125,6 +128,46 @@ fn le_niveau_1_part_toujours_en_entier_puis_le_niveau_2_jusqu_a_la_cible() {
     }
 }
 
+/// Tant qu'un résumé peut recopier ce qu'il y a trouvé, le travail en cours reste entier, au-delà de la cible s'il le faut.
+#[test]
+fn le_travail_en_cours_ne_part_que_sans_resume() {
+    let mut messages = tache();
+    // Un premier travail fini, puis un second : une lecture, une recherche, une commande en cours.
+    messages.extend(
+        tache()
+            .into_iter()
+            .skip(1)
+            .filter(|m| m["content"] != "Je lance les essais."),
+    );
+    for (rang, message) in messages.iter_mut().enumerate() {
+        if message["tool_calls"].is_array() {
+            message["reasoning_content"] = json!(format!("{rang} ").repeat(400));
+        }
+    }
+    let partent = |travail: bool| -> Vec<usize> {
+        let fait = alleger(&Entree {
+            messages: &messages,
+            taille: estimation::messages(&messages),
+            cible: 0,
+            effacables: &effacables(),
+            corrige: &tel_quel,
+            reflexions: true,
+            travail,
+        });
+        fait.marques.iter().map(|(rang, _)| *rang).collect()
+    };
+    let fini = messages
+        .iter()
+        .position(|m| m["content"] == "Je lance les essais.")
+        .unwrap();
+    let couvertes = |rangs: &[usize]| rangs.iter().filter(|rang| **rang > fini).count();
+    let sans = partent(false);
+    assert!(sans.iter().any(|rang| *rang < fini));
+    // Seule une lecture couverte par une plus récente (niveau 1) part du travail en cours : elle ne fait rien perdre.
+    assert_eq!(couvertes(&sans), 1);
+    assert!(couvertes(&partent(true)) > 4);
+}
+
 #[test]
 fn rien_a_alleger_ne_pose_rien() {
     let messages = vec![
@@ -139,6 +182,7 @@ fn rien_a_alleger_ne_pose_rien() {
         effacables: &effacables(),
         corrige: &tel_quel,
         reflexions: true,
+        travail: true,
     });
     assert!(fait.vide());
     assert_eq!(fait.apres, 50_000);
@@ -160,6 +204,7 @@ fn les_reflexions_d_avant_partent_apres_les_resultats_et_seulement_pour_un_model
         effacables: &liste,
         corrige: &tel_quel,
         reflexions,
+        travail: true,
     };
     // Local : la lecture couverte, les vieux résultats, puis les réflexions d'avant le dernier message, la plus
     // ancienne d'abord.

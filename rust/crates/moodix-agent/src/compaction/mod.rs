@@ -3,7 +3,7 @@
 //!
 //! - `estimation` : la taille d'un message ou d'une demande, sans le modèle ;
 //! - `suivi` : ce que les comptes du modèle apprennent d'une conversation (le facteur qui corrige l'estimation, le
-//!   fixe, le plus grand ajout d'un passage) ;
+//!   fixe) ;
 //! - `budget` : la place, le seuil où l'on allège et la cible ;
 //! - `vue` : la conversation telle que le modèle la relit, ce que chaque message garde de son allègement appliqué ;
 //! - `alleger` : l'arbre d'un allègement, niveau par niveau (`niveau_un` : ce qui ne perd rien ; `niveau_deux` : les

@@ -476,7 +476,7 @@ impl Modeles for ModelesAuHasard {
     }
 }
 
-fn est_un_resume(corps: &Value) -> bool {
+pub(super) fn est_un_resume(corps: &Value) -> bool {
     corps["messages"]
         .as_array()
         .and_then(|m| m.last())
@@ -769,8 +769,8 @@ async fn jouer(histoire: &Histoire, fixes: &HashMap<bool, u64>) -> Result<Vec<Re
             if ["fini", "echec"].contains(&vue["etat"].as_str().unwrap_or_default()) {
                 break vue;
             }
-            // Un tour qui tourne en rond n'a pas de fin : il est arrêté, et le dit.
-            if debut.elapsed() > Duration::from_secs(8) || modele.suite.lock().unwrap().recues.len() > deja + 40 {
+            // Un tour qui tourne en rond n'a pas de fin : ses demandes le disent, il est arrêté. Le temps, lui, dépend de la machine.
+            if debut.elapsed() > moodix_essais::AU_PLUS || modele.suite.lock().unwrap().recues.len() > deja + 40 {
                 boucle.arreter(&tour).await.ok();
                 break json!({"etat": "sans fin"});
             }
@@ -916,12 +916,18 @@ async fn chaque_demande_d_une_conversation_au_hasard_est_juste() {
         .and_then(|g| g.split_once('-'))
         .unwrap_or(("31", "60"));
     let graines: Vec<u64> = (de.parse().unwrap()..=a.parse().unwrap()).collect();
+    // Autant à la fois que de cœurs : à trente, chacune attendrait les autres plus longtemps que sa réponse ne dure.
+    let coeurs = std::thread::available_parallelism().map_or(4, usize::from);
+    let coeurs = Arc::new(tokio::sync::Semaphore::new(coeurs));
     let (mut refus, mut demandes, mut resumees) = (0, 0, 0);
     for ensemble in graines.chunks(30) {
         let mut jouees = tokio::task::JoinSet::new();
         for graine in ensemble.iter().copied() {
-            let (histoire, fixes) = (histoire(graine, &image), fixes.clone());
-            jouees.spawn(async move { (graine, jouer(&histoire, &fixes).await) });
+            let (histoire, fixes, coeurs) = (histoire(graine, &image), fixes.clone(), coeurs.clone());
+            jouees.spawn(async move {
+                let _un = coeurs.acquire().await.unwrap();
+                (graine, jouer(&histoire, &fixes).await)
+            });
         }
         let mut jouees = jouees.join_all().await;
         jouees.sort_by_key(|(graine, _)| *graine);

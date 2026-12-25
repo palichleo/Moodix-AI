@@ -66,6 +66,8 @@ struct FauxModele {
     reponses: Mutex<Vec<Vec<Value>>>,
     /// Les réponses de chaque sous-agent, par sa consigne : plusieurs travaillent ensemble, dans un ordre qui ne se choisit pas.
     a_chacun: Mutex<HashMap<String, Vec<Vec<Value>>>>,
+    /// Le résumé qu'il écrit chaque fois qu'on lui en demande un ; rien : sa réponse suivante.
+    resume: Mutex<Option<&'static str>>,
     recus: Mutex<Vec<Value>>,
     /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
     compte: std::sync::atomic::AtomicBool,
@@ -111,6 +113,11 @@ impl FauxModele {
 
     /// La réponse suivante : celle du sous-agent dont la demande porte la consigne, sinon la première de la liste commune.
     fn suivante(&self, corps: &Value) -> Vec<Value> {
+        if let Some(resume) = *self.resume.lock().unwrap()
+            && longue::est_un_resume(corps)
+        {
+            return vec![texte(resume), fin("stop")];
+        }
         let premier = corps["messages"]
             .as_array()
             .into_iter()
@@ -3188,14 +3195,52 @@ async fn une_place_qui_se_remplit_a_chaque_passage_n_arrete_pas_le_tour_tant_qu_
     // Une fenêtre où chaque lecture ajoute plus que l'écart entre le seuil et la cible : un allègement à chaque passage.
     let mut reponses: Vec<Vec<Value>> = noms.iter().map(|nom| lire(nom)).collect();
     reponses.push(vec![texte("Fini."), fin("stop")]);
-    let monde = monde_a_fenetre(reponses, Some(fixe + 8_000 + 4_096), true);
+    let monde = monde_a_fenetre(reponses, Some(fixe + 5_000 + 4_096), true);
+    *monde.modele.resume.lock().unwrap() = Some("## Findings\nDu texte pour remplir.");
     let refs: Vec<&str> = noms.iter().map(String::as_str).collect();
     ecrire_les_fichiers(&monde, &refs);
     let fini = un_tour_qui_finit(&monde, "Lis tous les fichiers.").await;
     // Chaque allègement retire quelque chose : le tour va au bout, les dix lectures faites.
     assert_eq!(fini["etat"], "fini", "{fini}");
-    assert_eq!(monde.modele.recus.lock().unwrap().len(), 11);
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.iter().filter(|recu| !longue::est_un_resume(recu)).count(), 11);
     assert!(etapes_allege(&messages(&monde).await).len() >= 5);
+}
+
+/// Un résultat lu pour la demande en cours partait sans que rien ne garde ce qu'il disait : le modèle le relisait, et les autres
+/// partaient à leur tour.
+#[tokio::test(flavor = "multi_thread")]
+async fn ce_qui_est_lu_pour_la_demande_en_cours_ne_part_qu_une_fois_recopie() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let noms: Vec<String> = (0..10).map(|rang| format!("f{rang}.txt")).collect();
+    let refs: Vec<&str> = noms.iter().map(String::as_str).collect();
+    for (resume, garde) in [("## Findings\nf0 : 1000 euros.", true), ("   ", false)] {
+        let mut reponses: Vec<Vec<Value>> = noms.iter().map(|nom| lire(nom)).collect();
+        reponses.push(vec![texte("Fini."), fin("stop")]);
+        let monde = monde_a_fenetre(reponses, Some(fixe + 8_000 + 4_096), true);
+        *monde.modele.resume.lock().unwrap() = Some(resume);
+        ecrire_les_fichiers(&monde, &refs);
+        let fini = un_tour_qui_finit(&monde, "Lis tous les fichiers.").await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        // Le résumé s'écrit sur ce que le modèle a lu, encore entier.
+        let demande = recus.iter().position(longue::est_un_resume).expect("un résumé demandé");
+        assert!(
+            recus[..=demande]
+                .iter()
+                .all(|recu| !recu.to_string().contains("cleared to save context"))
+        );
+        assert!(recus[demande].to_string().contains("f0.txt ligne 0"));
+        // Puis la suite : ce qu'il a trouvé, et la dernière lecture entière. Sans résumé, la plus vieille lecture part.
+        let suite = recus[demande + 1].to_string();
+        assert!(!suite.contains("f0.txt ligne 0"));
+        assert!(suite.contains(&format!("f{}.txt ligne 0", demande - 1)));
+        assert_eq!(suite.contains("f0 : 1000 euros."), garde, "{suite}");
+        assert_eq!(suite.contains("Old tool output cleared"), !garde, "{suite}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3629,7 +3674,7 @@ async fn apres_un_resume_en_plein_travail_un_vieux_message_n_est_pas_pris_pour_l
             reponses.push(vec![regard, fin("tool_calls")]);
         }
         reponses.push(vec![texte("Fini."), fin("stop")]);
-        let monde = monde_a_fenetre(reponses, Some(fixe + 11_000 + 4_096), true);
+        let monde = monde_a_fenetre(reponses, Some(fixe + 8_000 + 4_096), true);
         monde.modele.grand.store(grand, std::sync::atomic::Ordering::Relaxed);
         ecrire_les_fichiers(&monde, &noms.iter().map(String::as_str).collect::<Vec<_>>());
         un_tour_qui_finit(&monde, "Fais-moi douze images de phares.").await;

@@ -1,12 +1,14 @@
 //! L'arbre d'un allègement : le niveau 1 en entier, toujours ; puis les niveaux suivants seulement tant que la
 //! demande dépasse la cible (2 : les vieux résultats d'outils ; 3 : les réflexions des anciennes réponses). Ce qui
 //! est rendu, ce sont les marques à poser sur les messages : la conversation n'est jamais touchée ici.
+//! Les niveaux 2 et 3 laissent d'abord le travail en cours : le modèle relirait ce qu'il vient de lire, qui partirait
+//! encore. Un résumé (niveau 4) recopie ce qu'il y a trouvé ; ils n'y touchent que s'il n'y en a pas.
 
 use serde_json::Value;
 
 use moodix_store::allege::Allege;
 
-use super::groupes::passage_en_cours;
+use super::groupes::{passage_en_cours, travail_en_cours};
 use super::niveau_deux::niveau_deux;
 use super::niveau_quatre::dernier_resume;
 use super::niveau_trois::niveau_trois;
@@ -26,6 +28,8 @@ pub struct Entree<'a> {
     pub corrige: &'a dyn Fn(u64) -> u64,
     /// Le modèle relit les réflexions passées (un modèle local) : le niveau 3 peut les retirer.
     pub reflexions: bool,
+    /// Le travail en cours part aussi (niveaux 2 et 3) : aucun résumé n'en gardera ce qu'il a trouvé.
+    pub travail: bool,
 }
 
 /// Un allègement : les marques à poser, la taille attendue après, ce qui a été retiré par niveau.
@@ -98,6 +102,11 @@ fn alleger_la_suite(entree: &Entree<'_>) -> Allegement {
         images: un.images,
         marques: un.marques,
         ..Allegement::default()
+    };
+    let protege = if entree.travail {
+        protege
+    } else {
+        protege.min(travail_en_cours(messages))
     };
     if fait.apres > entree.cible {
         let deja: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();

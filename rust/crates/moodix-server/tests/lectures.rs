@@ -858,10 +858,15 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
             if lit { Err(format!("{tenus:?}")) } else { Ok(()) }
         })
         .await;
+        let reponses = if cas == "regenerer" { 2 } else { 1 };
+        attendre_que("les réponses demandées", async || {
+            let recues = banc.vu.lock().unwrap().conversation.len();
+            if recues < reponses { Err(recues) } else { Ok(()) }
+        })
+        .await;
         tokio::time::sleep(Duration::from_millis(600)).await;
         let recues = banc.demandes();
         assert_eq!((recues.len(), recues["Total 1 lent"]), (demandes, 1), "{cas}");
-        let reponses = if cas == "regenerer" { 2 } else { 1 };
         assert_eq!(
             banc.vu.lock().unwrap().conversation.len(),
             reponses,

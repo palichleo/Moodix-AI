@@ -1,7 +1,6 @@
 //! Ce que Moodix apprend d'une conversation, passage après passage : combien l'estimation sans le modèle se trompe
-//! (le facteur qui la corrige), ce qui est fixe, et le plus grand ajout d'un passage (g). Tout vient du compte que le
-//! modèle donne de chaque demande ; rien ne dépend de la machine. Et le rythme de l'allègement (`rythme`), d'après ce
-//! que le moteur reprend de son cache. Le suivi vaut pour un modèle : un autre modèle, et il repart de zéro.
+//! (le facteur qui la corrige), et ce qui est fixe. Tout vient du compte que le modèle donne de chaque demande ; rien ne
+//! dépend de la machine. Et le rythme de l'allègement (`rythme`), d'après ce que le moteur reprend de son cache. Le suivi vaut pour un modèle : un autre modèle, et il repart de zéro.
 
 use super::budget::Connu;
 use super::rythme::{Rythme, ajout_seul};
@@ -13,10 +12,6 @@ pub struct Suivi {
     facteur: Option<f64>,
     /// Le fixe de la dernière demande (message système et outils), estimé puis corrigé.
     fixe: Option<u64>,
-    /// L'entrée comptée au dernier passage, et si la vue a été allégée depuis.
-    derniere: Option<u64>,
-    /// Le plus grand ajout d'un passage au suivant.
-    croissance: Option<u64>,
     /// Le modèle pour lequel ce suivi vaut.
     modele: String,
     /// Les empreintes de la dernière demande, et le rythme de l'allègement.
@@ -55,12 +50,6 @@ impl Suivi {
             && estime > 0
         {
             self.facteur = Some(entree as f64 / estime as f64);
-            if let Some(avant) = self.derniere
-                && entree > avant
-            {
-                self.croissance = Some(self.croissance.unwrap_or(0).max(entree - avant));
-            }
-            self.derniere = Some(entree);
         }
         self.fixe_vu(fixe_estime);
     }
@@ -69,11 +58,6 @@ impl Suivi {
     /// qui l'allège compte dessus.
     pub fn fixe_vu(&mut self, fixe_estime: u64) {
         self.fixe = Some(self.corrige(fixe_estime));
-    }
-
-    /// La vue vient d'être allégée : le prochain passage ne compte pas comme un ajout.
-    pub fn allegee(&mut self) {
-        self.derniere = None;
     }
 
     /// Une taille estimée, corrigée par ce que le modèle a compté jusque-là.
@@ -91,13 +75,11 @@ impl Suivi {
     }
 
     /// Ce qu'il faut au budget : la fenêtre, la sortie et les autres valeurs viennent du modèle en usage.
-    pub fn connu(&self, fenetre: Option<u64>, sortie: u64, resultat_max: u64, consigne_du_resume: u64) -> Connu {
+    pub fn connu(&self, fenetre: Option<u64>, sortie: u64, consigne_du_resume: u64) -> Connu {
         Connu {
             fenetre,
             sortie,
             fixe: self.fixe(),
-            croissance: self.croissance,
-            resultat_max,
             consigne_du_resume: self.corrige(consigne_du_resume),
         }
     }

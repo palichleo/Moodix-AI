@@ -77,7 +77,6 @@ impl Conduite {
         }
         self.nettoyes.0 += fait.lectures;
         self.nettoyes.1 += fait.images;
-        self.suivi.allegee();
         tracing::info!(
             "Contexte de la conversation {} : le moteur relit tout, {} lecture(s) et {} image(s) retirées en passant.",
             self.vivant.conversation,
@@ -90,14 +89,9 @@ impl Conduite {
     pub(super) fn budget(&self, vue: &VueDuModele) -> Option<Budget> {
         let fenetre = vue.fenetre?;
         let sortie = vue.sortie.gardee(vue.fenetre);
-        let resultat_max = moodix_outils::taille::taille_pour(
-            usize::try_from(fenetre).unwrap_or(usize::MAX),
-            usize::try_from(sortie).unwrap_or(usize::MAX),
-        ) as u64
-            / OCTETS_PAR_JETON;
         // La place d'un résumé : sa consigne, et sa plus grande taille (comptée par le budget).
         let consigne = resume::CONSIGNE.len() as u64 / OCTETS_PAR_JETON;
-        budget::calculer(&self.suivi.connu(Some(fenetre), sortie, resultat_max, consigne))
+        budget::calculer(&self.suivi.connu(Some(fenetre), sortie, consigne))
     }
 
     /// Les outils dont un vieux résultat peut partir : ceux de l'agent, jamais le plan.
@@ -122,7 +116,7 @@ impl Conduite {
         budget: Option<Budget>,
         modele: &Modele<'_>,
     ) -> Result<bool, Arret> {
-        let suivi = self.suivi.connu(None, 0, 0, 0);
+        let suivi = self.suivi.connu(None, 0, 0);
         let estimee = self.suivi.corrige(estimation::messages(&vue::vue(&self.messages))) + suivi.fixe;
         let taille = budget.map_or(estimee, |budget| estimee.max(budget.place + 1));
         let budget = budget.unwrap_or_else(|| Budget::force(taille, suivi.fixe));
@@ -149,30 +143,42 @@ impl Conduite {
         let effacables = self.effacables();
         let suivi = self.suivi.clone();
         let corrige = |jetons: u64| suivi.corrige(jetons);
-        let mut fait = alleger::alleger(&alleger::Entree {
-            messages: &self.messages,
-            taille,
-            cible: budget.cible,
-            effacables: &effacables,
-            corrige: &corrige,
-            reflexions: modele.vue.local,
-        });
+        let messages = self.messages.clone();
         // Les marques des niveaux 1 à 3, posées sur une copie : le résumé (niveau 4) se décide sur ce qu'elle devient.
-        let mut marquees = self.messages.clone();
-        for (rang, marque) in &fait.marques {
-            if let Some(message) = marquees.get_mut(*rang).and_then(|m| m.as_object_mut()) {
-                message.insert(moodix_store::allege::CHAMP.into(), marque.json());
+        let marquer = |travail: bool| {
+            let fait = alleger::alleger(&alleger::Entree {
+                messages: &messages,
+                taille,
+                cible: budget.cible,
+                effacables: &effacables,
+                corrige: &corrige,
+                reflexions: modele.vue.local,
+                travail,
+            });
+            let mut marquees = messages.clone();
+            for (rang, marque) in &fait.marques {
+                if let Some(message) = marquees.get_mut(*rang).and_then(|m| m.as_object_mut()) {
+                    message.insert(moodix_store::allege::CHAMP.into(), marque.json());
+                }
+            }
+            (fait, marquees)
+        };
+        let (mut fait, mut marquees) = marquer(!modele.resumer);
+        let mut texte = None;
+        if modele.resumer && fait.apres > budget.cible {
+            texte = self
+                .ecrire_un_resume(&marquees, &budget, taille, &fait, modele, &suivi)
+                .await;
+            // Pas de résumé : le travail en cours s'allège comme le reste.
+            if texte.is_none() && !self.vivant.annulation.est_annulee() {
+                (fait, marquees) = marquer(true);
             }
         }
-        let mut texte = None;
         if fait.apres > budget.cible
-            && let Some((apres, ecrit)) = self
-                .resumer_le_debut(&mut marquees, &budget, taille, &fait, modele, &suivi)
-                .await
+            && let Some(apres) = self.resumer_le_debut(&mut marquees, &budget, texte.as_deref(), modele, &suivi)
         {
             fait.apres = apres;
             fait.resume = true;
-            texte = ecrit;
         }
         if fait.vide() && !fait.resume {
             // Rien à retirer : la demande part telle quelle.
@@ -186,7 +192,6 @@ impl Conduite {
             return Ok(false);
         }
         self.messages = marquees;
-        self.suivi.allegee();
         self.envoyes_depuis = Some(0);
         // Ce que le rythme continu a retiré depuis la dernière étape est dit avec celle-ci.
         fait.lectures += self.nettoyes.0;
@@ -228,65 +233,86 @@ impl Conduite {
         crate::taches::dernier(&self.messages)
     }
 
-    /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé : le cadre que
-    /// Moodix recopie, et le texte que le modèle écrit quand il y a la place de le lui demander. Rend la taille
-    /// attendue après et le texte du modèle ; rien quand il n'y a rien de nouveau à résumer, ou arrêté en route. Pendant
-    /// que le modèle écrit, le bloc « Compact » est en cours : la taille d'avant seule, ce qui est gardé à coup sûr, puis
-    /// ses rubriques.
-    async fn resumer_le_debut(
+    /// Où un résumé couperait `marquees` ; avec la part des messages de l'utilisateur et la place de la suite, en jetons.
+    /// Rien quand il n'y a rien de nouveau à résumer.
+    fn ou_couper(marquees: &[Value], budget: &Budget, suivi: &Suivi) -> Option<(usize, u64, u64)> {
+        // Les messages de l'utilisateur ont un quart de la place ; le résumé, sa plus grande taille ; la suite, le reste.
+        let part = budget.cible.saturating_sub(suivi.fixe()) / 4;
+        let place = budget.cible.saturating_sub(suivi.fixe() + budget.resume_max + part);
+        let debut = niveau_quatre::coupe(marquees, place, &|jetons| suivi.corrige(jetons))?;
+        Some((debut, part, place))
+    }
+
+    /// Le texte d'un résumé du début de `marquees`, écrit par le modèle ; rien quand il n'y a rien de nouveau à résumer, ou
+    /// pas la place de le lui demander. Pendant qu'il écrit, le bloc « Compact » est en cours : la taille d'avant seule, ce
+    /// qui est gardé à coup sûr, puis ses rubriques.
+    async fn ecrire_un_resume(
         &mut self,
-        marquees: &mut [Value],
+        marquees: &[Value],
         budget: &Budget,
         taille: u64,
         fait: &Allegement,
         modele: &Modele<'_>,
         suivi: &Suivi,
-    ) -> Option<(u64, Option<String>)> {
+    ) -> Option<String> {
         let corrige = |jetons: u64| suivi.corrige(jetons);
-        let fixe = self.suivi.connu(None, 0, 0, 0).fixe;
-        // Les messages de l'utilisateur ont un quart de la place ; le résumé, sa plus grande taille ; la suite, le reste.
-        let part = budget.cible.saturating_sub(fixe) / 4;
-        let place = budget.cible.saturating_sub(fixe + budget.resume_max + part);
-        let debut = niveau_quatre::coupe(marquees, place, &corrige)?;
-        let octets = usize::try_from(part.saturating_mul(OCTETS_PAR_JETON)).unwrap_or(usize::MAX);
-        let octets = octets.min(cadre::PART_MAX);
-        // Le texte du modèle, demandé sur la demande du passage d'avant (tout ce qui précède le passage en cours :
+        let fixe = suivi.fixe();
+        let (debut, ..) = Self::ou_couper(marquees, budget, suivi)?;
+        // Demandé sur la demande du passage d'avant (tout ce qui précède le passage en cours :
         // le moteur l'a déjà lue), sa consigne à la fin ; seulement si elle, la consigne et la réponse tiennent dans sa
         // fenêtre.
         let avant = moodix_agent::compaction::groupes::passage_en_cours(&self.messages);
         let lue = fixe + corrige(estimation::messages(&vue::vue(&self.messages[..avant])));
         let consigne = corrige(resume::CONSIGNE.len() as u64 / OCTETS_PAR_JETON);
-        let texte = if modele.resumer && avant > 0 && lue + consigne + budget.resume_max <= budget.place {
-            let plan = !self.plan_en_cours().is_empty();
-            let en_cours = Compact {
-                avant: taille,
-                apres: None,
-                sur: Some(fixe + corrige(estimation::messages(&vue::vue(&marquees[debut..])))),
-                fenetre: modele.vue.fenetre,
-                gardes: bloc::gardes(marquees, plan, &[]),
-                retires: bloc::retires(&Allegement {
-                    resume: true,
-                    ..fait.clone()
-                }),
-                resume: None,
-            };
-            let apercu = Apercu {
-                messages: marquees.to_vec(),
-                plan,
-                compact: en_cours,
-            };
-            self.montrer_le_compact(&apercu.compact);
-            self.demander_un_resume(modele, avant, budget.resume_max, &apercu).await
-        } else {
-            None
+        if avant == 0 || lue + consigne + budget.resume_max > budget.place {
+            return None;
+        }
+        let plan = !self.plan_en_cours().is_empty();
+        let en_cours = Compact {
+            avant: taille,
+            apres: None,
+            sur: Some(fixe + corrige(estimation::messages(&vue::vue(&marquees[debut..])))),
+            fenetre: modele.vue.fenetre,
+            gardes: bloc::gardes(marquees, plan, &[]),
+            retires: bloc::retires(&Allegement {
+                resume: true,
+                ..fait.clone()
+            }),
+            resume: None,
         };
+        let apercu = Apercu {
+            messages: marquees.to_vec(),
+            plan,
+            compact: en_cours,
+        };
+        self.montrer_le_compact(&apercu.compact);
+        self.demander_un_resume(modele, avant, budget.resume_max, &apercu).await
+    }
+
+    /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé : le cadre que
+    /// Moodix recopie, et le `texte` que le modèle a écrit, s'il y en a un. Rend la taille attendue après ; rien quand il
+    /// n'y a rien de nouveau à résumer, ou arrêté en route.
+    fn resumer_le_debut(
+        &self,
+        marquees: &mut [Value],
+        budget: &Budget,
+        texte: Option<&str>,
+        modele: &Modele<'_>,
+        suivi: &Suivi,
+    ) -> Option<u64> {
+        let corrige = |jetons: u64| suivi.corrige(jetons);
+        let (debut, part, place) = Self::ou_couper(marquees, budget, suivi)?;
+        let octets = usize::try_from(part.saturating_mul(OCTETS_PAR_JETON)).unwrap_or(usize::MAX);
+        let octets = octets.min(cadre::PART_MAX);
         // Arrêté par l'utilisateur, il n'y a plus de réponse à qui faire de la place : le début reste entier, et le message
         // suivant demandera ce résumé.
         if self.vivant.annulation.est_annulee() {
             return None;
         }
         // Raté ou vide : le résumé d'avant reste.
-        let garde = texte.clone().or_else(|| cadre::resume_d_avant(&marquees[..debut]));
+        let garde = texte
+            .map(str::to_string)
+            .or_else(|| cadre::resume_d_avant(&marquees[..debut]));
         let (tete, suite) = marquees.split_at(debut);
         let attend = !suite.iter().any(de_l_utilisateur);
         let bloc = cadre::bloc(tete, &self.plan_en_cours(), garde.as_deref(), octets, attend);
@@ -306,7 +332,7 @@ impl Conduite {
         message
             .as_object_mut()?
             .insert(moodix_store::allege::CHAMP.into(), marque.json());
-        Some((fixe + corrige(estimation::messages(&vue::vue(marquees))), texte))
+        Some(suivi.fixe() + corrige(estimation::messages(&vue::vue(marquees))))
     }
 
     /// Le texte du résumé, demandé au modèle sur la conversation telle qu'il vient de la lire, la consigne à la fin,

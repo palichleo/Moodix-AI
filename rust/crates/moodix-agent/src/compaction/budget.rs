@@ -2,8 +2,8 @@
 //! usage, jamais une valeur tirée d'une machine. Toutes les tailles sont en jetons.
 //!
 //! - B = F − S : la fenêtre du modèle (F, réglée ou déclarée) moins la place gardée pour sa réponse (S).
-//! - H = B − max(g, Rs) : le seuil haut. On allège quand le prochain passage risque de ne plus tenir (g, le plus grand
-//!   ajout d'un passage), ou le résumé de ne plus avoir sa place (Rs, sa consigne et sa plus grande taille).
+//! - H = B − Rs : le seuil haut. Chaque demande est pesée avant de partir : on allège quand elle ne laisserait plus sa
+//!   place au résumé (Rs, sa consigne et sa plus grande taille), jamais plus tôt.
 //! - C = Fixe + (B − Fixe) ÷ 2 : la cible. Un allègement rend la moitié de la place que la conversation peut occuper
 //!   (Fixe : le message système, les définitions d'outils, le catalogue, jamais allégés).
 //! - Smax = (B − Fixe) ÷ 8, entre 1 000 et 8 000 : la plus grande taille d'un résumé.
@@ -21,10 +21,6 @@ pub struct Connu {
     pub sortie: u64,
     /// Ce qui n'est jamais allégé : message système, outils, catalogue.
     pub fixe: u64,
-    /// Le plus grand ajout d'un passage observé dans cette conversation ; rien avant le premier.
-    pub croissance: Option<u64>,
-    /// La plus grande taille d'un résultat d'outil : l'ajout supposé tant qu'aucun n'est observé.
-    pub resultat_max: u64,
     /// La consigne du résumé.
     pub consigne_du_resume: u64,
 }
@@ -47,8 +43,7 @@ pub fn calculer(connu: &Connu) -> Option<Budget> {
     let place = connu.fenetre?.saturating_sub(connu.sortie);
     let libre = place.saturating_sub(connu.fixe);
     let resume_max = (libre / 8).clamp(RESUME_MIN, RESUME_MAX);
-    let croissance = connu.croissance.unwrap_or(connu.resultat_max);
-    let seuil = place.saturating_sub(croissance.max(connu.consigne_du_resume + resume_max));
+    let seuil = place.saturating_sub(connu.consigne_du_resume + resume_max);
     let cible = connu.fixe.min(place) + libre / 2;
     Some(Budget {
         place,
