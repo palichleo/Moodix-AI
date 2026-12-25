@@ -502,15 +502,6 @@ pub trait Ecriture: Send + Sync {
     ) -> impl std::future::Future<Output = Result<(), Probleme>> + Send;
 }
 
-/// Ce qu'un export a fait.
-#[derive(Debug)]
-pub struct Exporte {
-    pub manifeste: Option<Manifeste>,
-    /// Le dossier sous `bobines`.
-    pub dossier: Option<String>,
-    pub erreurs: Vec<Probleme>,
-}
-
 /// Où mettre les fichiers d'une bobine, et où garder leur manifeste.
 pub trait Place: Send {
     /// Le dossier de la bobine sous `bobines` (fait, ou renommé avec elle).
@@ -549,7 +540,7 @@ pub async fn exporter_bobine(
     ecriture: &impl Ecriture,
     filigrane: Option<Filigrane>,
     annulation: &Annulation,
-) -> Result<Exporte, Probleme> {
+) -> Result<Vec<Probleme>, Probleme> {
     let mut erreurs = Vec::new();
     let trouvees = prises_seules(bobine, descriptions, filigrane, &mut erreurs).await;
     let film = film_voulu(bobine, filigrane);
@@ -569,11 +560,7 @@ pub async fn exporter_bobine(
         .collect();
     // Rien à garder encore : pas de dossier.
     if avant.is_none() && voulues.is_empty() && !matches!(film, FilmVoulu::Voulu { .. }) {
-        return Ok(Exporte {
-            manifeste: None,
-            dossier: None,
-            erreurs,
-        });
+        return Ok(erreurs);
     }
     arrete(annulation)?;
     // (Sans FFmpeg rien ne s'écrirait : aucun dossier n'est fait pour rien.)
@@ -873,11 +860,7 @@ pub async fn exporter_bobine(
         }
     }
     garder(place, &dossier, &manifeste, &mut ecrit).await?;
-    Ok(Exporte {
-        manifeste: Some(manifeste),
-        dossier: Some(dossier),
-        erreurs,
-    })
+    Ok(erreurs)
 }
 
 /// Les fichiers d'une prise seule, nommés par son étiquette (et non « Prise de 00.00 à … », son instant dans le film
@@ -1082,15 +1065,9 @@ impl Ecriture for EcritureFfmpeg {
 
     async fn film(&self, demande: &Demande, sortie: &Path, annulation: &Annulation) -> Result<(), Probleme> {
         let ffmpeg = self.outil.obtenir().await?;
-        crate::assemblage::assembler(
-            demande,
-            sortie,
-            crate::assemblage::Ecriture::Neuf,
-            &self.travail(&ffmpeg, annulation),
-            |_, _| {},
-        )
-        .await
-        .map(|_| ())
+        crate::assemblage::assembler(demande, sortie, &self.travail(&ffmpeg, annulation), |_, _| {})
+            .await
+            .map(|_| ())
     }
 
     async fn son(

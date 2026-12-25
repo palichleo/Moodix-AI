@@ -115,9 +115,7 @@ codes! {
     CheminIntrouvable => "chemin-introuvable", 404;
     CheminAmbigu => "chemin-ambigu", 409;
     LienNonOuvrable => "lien-non-ouvrable", 400;
-    RaccourciSansProgramme => "raccourci-sans-programme", 409;
     RaccourciEchoue => "raccourci-echoue", 502;
-    RaccourciAbsent => "raccourci-absent", 502;
     // Les conversations (lib/history.mjs, lib/native-messages.mjs, lib/global-context.mjs).
     ConversationIdInvalide => "conversation-id-invalide", 400;
     ConversationTropLourde => "conversation-trop-lourde", 413;
@@ -646,10 +644,6 @@ codes! {
     BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
     BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
     BoucleCreationRemplacee => "boucle-creation-remplacee", 500;
-    GalerieAnalyseInvalide => "galerie-analyse-invalide", 400;
-    CopiesAnalyseInvalides => "copies-analyse-invalides", 400;
-    ResolutionsSortieInvalides => "resolutions-sortie-invalides", 400;
-    ImagesVideoInvalides => "images-video-invalides", 400;
     BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     // L'allègement du contexte : la ligne de son étape, et ce qui a été retiré (compaction).
     CompactionEtape => "compaction-etape", 200;

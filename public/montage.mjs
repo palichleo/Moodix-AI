@@ -3009,7 +3009,7 @@ export function setupMontage({
    */
   function drawable(lane) {
     // The side of its mark under the pointer: the height of a take of the track.
-    const GHOST_SIDE = 'var(--bobine-take-height, 60px)',
+    const GHOST_SIDE = '60px',
       usual = TODO_LIMITS.usual,
       shade = node('span', 'bobine-ghost'),
       length = node('span', 'bobine-ghost-length', ''),
@@ -3717,7 +3717,7 @@ export function setupMontage({
   };
   for (const [name, [get, set]] of Object.entries(etat)) Object.defineProperty(b, name, { get, set });
   const rendre = fonctions => (Object.assign(b, fonctions), fonctions);
-  const { limits, familyOf, videoOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir } = setupModeles(b),
+  const { limits, familyOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir } = setupModeles(b),
     { formatTo, shapeTo, firstShape, sayFormat, sizeLines, sizeRefused, chooseSize, heldWhy, pickerNow } = setupTaille(Object.assign(b, { verbOf, familyOf })),
     { filmKey, paintPiece, relireLesFilms } = setupFilms(b),
     { openMenu, closeMenu, placeMenu, paintMenu, menuOuvert, nomEnMain } = setupMenu(b),

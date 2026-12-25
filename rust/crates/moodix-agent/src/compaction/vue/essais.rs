@@ -26,7 +26,6 @@ fn conversation() -> Vec<Value> {
 fn sans_allegement_la_vue_est_la_conversation_au_caractere_pres() {
     let messages = conversation();
     assert_eq!(vue(&messages), messages);
-    assert!(!allegee(&messages));
     // Et ce que le modèle reçoit ne change pas d'un octet.
     assert_eq!(
         serde_json::to_string(&messages_de_la_page(&vue(&messages), Some("Projet"), false, "")).unwrap(),
@@ -42,7 +41,6 @@ fn un_resultat_une_image_lue_et_une_reflexion_alleges_sont_remplaces_dans_la_vue
     messages[3]["allege"] = json!({"texte": "[Image already seen: a.png]"});
     let gardee = messages.clone();
     let vue = vue(&messages);
-    assert!(allegee(&messages));
     // La conversation gardée ne change pas.
     assert_eq!(messages, gardee);
     assert!(vue[1].get("reasoning_content").is_none());

@@ -164,7 +164,6 @@ fn la_reponse_est_gardee_comme_le_prompt_seul() {
 
 #[test]
 fn le_studio_a_son_identifiant_et_les_verbes_qu_il_lance() {
-    assert!(moodix_store::js::est_uuid(STUDIO_ID));
     for verbe in ["create_image", "create_video", "extend_video", "create_audio"] {
         assert!(STUDIO_VERBES.contains(&verbe));
     }

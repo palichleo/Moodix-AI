@@ -6,6 +6,13 @@ use super::*;
 
 const MIO: f64 = 1024.0 * 1024.0;
 
+/// Ce que Moodix prend de lui-même pour chaque ligne, avant la carte qu'une création faite ici prendrait quand même.
+fn automatique(contexte: &Contexte) -> Placement {
+    let generation = generation_automatique(contexte);
+    let llm = llm_automatique(contexte, &generation);
+    Placement { generation, llm }
+}
+
 fn lue(id: &str, nom: &str, memoire: f64, capacite: Option<f64>) -> CarteLue {
     CarteLue {
         id: id.into(),

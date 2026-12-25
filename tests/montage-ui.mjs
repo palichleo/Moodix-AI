@@ -1212,9 +1212,9 @@ test('a take dragged to the timeline is laid where it is dropped; a sound on the
   f.lanes()[0].onpointermove({ clientX: 1270, target: f.lanes()[0] });
   assert.equal(
     f.get('bobine-ghost')[0].style.left,
-    `clamp(${pc(11, 30)}, calc(${pc(19.05, 30)} - var(--bobine-take-height, 60px) / 2), calc(${pc(19.9, 30)} - var(--bobine-take-height, 60px) - 2px))`,
+    `clamp(${pc(11, 30)}, calc(${pc(19.05, 30)} - 60px / 2), calc(${pc(19.9, 30)} - 60px - 2px))`,
   );
-  assert.equal(f.get('bobine-ghost')[0].style.width, `min(var(--bobine-take-height, 60px), calc(${pc(19.9 - 11, 30)} - 2px))`);
+  assert.equal(f.get('bobine-ghost')[0].style.width, `min(60px, calc(${pc(19.9 - 11, 30)} - 2px))`);
   // A few pixels from the end of a take, against it.
   // (Thirty seconds shown now: 11 s is at 733 pixels.)
   carry(2);
@@ -1389,12 +1389,12 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   // (80 %), never before the end of the video (50 %): it stood at the middle of those 5 s, 75 % for a pointer at 60 %.
   assert.deepEqual(
     [shade().hidden, shade().style.left, shade().style.width],
-    [false, 'max(calc(50% + var(--bobine-take-height, 60px) + 4px), calc(80% - var(--bobine-take-height, 60px) / 2))', 'var(--bobine-take-height, 60px)'],
+    [false, 'max(calc(50% + 60px + 4px), calc(80% - 60px / 2))', '60px'],
   );
   // (0.6.910) After the last take the button that adds one stands first (a square of that side): the mark starts after
   // it, it was drawn over it for a pointer near it.
   lane.onpointermove({ clientX: 600, target: lane });
-  assert.equal(shade().style.left, 'max(calc(50% + var(--bobine-take-height, 60px) + 4px), calc(60% - var(--bobine-take-height, 60px) / 2))');
+  assert.equal(shade().style.left, 'max(calc(50% + 60px + 4px), calc(60% - 60px / 2))');
   lane.onpointerleave();
   assert.equal(shade().hidden, true);
   // A click lays it there (0.6.169, his words of 21/11: « Je ne veux plus de double click pour ajouter une
@@ -2849,8 +2849,6 @@ test('the bar of a take to create never lies over its photos nor their places: c
   f.ui.select(f.ui.state().montage.plans[1].id);
   // (6 s of a timeline of 20; its trash and « Retirer l’image de fin », a rule between them.)
   assert.deepEqual([f.pop().style.left, f.pop().style['--half']], ['clamp(var(--half), 30%, calc(100% - var(--half)))', '42px']);
-  // (0.6.158) Where it goes in the take when it is narrow: at its start, under its text, far from its length.
-  assert.equal(f.pop().style['--take'], '25%');
   // Wide: between its photos, as it is. Narrow: over a place of photo, it goes into the take.
   place([box(500, 64), box(636, 64)], box(580, 40));
   f.ui.fitBar();

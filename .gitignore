@@ -19,7 +19,7 @@ history/
 experiments/
 
 # Native runner user data. Shipped workflows are in runner/workflows/; workflow/ holds the
-# user's own workflows and edits (publish them with npm run ship-workflows).
+# user's own workflows and edits.
 output/
 workflow/*.json
 runner/**/__pycache__/

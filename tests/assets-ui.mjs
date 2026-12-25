@@ -252,7 +252,6 @@ test('no panel: a file is kept as a reference of the project it comes from', asy
   assert.deepEqual(await ui.importFiles([file]), []);
   ui.setBusy(false);
   assert.equal(await ui.flush(), true);
-  assert.equal(ui.hasDraft(), false);
 });
 
 // ------------------------------------------------------------------ (0.6.611) the window of a take

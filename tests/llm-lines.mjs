@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressBadge, computeNames, gigabytes, linesThatHold, listPage, localLine } from '../public/llm-lines.mjs';
+import { computeNames, gigabytes, linesThatHold, listPage, localLine } from '../public/llm-lines.mjs';
 
 /** (0.6.656) What the lines of « Vos LLM » say, and the pages of a list longer than its room. */
 

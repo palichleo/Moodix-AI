@@ -111,7 +111,6 @@ pub async fn installer_dictee(
     ));
     let modeles = modeles.to_path_buf();
     let dictee = Dictee::new(dictee::Options {
-        donnees: donnees.to_path_buf(),
         modeles: Arc::new(move || modeles.clone()),
         modeles_d_avant: None,
         catalogue,

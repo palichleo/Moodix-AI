@@ -656,7 +656,6 @@ async fn le_film_est_un_fichier_a_sa_taille_sa_cadence_et_sa_longueur() {
     let fait = assembler(
         &vrai.demande(),
         &sortie,
-        Ecriture::Neuf,
         &travail(&ffmpeg, &vrai, &annulation),
         |faites, total| dits.push((faites, total)),
     )
@@ -687,7 +686,6 @@ async fn le_film_est_un_fichier_a_sa_taille_sa_cadence_et_sa_longueur() {
     let refus = assembler(
         &vrai.demande(),
         &sortie,
-        Ecriture::Neuf,
         &travail(&ffmpeg, &vrai, &annulation),
         |_, _| {},
     )
@@ -714,15 +712,9 @@ async fn un_trou_est_noir_et_muet_dans_le_film() {
         ..vrai.demande()
     };
     let sortie = vrai.racine.join("trou.mp4");
-    let fait = assembler(
-        &demande,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &annulation),
-        |_, _| {},
-    )
-    .await
-    .unwrap();
+    let fait = assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+        .await
+        .unwrap();
     assert_eq!(fait.secondes, 3.0);
     let images = images_rvb(&ffmpeg, &sortie, 320, 180).await;
     assert_eq!(images.len(), 72);
@@ -766,15 +758,9 @@ async fn chaque_prise_commence_a_l_image_la_plus_proche_de_son_instant() {
         ..vrai.demande()
     };
     let sortie = vrai.racine.join("instants.mp4");
-    let fait = assembler(
-        &demande,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &annulation),
-        |_, _| {},
-    )
-    .await
-    .unwrap();
+    let fait = assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+        .await
+        .unwrap();
     assert_eq!((fait.images, fait.secondes), (153, 6.375));
     let images = images_rvb(&ffmpeg, &sortie, 320, 180).await;
     assert_eq!(images.len(), 153);
@@ -818,15 +804,9 @@ async fn un_clip_est_coupe_sur_ses_propres_images() {
         ..vrai.demande()
     };
     let sortie = vrai.racine.join("compte film.mp4");
-    assembler(
-        &demande,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &annulation),
-        |_, _| {},
-    )
-    .await
-    .unwrap();
+    assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+        .await
+        .unwrap();
     // La lumière du milieu de l'image, sur le plan de sa luminance.
     let mut arguments = crate::ffmpeg::debut();
     arguments.push("-i".into());
@@ -882,15 +862,9 @@ async fn un_film_arrete_ne_laisse_rien_et_un_son_doit_en_etre_un() {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         arret.annuler();
     });
-    let refus = assembler(
-        &long,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &annulation),
-        |_, _| {},
-    )
-    .await
-    .unwrap_err();
+    let refus = assembler(&long, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+        .await
+        .unwrap_err();
     tache.await.unwrap();
     assert_eq!(refus.code, Code::TravailArrete);
     assert!(debut.elapsed() < moodix_essais::AU_PLUS, "arrêté aussitôt");
@@ -908,7 +882,6 @@ async fn un_film_arrete_ne_laisse_rien_et_un_son_doit_en_etre_un() {
     let refus = assembler(
         &muet,
         &vrai.racine.join("muet.mp4"),
-        Ecriture::Neuf,
         &travail(&ffmpeg, &vrai, &Annulation::new()),
         |_, _| {},
     )
@@ -942,15 +915,9 @@ async fn le_filigrane_est_dans_le_coin_et_nulle_part_ailleurs() {
             filigrane,
         };
         let sortie = vrai.racine.join(format!("filigrane {}.mp4", filigrane.is_some()));
-        assembler(
-            &demande,
-            &sortie,
-            Ecriture::Neuf,
-            &travail(&ffmpeg, &vrai, &annulation),
-            |_, _| {},
-        )
-        .await
-        .unwrap();
+        assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+            .await
+            .unwrap();
         films.push(images_rvb(&ffmpeg, &sortie, 1080, 1080).await);
     }
     let (marque, propre) = (&films[0][12], &films[1][12]);
@@ -1030,7 +997,6 @@ async fn une_creation_sur_la_carte_fait_ecrire_le_film_par_le_processeur() {
     let fait = assembler(
         &vrai.demande(),
         &sortie,
-        Ecriture::Neuf,
         &Travail {
             processeur_seul: true,
             ..travail(&carte, &vrai, &annulation)
@@ -1088,9 +1054,7 @@ async fn les_couleurs_sont_les_memes_dans_le_film_que_dans_ses_prises() {
         };
         let sortie = vrai.racine.join(format!("couleurs {hauteur}.mp4"));
         let travail = travail(&ffmpeg, &vrai, &annulation);
-        assembler(&demande, &sortie, Ecriture::Neuf, &travail, |_, _| {})
-            .await
-            .unwrap();
+        assembler(&demande, &sortie, &travail, |_, _| {}).await.unwrap();
         let sonde = crate::sonde::sonder(&ffmpeg, &sortie, &annulation).await.unwrap();
         assert!(sonde.video.unwrap().couleurs_dites, "le film dit ses couleurs");
         for rang in [6, 18, 30] {
@@ -1136,15 +1100,9 @@ async fn un_son_ou_une_image_en_retard_garde_sa_place() {
         ..vrai.demande()
     };
     let sortie = vrai.racine.join("retards.mp4");
-    let fait = assembler(
-        &demande,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &annulation),
-        |_, _| {},
-    )
-    .await
-    .unwrap();
+    let fait = assembler(&demande, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+        .await
+        .unwrap();
     assert_eq!(fait.images, 96);
     let son = son_mono(&ffmpeg, &sortie, 48_000).await;
     assert!(force(&son, 48_000, 0.05, 0.45) < 0.005, "le silence d'avant est rendu");
@@ -1207,10 +1165,7 @@ async fn un_film_par_morceaux_est_le_meme_que_d_un_coup() {
     fs::remove_dir_all(&dossier).unwrap();
     let sortie = vrai.racine.join("entier.mp4");
     let mut dits = Vec::new();
-    let fait = assembler(&demande, &sortie, Ecriture::Neuf, &travail, |faites, _| {
-        dits.push(faites)
-    })
-    .await;
+    let fait = assembler(&demande, &sortie, &travail, |faites, _| dits.push(faites)).await;
     assert_eq!(fait.unwrap().images, images(&film));
     assert!(dits.is_sorted() && dits.len() > 2);
     assert_eq!(fs::read_dir(&vrai.travail).unwrap().count(), 0);
@@ -1232,9 +1187,7 @@ async fn un_film_par_morceaux_que_la_carte_refuse_est_fait_par_le_processeur() {
     };
     let sortie = vrai.racine.join("refusé.mp4");
     let travail = travail(&ffmpeg, &vrai, &annulation);
-    let fait = assembler(&demande, &sortie, Ecriture::Neuf, &travail, |_, _| {})
-        .await
-        .unwrap();
+    let fait = assembler(&demande, &sortie, &travail, |_, _| {}).await.unwrap();
     assert!(cfg!(target_os = "macos") || fait.encodeur == Encodeur::Libx264);
     assert_eq!(images_rvb(&ffmpeg, &sortie, 320, 180).await.len() as u64, fait.images);
 }
@@ -1261,15 +1214,9 @@ async fn un_film_par_morceaux_arrete_ou_abime_ne_laisse_rien() {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         arret.annuler();
     });
-    let refus = assembler(
-        &long,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &annulation),
-        |_, _| {},
-    )
-    .await
-    .unwrap_err();
+    let refus = assembler(&long, &sortie, &travail(&ffmpeg, &vrai, &annulation), |_, _| {})
+        .await
+        .unwrap_err();
     tache.await.unwrap();
     assert_eq!(refus.code, Code::TravailArrete);
     assert!(!sortie.exists());
@@ -1280,15 +1227,9 @@ async fn un_film_par_morceaux_arrete_ou_abime_ne_laisse_rien() {
         plan.jusqua = 0.2;
     }
     long.plans[8].chemin = abimee;
-    let refus = assembler(
-        &long,
-        &sortie,
-        Ecriture::Neuf,
-        &travail(&ffmpeg, &vrai, &Annulation::new()),
-        |_, _| {},
-    )
-    .await
-    .unwrap_err();
+    let refus = assembler(&long, &sortie, &travail(&ffmpeg, &vrai, &Annulation::new()), |_, _| {})
+        .await
+        .unwrap_err();
     assert_eq!(refus.code, Code::AssemblageEchoue);
     assert!(!sortie.exists());
     assert_eq!(fs::read_dir(&vrai.travail).unwrap().count(), 0);

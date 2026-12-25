@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 
 # The methods whose failure is shown to the user; the others answer the application alone.
-SHOWN = ('preflight', 'generate', 'frames', 'assemble', 'make_scene', 'convert')
+SHOWN = ('preflight', 'generate', 'frames', 'make_scene', 'convert')
 
 # What PyTorch and Windows say when the RAM of the computer, or its paging file, has no room left.
 RAM_SHORT = ('DefaultCPUAllocator: not enough memory', "DefaultCPUAllocator: can't allocate memory", '(os error 1455)')
@@ -75,7 +75,6 @@ UNWRITTEN = 'La vidéo est calculée, mais son fichier n’a pas pu être écrit
 ENGINE = 'La création s’est arrêtée sur une erreur du moteur : réessayez, ou redémarrez Moodix.'
 FAILED = {
     'convert': 'La conversion s’est arrêtée sur une erreur : réessayez, ou choisissez un autre fichier.',
-    'assemble': 'Le film n’a pas pu être assemblé : réessayez, ou redémarrez Moodix.',
     'frames': 'Les images de cette vidéo n’ont pas pu être lues : réessayez, ou redémarrez Moodix.',
     'make_scene': 'La scène n’a pas pu être préparée : réessayez, ou redémarrez Moodix.',
 }

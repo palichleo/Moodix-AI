@@ -57,7 +57,6 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
         name.append(label, sign);
         group.setAttribute('role', 'radiogroup');
         group.setAttribute('aria-labelledby', label.id);
-        group.style.setProperty('--gpu-count', String(row.segments.length));
         const buttons = row.segments.map(segment => {
           const choice = node('button', 'settings-segment gpu-choice'),
             title = node('span', 'gpu-choice-name', segment.label);

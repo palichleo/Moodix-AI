@@ -43,26 +43,8 @@ pub enum Travail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "etat", rename_all = "kebab-case")]
 pub enum EtatTravail {
-    Attente,
-    EnCours {
-        fait: u64,
-        total: u64,
-        detail: String,
-    },
-    Pret {
-        detail: String,
-    },
-    /// Laissé au premier lancement (un choix, ou un échec qui n'arrête rien).
-    PlusTard {
-        detail: String,
-    },
-    /// Pas sur cette machine, avec la raison.
-    Impossible {
-        detail: String,
-    },
-    Echec {
-        detail: String,
-    },
+    EnCours { fait: u64, total: u64, detail: String },
+    Pret { detail: String },
 }
 
 /// Qui suit l'installation : l'écran ou le terminal.

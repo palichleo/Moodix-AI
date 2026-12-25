@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { GENERATION_FOLDERS } from '../public/parametres/moteurs.mjs';
 
 test('(0.6.800) the settings save themselves: every field of Génération the server keeps is kept as it changes', () => {

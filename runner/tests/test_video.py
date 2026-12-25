@@ -392,7 +392,7 @@ class TurnedVideoTests(unittest.TestCase):
         import numpy as np
         from PIL import Image
 
-        from runner.video import film, frames, still, stream
+        from runner.video import frames, stream
         from runner.video.continuation import source_tail
 
         def corner(picture):
@@ -419,14 +419,11 @@ class TurnedVideoTests(unittest.TestCase):
                     asked = dict(overlap_frames=9, frames=17, fps=24, width=size[0], height=size[1])
                     pictures = {
                         'read': Image.fromarray(read[0]),
-                        'still': still.still(path)[0],
                         'described': Image.open(io.BytesIO(base64.b64decode(described))),
                         'continued': source_tail(str(path), asked)[0][0],
                     }
                     for name, picture in pictures.items():
                         self.assertEqual((picture.size, corner(picture)), (size, blue), name)
-                    strip = film.pictures(path, 1)[0]
-                    self.assertEqual(corner(strip), blue, 'the strip of the timeline')
 
     def test_a_clip_filmed_upright_is_enlarged_upright(self):
         import torch
@@ -558,7 +555,7 @@ class ColourTests(unittest.TestCase):
         import numpy as np
         from PIL import Image
 
-        from runner.video import frames, ic_reference, still, stream
+        from runner.video import frames, ic_reference, stream
         from runner.video.continuation import source_tail
         from runner.video.export import save_video
 
@@ -579,7 +576,7 @@ class ColourTests(unittest.TestCase):
                         tail, plan = source_tail(str(path), value['parameters'])
                         read = list(stream.frames(path))
                         self.assertEqual(len(read), count)
-                        pictures = dict(first=read[0], last=read[-1], still=still.still(path)[0], tail=tail[0])
+                        pictures = dict(first=read[0], last=read[-1], tail=tail[0])
                         pictures['guide'] = ic_reference.read_frames(str(path), 9)[0]
                         for name, picture in pictures.items():
                             self.true(np.asarray(picture), f'{name}, turn {turn}')

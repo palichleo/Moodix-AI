@@ -58,14 +58,6 @@ impl Laissee {
             Laissee::APart => "apart",
         }
     }
-
-    pub fn depuis(genre: &str, nombre: Option<usize>) -> Laissee {
-        match genre {
-            "full" => Laissee::Pleine(nombre.unwrap_or(0)),
-            "apart" => Laissee::APart,
-            _ => Laissee::Aucune,
-        }
-    }
 }
 
 /// Une entrée placée : son rôle du verbe, son rang parmi celles de ce rôle, sa place.
@@ -166,17 +158,6 @@ impl Catalogue<'_> {
             .iter()
             .filter(|place| texte(Some(place), "id").is_some_and(|id| ouvertes.contains(id)))
             .collect()
-    }
-
-    /// Le rôle de la famille (`as`) d'une place d'un workflow.
-    pub fn role_de_place(&self, workflow: &Value, place: &Value) -> Option<String> {
-        let role = texte(Some(place), "role")?;
-        texte(champ(champ(self.famille(workflow), "roles"), role), "as").map(str::to_string)
-    }
-
-    /// Le média d'une place (`slotMedia`).
-    pub fn media_de(&self, workflow: &Value, place: &Value) -> Option<String> {
-        self.media_de_place(workflow, place).map(str::to_string)
     }
 
     /// Les entrées qu'une famille ne prend pas ensemble parmi les places remplies (`apartInputs`) : celles de

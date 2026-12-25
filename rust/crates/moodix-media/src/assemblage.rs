@@ -616,15 +616,6 @@ fn meler(clips: &'static str, film: &Film, entrees: &mut Vec<PathBuf>, filtres: 
     "[sound]"
 }
 
-/// Comment le film s'écrit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ecriture {
-    /// Un fichier neuf : refusé si un fichier est déjà là (rien n'est écrit par-dessus).
-    Neuf,
-    /// Il prend la place du fichier qui est là, d'un seul renommage (jamais un instant sans lui).
-    Remplace,
-}
-
 /// Ce qu'un film assemblé est.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Assemble {
@@ -657,17 +648,16 @@ fn provisoire(sortie: &Path, extension: &str) -> PathBuf {
     sortie.with_file_name(format!(".{nom}.{}.tmp.{extension}", uuid::Uuid::new_v4().simple()))
 }
 
-/// Assemble `demande` dans `sortie` (un MP4) ; `progression(secondes faites, total)` en chemin. Le film est écrit à
+/// Assemble `demande` dans `sortie` (un MP4), refusé si un fichier y est déjà ; `progression(secondes faites, total)` en chemin. Le film est écrit à
 /// côté puis mis à sa place : jamais un fichier à moitié écrit, rien laissé s'il échoue ou s'il est arrêté.
 pub async fn assembler(
     demande: &Demande,
     sortie: &Path,
-    ecriture: Ecriture,
     travail: &Travail<'_>,
     mut progression: impl FnMut(f64, f64),
 ) -> Result<Assemble, Probleme> {
     let mut film = verifier(demande)?;
-    if ecriture == Ecriture::Neuf && sortie.exists() {
+    if sortie.exists() {
         return Err(Probleme::new(Code::FichierDejaLa));
     }
     let entendus = lire_les_fichiers(travail, &mut film).await?;
@@ -720,9 +710,8 @@ pub async fn assembler(
                 Err(echec) => return Err(echec.probleme(Code::AssemblageEchoue)),
             }
         }
-        match ecriture {
-            Ecriture::Neuf if sortie.exists() => return Err(Probleme::new(Code::FichierDejaLa)),
-            Ecriture::Neuf | Ecriture::Remplace => {}
+        if sortie.exists() {
+            return Err(Probleme::new(Code::FichierDejaLa));
         }
         moodix_core::fichiers::renommer_avec_reessai(&temporaire, sortie, moodix_core::fichiers::ESSAIS_LONGS)
             .map_err(|erreur| {

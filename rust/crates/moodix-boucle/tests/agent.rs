@@ -30,7 +30,7 @@ use moodix_core::evenements::Fil;
 use moodix_core::file::{Acces, EtatTravail, File, Lieu};
 use moodix_core::{Annulation, Probleme};
 use moodix_distants::flux::dit;
-use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
+use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, Morceau, Reponse};
 use moodix_models::sortie::Sortie;
 use moodix_outils::commande::Interprete;
 use moodix_outils::dossiers::DuTour;
@@ -141,10 +141,6 @@ impl FauxModele {
 }
 
 impl Fournisseur for FauxModele {
-    fn modeles<'a>(&'a self, _: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
-        async { Ok(Vec::new()) }.boxed()
-    }
-
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         let morceaux = self.suivante(&demande.corps);
         self.recus.lock().unwrap().push(demande.corps.clone());
@@ -216,10 +212,6 @@ impl Fournisseur for FauxModele {
 
     fn compter<'a>(&'a self, _: &'a Value) -> BoxFuture<'a, Result<Compte, Echec>> {
         async { Err(Echec::Arrete) }.boxed()
-    }
-
-    fn voit_les_images(&self) -> bool {
-        true
     }
 }
 
@@ -2467,10 +2459,6 @@ impl Creations for CreationRatee {
 
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
         SANS.refaire_les_copies(conversation, id)
-    }
-
-    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
-        SANS.copies(conversation, fiche)
     }
 
     fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {

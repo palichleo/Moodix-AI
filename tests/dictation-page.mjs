@@ -6,20 +6,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BLOCKED,
-  DICTATING,
   LISTEN_PLACEHOLDER,
   NO_MIC,
   SEND_ARMED,
   SEND_LATER,
   SEND_NOW,
   UNAVAILABLE,
-  WORKLET,
   WRITE_PLACEHOLDER,
   clock,
   insertion,
   loudness,
   setupDictation,
-  wavOf,
 } from '../public/dictation.mjs';
 import { pcm64 } from '../public/dictee/apercu.mjs';
 import { dicteeDuChat } from '../public/chat/saisie/dicter.mjs';

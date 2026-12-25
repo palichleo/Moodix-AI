@@ -47,7 +47,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/tools/cancel", route_post(arreter))
         .route("/api/tools/revise", route_post(reviser))
         .route("/api/tools/again", route_post(relancer))
-        .route("/api/tools/series", route_post(serie))
         .route("/api/tools/remake", route_post(refaire))
         .route("/api/tools/recover", route_post(reprendre_la_carte))
         .route("/api/tools/leave", route_post(partir))
@@ -1199,23 +1198,6 @@ async fn relancer_ici(State(etat): State<Etat>, entetes: HeaderMap, corps: Body)
         }
     }
     ok(&revue)
-}
-
-/// `POST /api/tools/series` : l'image suivante d'une série, ou sa fin (`end`).
-async fn serie(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let id = demande
-        .get("series")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    if demande.get("end") == Some(&Value::Bool(true)) {
-        return ok(&etat.createur.finir_serie(&id).await);
-    }
-    if etat.createur.active() {
-        return Err(Probleme::new(Code::GenerationDejaEnCours).into());
-    }
-    ok(&etat.createur.suivante(&id).await?)
 }
 
 /// `POST /api/tools/remake` : « Refaire » d'une prise. Une création se fait déjà : la file la mettra à la suite.

@@ -82,9 +82,7 @@
 "chemin-introuvable" = "Rien à ce chemin sur cet ordinateur."
 "chemin-ambigu" = "Plusieurs dossiers correspondent à ce chemin abrégé."
 "lien-non-ouvrable" = "Ce lien ne s’ouvre pas dans le navigateur."
-"raccourci-sans-programme" = "Le raccourci demande le programme de Moodix (Moodix.exe) dans son dossier, sous Windows."
 "raccourci-echoue" = "Le raccourci n’a pas pu être créé sur le Bureau ({raison})."
-"raccourci-absent" = "Le raccourci n’a pas pu être créé sur le Bureau."
 
 # Les conversations, les projets, les prises, les préférences, la reprise (étape 2, moodix-store).
 "conversation-id-invalide" = "Identifiant de conversation invalide."
@@ -532,10 +530,6 @@
 "boucle-rien-a-regenerer" = "Aucun message à renvoyer dans cette conversation."
 "boucle-identifiant-de-sortie" = "Identifiant de sortie invalide."
 "boucle-index-de-sortie" = "Index de sortie invalide."
-"galerie-analyse-invalide" = "Analyse de galerie invalide."
-"copies-analyse-invalides" = "Copies d’analyse invalides."
-"resolutions-sortie-invalides" = "Résolutions de sortie invalides."
-"images-video-invalides" = "Images vidéo invalides."
 "boucle-creation-remplacee" = "La génération suivie a été remplacée par une autre tâche."
 "boucle-modele-interrompu" = "Le démarrage du modèle a été interrompu. Votre message a été conservé."
 

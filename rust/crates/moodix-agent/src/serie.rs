@@ -14,16 +14,10 @@ pub fn fait(statut: &str) -> bool {
 }
 
 motif!(fait_dans_le_texte, r#""status"\s*:\s*"(?:success|generated)""#, "");
-motif!(interrompue, r"^Série interrompue avant sa fin : ", "");
 
 /// La même chose dans le texte d'un résultat que personne ne lit (`MADE_TEXT`).
 pub fn texte_fait(texte: &str) -> bool {
     crate::motifs::trouve(fait_dans_le_texte(), texte)
-}
-
-/// Un résultat gardé ainsi : la série a peut-être plus d'images faites qu'il n'en dit (`INTERRUPTED`).
-pub fn texte_interrompu(texte: &str) -> bool {
-    crate::motifs::trouve(interrompue(), texte)
 }
 
 /// Ce qu'une série compte : des images, ou des vidéos.

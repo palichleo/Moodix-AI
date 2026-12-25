@@ -36,34 +36,3 @@ pub struct EtatModeleChat {
     /// Le modèle distant en service (ce que lib/chat-model.mjs `describe()` en dit), rien pour le modèle local.
     pub remote: Option<Value>,
 }
-
-impl EtatModeleChat {
-    /// Aucun modèle lancé : ce que dit un serveur qui vient de démarrer.
-    pub fn arrete() -> Self {
-        EtatModeleChat {
-            state: EtatModele::Stopped,
-            vision: false,
-            busy: false,
-            logs: Vec::new(),
-            error: String::new(),
-            progress: None,
-            notice: String::new(),
-            carte_occupee: None,
-            contexte_propose: None,
-            remote: None,
-        }
-    }
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn arrete_se_dit_comme_l_ancien_serveur() {
-        assert_eq!(
-            serde_json::to_string(&EtatModeleChat::arrete()).unwrap(),
-            r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","remote":null}"#
-        );
-    }
-}

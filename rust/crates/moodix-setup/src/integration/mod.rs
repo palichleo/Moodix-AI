@@ -4,7 +4,7 @@
 //! Moodix a besoin : WebView2, WebKitGTK ou WebKit.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use moodix_core::Probleme;
 use serde::Serialize;
@@ -134,11 +134,6 @@ pub fn fenetre() -> Fenetre {
     {
         linux::webkitgtk()
     }
-}
-
-/// Le chemin du lanceur tel qu'un raccourci le donne.
-pub fn cible(disposition: &Disposition) -> PathBuf {
-    disposition.lanceur()
 }
 
 #[cfg(all(test, all(unix, not(target_os = "macos"))))]

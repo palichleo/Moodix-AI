@@ -23,8 +23,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::export::{
-    Descriptions, EN_COURS, Ecriture, Exporte, MANIFESTE, Manifeste, Place, dossier_de_bobine, exporter_bobine,
-    lire_manifeste,
+    Descriptions, EN_COURS, Ecriture, MANIFESTE, Manifeste, Place, dossier_de_bobine, exporter_bobine, lire_manifeste,
 };
 use super::{Bobine, Fichiers};
 use crate::assemblage::{Filigrane, est_provisoire};
@@ -532,7 +531,7 @@ impl<M: Monde> Bobines<M> {
             id: id.to_owned(),
             nom: bobine.nom.clone(),
         };
-        let Exporte { erreurs, .. } = exporter_bobine(
+        let erreurs = exporter_bobine(
             &bobine,
             &projet,
             avant,

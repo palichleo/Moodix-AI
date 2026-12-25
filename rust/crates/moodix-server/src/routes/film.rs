@@ -490,13 +490,6 @@ mod essais {
     struct Dit(&'static str);
 
     impl moodix_distants::Fournisseur for Dit {
-        fn modeles<'a>(
-            &'a self,
-            _: &'a moodix_core::Annulation,
-        ) -> futures_util::future::BoxFuture<'a, Result<Vec<moodix_distants::ModeleOffert>, Echec>> {
-            Box::pin(async { Ok(Vec::new()) })
-        }
-
         fn repondre(&self, _: DemandeAuModele) -> futures_util::future::BoxFuture<'_, Result<Reponse, Echec>> {
             let dit = self.0;
             Box::pin(async move { Ok(Reponse::Entiere(json!({"choices": [{"message": {"content": dit}}]}))) })
@@ -507,10 +500,6 @@ mod essais {
             _: &'a Value,
         ) -> futures_util::future::BoxFuture<'a, Result<moodix_distants::Compte, Echec>> {
             Box::pin(async { Err(Echec::Arrete) })
-        }
-
-        fn voit_les_images(&self) -> bool {
-            false
         }
     }
 

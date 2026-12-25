@@ -21,7 +21,6 @@ pilotage = ["fenetre"]
 moodix-core.workspace = true
 moodix-machine.workspace = true
 rusqlite = { workspace = true, optional = true }
-serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tauri = { workspace = true, optional = true }

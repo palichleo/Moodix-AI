@@ -3,12 +3,17 @@ use std::io::Write;
 
 use super::*;
 use crate::essais_communs::{fausse_version, faux_paquet};
+use crate::source::{Lecteur, SourcePaquet};
+
+fn ouvrir(chemin: &Path) -> Result<Paquet<Lecteur>, Probleme> {
+    SourcePaquet::Fichier(chemin.to_path_buf()).ouvrir()
+}
 
 #[test]
 fn un_paquet_fabrique_s_extrait_verifie() {
     let ici = tempfile::tempdir().unwrap();
     let chemin = faux_paquet(ici.path(), "0.7.0");
-    let mut paquet = Paquet::ouvrir(&chemin).unwrap();
+    let mut paquet = ouvrir(&chemin).unwrap();
     assert_eq!(paquet.manifeste.version, "0.7.0");
     assert!(paquet.manifeste.pour_ce_systeme());
     assert_eq!(paquet.manifeste.fichiers.len(), 6);
@@ -69,31 +74,31 @@ fn rien_ne_s_ecrit_hors_du_manifeste_ni_faux() {
         &[("a.txt", b"a"), ("b.txt", b"b")],
     );
     assert_eq!(
-        Paquet::ouvrir(&chemin).err().unwrap().valeur("raison"),
+        ouvrir(&chemin).err().unwrap().valeur("raison"),
         Some("fichier hors du manifeste")
     );
     // Un chemin qui sort du dossier : refusé par le manifeste.
     archive(&chemin, &manifeste_de(&[("../x.txt", b"x")]), &[]);
-    assert!(Paquet::ouvrir(&chemin).is_err());
+    assert!(ouvrir(&chemin).is_err());
     // Deux noms qui ne diffèrent que par la casse, ou un fichier qui serait aussi un dossier.
     archive(
         &chemin,
         &manifeste_de(&[("A.txt", b"a"), ("a.txt", b"a")]),
         &[("A.txt", b"a"), ("a.txt", b"a")],
     );
-    assert!(Paquet::ouvrir(&chemin).is_err());
+    assert!(ouvrir(&chemin).is_err());
     archive(
         &chemin,
         &manifeste_de(&[("a", b"a"), ("a/b", b"b")]),
         &[("a", b"a"), ("a/b", b"b")],
     );
-    assert!(Paquet::ouvrir(&chemin).is_err());
+    assert!(ouvrir(&chemin).is_err());
     // Des octets qui ne sont pas ceux du manifeste : refusés, rien n'est laissé à leur place.
     let mut faux = manifeste_de(&[("a.txt", b"bon")]);
     faux["fichiers"][0]["sha256"] = serde_json::json!(hex::encode(Sha256::digest(b"autre")));
     archive(&chemin, &faux, &[("a.txt", b"bon")]);
     let vers = ici.path().join("v");
-    let erreur = Paquet::ouvrir(&chemin)
+    let erreur = ouvrir(&chemin)
         .unwrap()
         .extraire(&vers, &BTreeSet::new(), |_, _, _| {}, &|| false)
         .unwrap_err();
@@ -106,7 +111,7 @@ fn une_extraction_arretee_se_reprend_sans_refaire_ce_qui_est_juste() {
     let ici = tempfile::tempdir().unwrap();
     let chemin = faux_paquet(ici.path(), "0.7.0");
     let vers = ici.path().join("v");
-    let mut paquet = Paquet::ouvrir(&chemin).unwrap();
+    let mut paquet = ouvrir(&chemin).unwrap();
     let mut appels = 0;
     let arret = std::cell::Cell::new(0);
     let erreur = paquet

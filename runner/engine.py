@@ -188,14 +188,6 @@ def frames(params, config):
     return dict(frames=sample(target, count, side))
 
 
-def assemble(params, config, progress):
-    """A film made of takes of the outputs, plans end to end with their sounds (runner.video.montage,
-    0.6.136): no model, no video memory. Returns what a generation returns."""
-    from runner.video import montage
-
-    return montage.assemble(params, validate_config(config), progress)
-
-
 def make_scene(params, config):
     """(0.6.536) The grey scene of a first image, for the page to film along the camera of the ball
     (runner.scene): on the processor, no video memory."""

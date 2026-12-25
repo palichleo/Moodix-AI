@@ -211,7 +211,6 @@ impl Moteurs {
             Arc::new(move || cartes.carte_des_creations()) as Arc<dyn Fn() -> u32 + Send + Sync>
         };
         let dictee = Dictee::new(dictee::Options {
-            donnees: dossiers.donnees.clone(),
             modeles: lire_modeles.clone(),
             // L'ancien dossier des modèles de l'application : la reprise ne déplace rien, son modèle y reste lu.
             modeles_d_avant: None,
@@ -409,7 +408,7 @@ async fn configurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
 
 fn refus_du_modele(refus: Refus, occupe: Code) -> Probleme {
     match refus {
-        Refus::Occupe { .. } | Refus::Annule => Probleme::new(occupe),
+        Refus::Occupe { .. } => Probleme::new(occupe),
         Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
     }
 }

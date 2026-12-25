@@ -103,7 +103,6 @@ fn une_bobine_est_gardee_comme_elle_est_dite_rien_d_autre_n_est_emporte() {
     );
     let comme_valeur = Value::Object(bobine.clone());
     assert_eq!(secondes_du_film(&comme_valeur), 10.0);
-    assert_eq!(debuts(&comme_valeur), [0.0, 5.0, 8.0]);
     // Avec eux, chacun où il est dit, un trou entre deux ; un sur le plan d'avant va après lui.
     let troue: Vec<Value> = film()["plans"]
         .as_array()
@@ -117,7 +116,16 @@ fn une_bobine_est_gardee_comme_elle_est_dite_rien_d_autre_n_est_emporte() {
         })
         .collect();
     let troue = Value::Object(gardee(&avec(json!({ "plans": troue }))));
-    assert_eq!((debuts(&troue), secondes_du_film(&troue)), (vec![0.0, 7.0, 10.0], 12.0));
+    let debuts: Vec<&Value> = troue["plans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|plan| &plan["at"])
+        .collect();
+    assert_eq!(
+        (debuts, secondes_du_film(&troue)),
+        (vec![&json!(0), &json!(7), &json!(10)], 12.0)
+    );
     // Un plan à créer garde la marque d'une suite ; autre chose que oui ou non est refusé.
     let a_creer = json!({ "id": id(6), "at": 12, "kind": "video", "todo": { "prompt": "Il se lève.", "suite": true }, "from": 0, "to": 2, "frame": "fit", "volume": 1 });
     let mut plans = film()["plans"].as_array().unwrap().clone();

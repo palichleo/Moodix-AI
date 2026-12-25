@@ -314,9 +314,6 @@ pub struct PlancheVideo {
     pub planche: String,
     /// Le premier instant, celui du milieu et le dernier : leur temps et leur copie (`{ time, url }`).
     pub images: Vec<(f64, String)>,
-    pub largeur: u32,
-    pub hauteur: u32,
-    pub duree: f64,
 }
 
 /// La planche de la vidéo `chemin` : ses instants au milieu de tranches égales (`fps` : celui de la prise, 24 sinon),
@@ -383,13 +380,7 @@ pub async fn planche_de_video(
         let fichier_jpeg = dossier.join("planche-video.jpg");
         fs::write(&fichier_jpeg, jpeg).map_err(Probleme::interne)?;
         let planche = copie::copie_reduite(ffmpeg, &fichier_jpeg, 1, &dossier, annulation).await?;
-        Ok(PlancheVideo {
-            planche,
-            images,
-            largeur: video.largeur,
-            hauteur: video.hauteur,
-            duree,
-        })
+        Ok(PlancheVideo { planche, images })
     }
     .await;
     let _ = fs::remove_dir_all(&dossier);
@@ -480,7 +471,6 @@ mod essais {
             .unwrap();
         // 2 s à 24 images : 8 instants ; le premier, celui du milieu et le dernier gardés à part.
         assert_eq!(planche.images.len(), 3);
-        assert_eq!((planche.largeur, planche.hauteur), (320, 180));
         let temps: Vec<f64> = planche.images.iter().map(|(t, _)| *t).collect();
         assert_eq!(temps, vec![0.125, 0.875, 1.875]);
         let (_, octets) = lire_adresse(&planche.planche).unwrap();

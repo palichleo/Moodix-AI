@@ -306,12 +306,6 @@ fn page(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision {
     }
 }
 
-/// La règle : le `niveau` du fournisseur, puis ce qui est `retenus` pour le projet. Une page lue y est tenue pour
-/// une adresse que la conversation n'a pas vue (`decider_vu`).
-pub fn decider(niveau: Niveau, demande: &Demande, retenus: &[Retenu]) -> Decision {
-    decider_vu(niveau, demande, retenus, false)
-}
-
 /// La règle, et pour une page ou un serveur du réseau : `vue`, son adresse est déjà dans la conversation (`vues`).
 pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     if niveau == Niveau::ToutAutoriser {

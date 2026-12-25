@@ -1,11 +1,6 @@
-//! Les outils du modèle de chat, en liste fermée, et un appel du modèle lu dans ce type. Ce que chaque appel devient
+//! Les outils du modèle de chat, en liste fermée. Ce que chaque appel devient
 //! (lecture, avis, remarques, film, création) est vérifié par son module : `sorties`, `avis`, `remarques`, `film`,
 //! `references` ; une création passe au routeur (étape 5).
-
-use serde_json::Value;
-
-use crate::valeur::{champ, texte};
-use moodix_core::{Code, Probleme};
 
 /// Un verbe de création (textes/tasks.json, dans son ordre).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,32 +84,6 @@ impl Outil {
         .into_iter()
         .find(|outil| outil.nom() == nom)
     }
-}
-
-/// Un appel du modèle, lu : son identifiant, l'outil, ses arguments tels qu'écrits.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AppelLu {
-    pub id: String,
-    pub outil: Outil,
-    pub arguments: String,
-}
-
-/// Un appel du modèle, pris seulement s'il nomme un outil offert dans cette demande (`definitions`) ; sinon
-/// « Le moteur a demandé un outil indisponible. » comme avant.
-pub fn lire(appel: &Value, definitions: &[Value]) -> Result<AppelLu, Probleme> {
-    let fonction = champ(Some(appel), "function");
-    let nom = texte(fonction, "name").unwrap_or_default();
-    let offert = definitions
-        .iter()
-        .any(|definition| texte(champ(Some(definition), "function"), "name") == Some(nom));
-    let outil = Outil::depuis(nom)
-        .filter(|_| offert)
-        .ok_or_else(|| Probleme::new(Code::AgentOutilIndisponible))?;
-    Ok(AppelLu {
-        id: texte(Some(appel), "id").unwrap_or_default().to_string(),
-        outil,
-        arguments: texte(fonction, "arguments").unwrap_or_default().to_string(),
-    })
 }
 
 #[cfg(test)]

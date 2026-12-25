@@ -315,10 +315,6 @@ impl AuHasard {
 }
 
 impl Fournisseur for AuHasard {
-    fn modeles<'a>(&'a self, _: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
-        async { Ok(Vec::new()) }.boxed()
-    }
-
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         let entree = self.jetons(&demande.corps);
         let refusee = self.fenetre().is_some_and(|fenetre| entree > fenetre);
@@ -386,10 +382,6 @@ impl Fournisseur for AuHasard {
         };
         let used = self.jetons(corps);
         async move { Ok(Compte { used, precision }) }.boxed()
-    }
-
-    fn voit_les_images(&self) -> bool {
-        self.sorte().vision
     }
 }
 

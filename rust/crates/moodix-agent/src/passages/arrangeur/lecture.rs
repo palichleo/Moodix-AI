@@ -14,7 +14,6 @@ use crate::passages::texte::{BLANCS, couper, motif, s, trim};
 
 /// Ce qu'un plan tient au plus : prises ajoutées, textes écrits, longueur de ce qu'il dit et d'un texte.
 pub const PLAN_AJOUTS: usize = 24;
-pub const PLAN_TEXTES: usize = 24;
 pub const PLAN_DIT: usize = 400;
 pub const PLAN_TEXTE: usize = 600;
 /// Combien de `{` d'une réponse sont essayées avant de la dire illisible : un plan est près de son début.

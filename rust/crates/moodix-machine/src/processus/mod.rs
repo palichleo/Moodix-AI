@@ -113,12 +113,6 @@ impl Commande {
         self
     }
 
-    /// Ses sorties ne sont pas lues (un programme qui écrirait sans fin dans un tuyau plein s'arrêterait).
-    pub fn sans_sorties(mut self) -> Self {
-        self.sorties = false;
-        self
-    }
-
     /// Il tourne à la plus basse priorité du processeur, ce qu'il lance aussi : il prend le temps qu'aucun autre
     /// programme ne veut (l'écriture des fichiers d'une bobine pendant que l'utilisateur travaille). Windows :
     /// `IDLE_PRIORITY_CLASS`, héritée par ses enfants ; Linux et Mac : lancé par `nice -n 19`.
@@ -132,10 +126,6 @@ impl Commande {
     pub fn de_l_agent(mut self) -> Self {
         self.agent = true;
         self
-    }
-
-    pub fn programme(&self) -> &OsStr {
-        &self.programme
     }
 
     /// La commande pour tokio, telle que ce système la lance (sans ce qui le lie à Moodix).

@@ -813,9 +813,7 @@ async fn un_processus_fini_ne_vit_plus() {
         return;
     }
     assert!(processus::vivant(std::process::id()));
-    let mut court = processus::lancer(commande_role("role_echo").sans_sorties())
-        .await
-        .unwrap();
+    let mut court = processus::lancer(commande_role("role_echo")).await.unwrap();
     let pid = court.pid();
     assert!(court.attendre().await.unwrap().success());
     assert!(!processus::vivant(pid));

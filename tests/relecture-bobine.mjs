@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CAST_LIMITS, recastTodo } from '../public/distribution-model.mjs';
+import { recastTodo } from '../public/distribution-model.mjs';
 
 // (Relecture du 06/12, claude_design/relecture/RELECTURE-BOBINE.md) Ce que la relecture de la Distribution, de la voix
 // et de la conversation du Studio a trouvé et prouvé : un test par défaut.

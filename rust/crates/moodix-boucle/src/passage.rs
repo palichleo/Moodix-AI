@@ -307,13 +307,6 @@ pub trait Relais: Send {
     fn morceau(&mut self, valeur: &Value);
 }
 
-/// Rien à relayer (un essai).
-pub struct SansRelais;
-
-impl Relais for SansRelais {
-    fn morceau(&mut self, _valeur: &Value) {}
-}
-
 /// Une erreur du passage : la phrase, et si elle finit le tour sans rien montrer d'autre.
 pub fn echec_en_probleme(echec: Echec) -> Probleme {
     echec.probleme()

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::reseau::{LecteurSse, Lu, donnees};
-use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Precision, Reponse};
+use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, Morceau, Precision, Reponse};
 use moodix_engines::llama::{Adresse, Moteur, Pour};
 use moodix_models::reglages::Temperature;
 
@@ -23,8 +23,6 @@ const TRAME_MAX: usize = 2 * 1024 * 1024;
 
 pub struct ModeleLocal {
     pub moteur: Arc<Moteur>,
-    /// Le modèle lancé a un projecteur : il voit les images.
-    pub vision: bool,
     /// Celle que l'utilisateur lui a choisie.
     pub temperature: Temperature,
     /// L'utilisateur garde ses conversations : ce qu'il écrit peut rester sur le disque.
@@ -43,10 +41,6 @@ fn dit(code: Code) -> Echec {
 }
 
 impl Fournisseur for ModeleLocal {
-    fn modeles<'a>(&'a self, _annulation: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
-        async { Ok(Vec::new()) }.boxed()
-    }
-
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         async move {
             let Some(adresse) = self.moteur.adresse() else {
@@ -141,10 +135,6 @@ impl Fournisseur for ModeleLocal {
             })
         }
         .boxed()
-    }
-
-    fn voit_les_images(&self) -> bool {
-        self.vision
     }
 }
 

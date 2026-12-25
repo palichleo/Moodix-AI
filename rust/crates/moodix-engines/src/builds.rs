@@ -24,8 +24,6 @@ pub struct Build {
 pub enum Genres {
     /// `cpu` ou `metal` : le build de la dictée.
     ProcesseurOuMetal,
-    /// `cpu` seul.
-    Processeur,
     /// `metal` seul (un Mac à puce Apple : son build tourne aussi sur sa carte).
     Metal,
     /// Un build fait pour une carte : `cuda-<version>`, `vulkan`, `rocm…`.
@@ -50,7 +48,6 @@ impl Genres {
         };
         match self {
             Genres::ProcesseurOuMetal => genre == "cpu" || genre == "metal",
-            Genres::Processeur => genre == "cpu",
             Genres::Metal => genre == "metal",
             Genres::Carte => carte(),
             Genres::CarteOuMetal => carte() || genre == "metal",

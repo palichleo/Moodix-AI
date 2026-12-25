@@ -388,11 +388,7 @@ test('the block on the page: two lines, a choice kept at once with the preferenc
     button = (row, value) => buttons(row).find(item => item.dataset.value === value);
   assert.deepEqual(box.children.map(item => item.children[0].children[0].textContent), ['Génération', 'LLM']);
   const group = line('llm').children[1];
-  assert.deepEqual([group.attributes.role, group.attributes['aria-labelledby'], group.style['--gpu-count']], [
-    'radiogroup',
-    'gpu-name-llm',
-    '5',
-  ]);
+  assert.deepEqual([group.attributes.role, group.attributes['aria-labelledby'], group.children.length], ['radiogroup', 'gpu-name-llm', 5]);
   assert.deepEqual(
     buttons('generation').map(item => [item.attributes.role, item.attributes['aria-checked']]),
     [
@@ -451,7 +447,7 @@ test('the block on the page: two lines, a choice kept at once with the preferenc
   ui.show({ cards: namedCards([RTX4070]) });
   for (const row of ['generation', 'llm']) {
     assert.equal(button(row, 'all'), undefined, row);
-    assert.equal(line(row).children[1].style['--gpu-count'], '3');
+    assert.equal(buttons(row).length, 3);
   }
   ui.show({ cards: [] });
   assert.deepEqual(buttons('llm').map(item => item.dataset.value), ['auto', 'cpu']);

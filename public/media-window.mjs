@@ -372,13 +372,11 @@ export function setupMediaWindow({
     style.setProperty('--box-width', px(seen.box.width));
     style.setProperty('--box-height', px(seen.box.height));
     style.setProperty('--fil-top', px(seen.fil.top));
-    style.setProperty('--bar-top', px(seen.bar.top));
     shift();
   }
   /** The box, its scene and the bar under it, 230 px to the left while the panel is open (in the scale of the scene). */
   function shift() {
     const style = $('media-box')?.style;
-    style?.setProperty?.('--box-shift', panelOpen ? -SHIFT + 'px' : '0px');
     style?.setProperty?.('--rail-shift', panelOpen ? (-SHIFT / (placed?.scale || 1)).toFixed(2) + 'px' : '0px');
   }
   globalThis.addEventListener?.('resize', () => {

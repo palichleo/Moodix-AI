@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// La fiche que portent des octets déjà lus.
+fn lire_octets(mut octets: &[u8]) -> Option<Value> {
+    plan(&mut octets).ok().flatten().and_then(|plan| plan.fiche)
+}
+
 fn morceau_brut(type_: &str, donnees: &[u8]) -> Vec<u8> {
     let mut corps = type_.as_bytes().to_vec();
     corps.extend_from_slice(donnees);

@@ -124,10 +124,6 @@ impl Base {
         })
     }
 
-    pub fn chemin(&self) -> &Path {
-        &self.chemin
-    }
-
     /// Le format de la base ouverte.
     pub async fn format(&self) -> Result<i64, Probleme> {
         self.avec(|connexion| format_de(connexion)).await

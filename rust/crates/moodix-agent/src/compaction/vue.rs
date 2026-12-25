@@ -98,10 +98,5 @@ pub fn vue(messages: &[Value]) -> Vec<Value> {
     vus
 }
 
-/// La vue a-t-elle quelque chose d'allégé ?
-pub fn allegee(messages: &[Value]) -> bool {
-    messages.iter().any(|m| !Allege::de(m).vide())
-}
-
 #[cfg(test)]
 mod essais;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupCopy } from '../public/copy.mjs';
 import { contextBudget, setupContextMeter } from '../public/context-meter.mjs';

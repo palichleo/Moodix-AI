@@ -49,7 +49,6 @@
   /* ---------- le mouvement : organique et rapide. Rien ne défile de droite à gauche. */
   --arrive: cubic-bezier(0.16, 1, 0.3, 1); /* ce qui apparaît, se déplie, se déplace */
   --rebond: cubic-bezier(0.2, 1.15, 0.3, 1); /* la boule, le petit chat, l'annonce */
-  --passe: cubic-bezier(0.5, 0, 0.1, 1); /* la saisie qui descend depuis l'accueil */
   --d-couleur: 0.2s; /* une couleur au survol */
   --d-petit: 0.3s; /* un menu, une ligne, un mot qui se déroule */
   --d-moyen: 0.42s; /* le petit chat, une carte de la vue des prises */
@@ -58,8 +57,6 @@
   /* ---------- les tailles */
   --barre: 40px;
   --saisie: 784px; /* le fil fait 728 */
-  --petit-chat-l: 404px;
-  --petit-chat-h: 560px;
   --boule: 58px; /* à 16 px du bord ; 58 px plus haut dans la vue des prises */
   --goutte: 38px; /* dans une colonne de 32 ; dans le petit chat 33, colonne de 34 */
   --studio-gauche: 300px;

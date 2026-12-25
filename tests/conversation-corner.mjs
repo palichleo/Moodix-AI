@@ -11,7 +11,6 @@ import {
   markTakes,
   pillView,
   sameLook,
-  takeMark,
 } from '../public/conversation-corner.mjs';
 
 test('the pill says what Moodix AI does, composed from the page: rest, working, waiting, question, failed, done', () => {

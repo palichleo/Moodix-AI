@@ -83,10 +83,6 @@ impl CreationsDuServeur {
     }
 }
 
-/// Le temps que la page a pour faire les copies réduites d'une prise (`gallery/analysis`) avant que le serveur ne
-/// les fasse lui-même.
-const COPIES_DE_LA_PAGE: std::time::Duration = std::time::Duration::from_secs(20);
-
 impl Creations for CreationsDuServeur {
     fn proposer(&self, appel: Value, contexte: ContexteDeCreation) -> BoxFuture<'_, Result<Value, Probleme>> {
         async move {
@@ -314,30 +310,6 @@ impl Creations for CreationsDuServeur {
         .boxed()
     }
 
-    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
-        async move {
-            let Ok(etat) = self.etat() else { return Vec::new() };
-            let id = fiche.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-            // Une vidéo : le modèle regarde sa planche, que la page dessinait sans la garder ; faite ici, page ou non.
-            if fiche.get("mediaType").and_then(Value::as_str) == Some("video") {
-                return crate::routes::agent::faire_les_copies(&etat, conversation, &id).await;
-            }
-            let fin = std::time::Instant::now() + COPIES_DE_LA_PAGE;
-            loop {
-                let lues = crate::routes::agent::copies_gardees(&etat, conversation, &id).await;
-                if !lues.is_empty() {
-                    return lues;
-                }
-                if std::time::Instant::now() >= fin {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            }
-            crate::routes::agent::faire_les_copies(&etat, conversation, &id).await
-        }
-        .boxed()
-    }
-
     fn copies_jointes<'a>(&'a self, conversation: &'a str, messages: &'a [Value]) -> BoxFuture<'a, Map<String, Value>> {
         async move {
             match self.etat() {
@@ -486,7 +458,6 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
     Ok((
         Arc::new(ModeleLocal {
             moteur: etat.moteurs.chat.clone(),
-            vision,
             temperature: config.options.temperature,
             historique: crate::routes::donnees::historique_garde(etat).await?,
         }),

@@ -146,9 +146,7 @@ impl Gardes {
             )
             .await
             .map_err(|refus| match refus {
-                Refus::Fermee | Refus::Annule | Refus::Occupe { .. } => {
-                    Probleme::new(Code::ApplicationFermeture).statut(503)
-                }
+                Refus::Fermee | Refus::Occupe { .. } => Probleme::new(Code::ApplicationFermeture).statut(503),
             })?;
         let film = lire(place.annulation().clone()).await;
         drop(place);

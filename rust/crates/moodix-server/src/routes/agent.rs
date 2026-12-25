@@ -1,12 +1,11 @@
-//! L'agent (étape 6, `moodix-agent`) : les demandes au modèle hors d'une conversation (baguette, plans, bobine), ce qu'il lit des prises et des références. Le chat, son contexte et le nom d'une conversation : `tours.rs` ; les modèles distants et leurs comptes : `distants.rs`.
+//! L'agent (étape 6, `moodix-agent`) : les demandes au modèle hors d'une conversation (baguette, plans, bobine), les copies réduites des images qu'il regarde. Le chat, son contexte et le nom d'une conversation : `tours.rs` ; les modèles distants et leurs comptes : `distants.rs`.
 //!
-//! Les copies réduites d'une prise pour le modèle : faites par la page (`/api/gallery/analysis`), ou ici, par FFmpeg,
-//! quand aucune page ne les a faites (la page fermée pendant la création).
+//! Les copies réduites d'une prise pour le modèle sont faites ici, par FFmpeg.
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post as route_post;
 use serde_json::{Map, Value, json};
 
@@ -20,10 +19,6 @@ use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/gallery/analysis", route_post(analyse))
-        .route("/api/gallery/review", route_post(analyse))
-        .route("/api/gallery/read", route_post(lire_une_prise))
-        .route("/api/resources/read", route_post(lire_des_references))
         .route("/api/studio/enrich", route_post(enrichir))
         .route("/api/montages/describe", route_post(decrire))
         .route("/api/tools/animate", route_post(animer))
@@ -37,196 +32,6 @@ async fn historique(etat: &Etat) -> bool {
         .flatten()
         .and_then(|p| p.get("saveHistory").cloned())
         != Some(Value::Bool(false))
-}
-
-/// Une dimension donnée par la page : un entier de 1 à 131 072.
-fn cote(valeur: Option<&Value>) -> bool {
-    valeur
-        .and_then(Value::as_u64)
-        .is_some_and(|v| (1..=131_072).contains(&v))
-}
-
-/// `/api/gallery/analysis` (les copies réduites faites par la page, gardées pour la session) et
-/// `/api/gallery/review` (l'analyse d'une prise regardée par le modèle, gardée avec elle).
-async fn analyse(State(etat): State<Etat>, uri: Uri, entetes: HeaderMap, corps_: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps_, corps::LIMITE).await?;
-    if etat.createur.active() && !etat.createur.etat_dit(false).is_some_and(|t| t["blocked"] == true) {
-        return Err(Probleme::new(Code::OperationEnCours).into());
-    }
-    let revue = uri.path() == "/api/gallery/review";
-    let conversation = demande
-        .get("conversationId")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let id = demande
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let session = etat.session.clone();
-    let (lue_conversation, lu_id) = (conversation.clone(), id.clone());
-    let mut fiche = etat
-        .base
-        .faire(move |connexion| prises::obtenir(connexion, &session, &lue_conversation, &lu_id, !revue))
-        .await?;
-    if revue {
-        let texte = demande.get("text").and_then(Value::as_str);
-        let statut = demande.get("status").and_then(Value::as_str);
-        let valide = texte.is_some_and(|t| t.encode_utf16().count() <= 200_000)
-            && statut.is_some_and(|s| ["reviewed", "correction_requested"].contains(&s));
-        if !valide {
-            return Err(Probleme::new(Code::GalerieAnalyseInvalide).into());
-        }
-        fiche.insert(
-            "analysis".into(),
-            json!({"text": texte, "status": statut, "checkedAt": moodix_store::instants::maintenant()}),
-        );
-    } else {
-        let sorties = fiche
-            .get("outputs")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let images = demande
-            .get("images")
-            .and_then(Value::as_array)
-            .filter(|i| i.len() == sorties.len())
-            .ok_or_else(|| Probleme::new(Code::CopiesAnalyseInvalides))?;
-        let dimensions = match demande.get("dimensions") {
-            None => None,
-            Some(Value::Array(liste))
-                if liste.len() == sorties.len()
-                    && liste
-                        .iter()
-                        .all(|d| d.is_null() || (cote(d.get("width")) && cote(d.get("height")))) =>
-            {
-                Some(liste.clone())
-            }
-            Some(_) => return Err(Probleme::new(Code::ResolutionsSortieInvalides).into()),
-        };
-        let images_video = match demande.get("frames") {
-            None => None,
-            Some(Value::Array(liste)) if liste.len() == sorties.len() => Some(liste.clone()),
-            Some(_) => return Err(Probleme::new(Code::ImagesVideoInvalides).into()),
-        };
-        let nouvelles: Vec<Value> = sorties
-            .into_iter()
-            .enumerate()
-            .map(|(rang, sortie)| {
-                // Une prise de la corbeille : rien n'est écrit d'elle.
-                if images[rang].is_null() || sortie.get("trashed") == Some(&Value::Bool(true)) {
-                    return sortie;
-                }
-                let mut sortie = sortie.as_object().cloned().unwrap_or_default();
-                sortie.insert("analysisDataUrl".into(), images[rang].clone());
-                if let Some(taille) = dimensions.as_ref().and_then(|d| d.get(rang)).filter(|d| !d.is_null()) {
-                    sortie.insert("width".into(), taille["width"].clone());
-                    sortie.insert("height".into(), taille["height"].clone());
-                }
-                if let Some(liste) = images_video
-                    .as_ref()
-                    .and_then(|f| f.get(rang))
-                    .filter(|f| moodix_store::js::vrai(Some(f)))
-                {
-                    sortie.insert("analysisFrames".into(), liste.clone());
-                }
-                Value::Object(sortie)
-            })
-            .collect();
-        fiche.insert("outputs".into(), Value::Array(nouvelles));
-    }
-    let ecrite = historique(&etat).await;
-    let session = etat.session.clone();
-    let rangee = etat
-        .base
-        .faire(move |connexion| {
-            let mut sans_corbeille = fiche.clone();
-            if let Some(Value::Array(sorties)) = sans_corbeille.get_mut("outputs") {
-                for sortie in sorties.iter_mut() {
-                    if sortie.get("trashed") == Some(&Value::Bool(true)) {
-                        *sortie = json!({"removed": true});
-                    }
-                }
-            }
-            prises::mettre(connexion, &session, &Value::Object(sans_corbeille), ecrite)
-        })
-        .await?;
-    Ok(json(StatusCode::OK, &Value::Object(rangee)))
-}
-
-/// `/api/gallery/read` : une prise telle que le modèle la lit, et ses copies réduites.
-async fn lire_une_prise(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps_, corps::LIMITE).await?;
-    let conversation = demande
-        .get("conversationId")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let mut arguments = Map::new();
-    arguments.insert("run_id".into(), demande.get("runId").cloned().unwrap_or(Value::Null));
-    if let Some(rang) = demande.get("outputIndex") {
-        arguments.insert("output_index".into(), rang.clone());
-    }
-    let session = etat.session.clone();
-    let lue = etat
-        .base
-        .faire(move |connexion| {
-            moodix_boucle::lectures::lire_sortie(connexion, &session, &conversation, &Value::Object(arguments), true)
-        })
-        .await?;
-    Ok(json(
-        StatusCode::OK,
-        &json!({"metadata": lue.metadonnees, "images": lue.images}),
-    ))
-}
-
-/// `/api/resources/read` : des références telles que le modèle les regarde (une lecture comptée comme un usage).
-async fn lire_des_references(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps_, corps::LIMITE).await?;
-    if let Some(ids) = demande.get("ids") {
-        let ids = moodix_agent::references::ids_a_lire(&json!({"resource_ids": ids}))?;
-        let mut lues = Vec::new();
-        for id in &ids {
-            lues.push(moodix_store::references::lire_active(&etat.base, &etat.dossiers.donnees, id).await?);
-        }
-        let base = etat.base.clone();
-        tokio::spawn(async move {
-            let _ = moodix_store::references::utiliser(&base, &ids).await;
-        });
-        return Ok(json(StatusCode::OK, &json!({"resources": lues})));
-    }
-    let id = demande
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let lue = moodix_store::references::lire_active(&etat.base, &etat.dossiers.donnees, &id).await?;
-    let base = etat.base.clone();
-    tokio::spawn(async move {
-        let _ = moodix_store::references::utiliser(&base, &[id]).await;
-    });
-    Ok(json(StatusCode::OK, &lue))
-}
-
-/// Les copies réduites d'une prise que la session garde (`analysisDataUrl`), une par sortie qui en a une.
-pub(crate) async fn copies_gardees(etat: &Etat, conversation: &str, id: &str) -> Vec<String> {
-    let session = etat.session.clone();
-    let (conversation, id) = (conversation.to_string(), id.to_string());
-    etat.base
-        .faire(move |connexion| {
-            let fiche = prises::obtenir(connexion, &session, &conversation, &id, true)?;
-            let avec = session.avec_copies(&fiche, true, None);
-            Ok(avec
-                .get("outputs")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|s| s.get("analysisDataUrl").and_then(Value::as_str).map(str::to_string))
-                .collect())
-        })
-        .await
-        .unwrap_or_default()
 }
 
 /// Les copies réduites des images jointes qui n'ont pas la leur, comme la page les fait (`fillCopies`).

@@ -26,7 +26,6 @@ pub enum Methode {
     Preflight,
     Generate,
     Frames,
-    Assemble,
     MakeScene,
     Release,
     Unload,
@@ -40,7 +39,6 @@ impl Methode {
             Methode::Preflight => "preflight",
             Methode::Generate => "generate",
             Methode::Frames => "frames",
-            Methode::Assemble => "assemble",
             Methode::MakeScene => "make_scene",
             Methode::Release => "release",
             Methode::Unload => "unload",
@@ -48,11 +46,11 @@ impl Methode {
         }
     }
 
-    /// Ce qui tient le moteur longtemps : une création, un film assemblé. Pendant l'une d'elles, le moteur est
+    /// Ce qui tient le moteur longtemps : une création. Pendant ce temps, le moteur est
     /// occupé : aucune autre création ne part derrière.
     pub fn longue(self) -> bool {
         match self {
-            Methode::Generate | Methode::Assemble => true,
+            Methode::Generate => true,
             Methode::Diagnostics
             | Methode::Preflight
             | Methode::Frames
@@ -70,7 +68,6 @@ impl Methode {
             Methode::Diagnostics
             | Methode::Preflight
             | Methode::Frames
-            | Methode::Assemble
             | Methode::MakeScene
             | Methode::Release
             | Methode::Unload

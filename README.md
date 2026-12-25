@@ -14,7 +14,7 @@ Une application Windows qui crée des images, des vidéos, des sons, des objets 
 
 **Les Archives.** Toutes vos prises, avec des filtres et une recherche par prompt, numéro, modèle, conversation ou bobine.
 
-**Un agent sur vos fichiers.** Moodix AI peut lire, chercher, écrire et modifier des fichiers, lancer des commandes, chercher sur le web et confier une partie du travail à des sous-agents. Dans le dossier d'un projet, il suit son fichier `AGENTS.md`, ou `CLAUDE.md`. Chaque étape se relit : ce qui a été demandé et ce qui a été reçu.
+**Un agent sur vos fichiers.** Moodix AI peut lire, chercher, écrire et modifier des fichiers, lancer des commandes, chercher sur le web et confier une partie du travail à des sous-agents, pendant que vous continuez à lui parler. Il lit aussi Word, Excel, PowerPoint et PDF, un document ou tout un dossier. Dans le dossier d'un projet, il suit son fichier `AGENTS.md`, ou `CLAUDE.md`. Chaque étape se relit : ce qui a été demandé et ce qui a été reçu. Un clic remet vos fichiers comme avant sa réponse.
 
 **Des maquettes.** Demandez une page ou un écran : Moodix AI l'écrit en HTML et la montre dans la conversation. Un clic l'ouvre en grand, vivante. Chaque version est gardée.
 
@@ -22,7 +22,7 @@ Une application Windows qui crée des images, des vidéos, des sons, des objets 
 
 ## Installer
 
-1. Téléchargez `Installer-Moodix-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 45 Mo.
+1. Téléchargez `Installer-Moodix-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 50 Mo.
 2. Lancez-le. Il propose un dossier, installe, et télécharge les moteurs utiles à votre ordinateur (plusieurs Go avec une carte NVIDIA). Coupé, il reprend où il en était.
 3. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas signé par un certificat Windows. Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
 
@@ -37,9 +37,9 @@ Comparez le résultat (sans tenir compte des majuscules) avec l'empreinte donné
 ### La machine qu'il faut
 
 - **Windows 64 bits.** La fenêtre utilise WebView2, le composant de Microsoft Edge.
-- **Images, vidéos et objets 3D : une carte NVIDIA.** La création est essayée sur une RTX 4070 SUPER (12 Go) et une RTX 3090 (24 Go). Aucun minimum de mémoire n'est établi : cela dépend du modèle et de la taille demandée.
-- **Sans carte NVIDIA :** le chat peut tourner sur le processeur, ainsi que la musique, les bruitages, l'agrandissement Real-ESRGAN et l'interpolation.
-- **Cartes AMD et Intel :** pas de création d'images ni de vidéos. Le chat avec ces cartes n'a pas été essayé.
+- **Images, vidéos, sons et objets 3D : une carte NVIDIA**, RTX 20 ou plus récente, avec un pilote à jour. La création est essayée sur une RTX 4070 SUPER (12 Go) et une RTX 3090 (24 Go). Aucun minimum de mémoire n'est établi : cela dépend du modèle et de la taille demandée.
+- **Sans carte NVIDIA :** le chat tourne sur le processeur. Images, vidéos et sons peuvent se créer en ligne, avec un compte payant.
+- **Cartes AMD et Intel :** pas de création sur l'ordinateur. Le chat avec ces cartes n'a pas été essayé.
 - **Linux et Mac :** pas d'installeur publié. Sous Linux, la création n'a pas été essayée sur une vraie carte. Sur un vrai Mac, rien n'a été essayé.
 - **Place sur le disque :** plusieurs Go pour les bibliothèques de création, puis les modèles, souvent de 5 à 60 Go chacun.
 
@@ -95,7 +95,7 @@ Il reprend les conversations, les prises, les références, les bobines, les ré
 
 ## Compiler soi-même
 
-Il faut Rust stable (1.92 au moins), Node.js 22 et les outils de compilation C++ de Visual Studio. Depuis la racine du dépôt :
+Il faut Rust stable (1.89 au moins), Node.js 22 et les outils de compilation C++ de Visual Studio. Depuis la racine du dépôt :
 
 ```sh
 cargo run --manifest-path rust/Cargo.toml -p moodix

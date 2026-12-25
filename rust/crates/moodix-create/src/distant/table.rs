@@ -129,11 +129,6 @@ impl UsagePage {
             UsagePage::Image | UsagePage::Retouche | UsagePage::Video | UsagePage::Animer => false,
         }
     }
-
-    /// Les usages qui créent depuis un texte seul, sans entrée exigée (le défaut d'un verbe).
-    pub fn depuis_un_texte(self) -> bool {
-        matches!(self, UsagePage::Image | UsagePage::Video)
-    }
 }
 
 /// Une route : un compte qui donne ce modèle.

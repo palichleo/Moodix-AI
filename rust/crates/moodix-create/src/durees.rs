@@ -213,14 +213,6 @@ pub struct Attendue {
     pub exacte: bool,
 }
 
-/// Ce qu'un workflow a pris ici, une ligne par taille et longueur.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Faite {
-    pub points: i64,
-    pub images: i64,
-    pub secondes: f64,
-}
-
 impl Durees {
     /// Les fils de la valeur gardée (`{ schemaVersion, timelines }`), aucun si elle ne se lit pas.
     pub fn lire(garde: Option<&Value>) -> Self {
@@ -315,50 +307,6 @@ impl Durees {
             secondes: (secondes * demande / faite * 10.0).round() / 10.0,
             exacte: false,
         })
-    }
-
-    /// Ce qu'un workflow a pris ici (`made`) : une ligne par taille et longueur (la dernière fois chacune), du plus
-    /// petit au plus grand ; rien quand il n'a rien fait ici.
-    pub fn faites(&self, workflow: &str) -> Vec<Faite> {
-        let debut = format!("{workflow}|");
-        let mut lignes: Vec<(String, Faite)> = Vec::new();
-        for (cle_fil, fil) in &self.fils {
-            let Some(reste) = cle_fil.strip_prefix(&debut) else {
-                continue;
-            };
-            let taille = reste.split('|').nth(1).unwrap_or_default();
-            let cotes: Vec<Option<i64>> = taille
-                .split('x')
-                .map(|n| {
-                    n.parse::<f64>()
-                        .ok()
-                        .filter(|v| v.fract() == 0.0 && *v > 0.0)
-                        .map(|v| v as i64)
-                })
-                .collect();
-            let (Some(Some(l)), Some(Some(h)), Some(Some(f)), Some(secondes)) =
-                (cotes.first(), cotes.get(1), cotes.get(2), fini_a(Some(fil)))
-            else {
-                continue;
-            };
-            let faite = Faite {
-                points: l * h,
-                images: *f,
-                secondes,
-            };
-            match lignes.iter_mut().find(|(sienne, _)| sienne == taille) {
-                Some(ligne) => ligne.1 = faite,
-                None => lignes.push((taille.to_string(), faite)),
-            }
-        }
-        let mut faites: Vec<Faite> = lignes.into_iter().map(|(_, faite)| faite).collect();
-        faites.sort_by(|a, b| {
-            a.points
-                .cmp(&b.points)
-                .then(a.images.cmp(&b.images))
-                .then(a.secondes.total_cmp(&b.secondes))
-        });
-        faites
     }
 
     /// Garde le fil d'une création réussie (`save`), à la fin ; les plus anciens partent au-delà de `PLUS`.
@@ -469,14 +417,6 @@ mod essais {
         assert!(!attendue.exacte);
         assert_eq!(attendue.secondes, (40.0 * 61.0 / 121.0 * 10.0_f64).round() / 10.0);
         assert_eq!(durees.attendue("krea", moitie.as_object().unwrap(), 0), None);
-        assert_eq!(
-            durees.faites("ltx"),
-            vec![Faite {
-                points: 1344 * 768,
-                images: 121,
-                secondes: 40.0
-            }]
-        );
         assert_eq!(
             durees.en_valeur()["timelines"]["ltx||1344x768x121|refs0"][0]["at"],
             0.12

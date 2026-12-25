@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
+use moodix_core::file::{File, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
@@ -444,40 +444,6 @@ impl MoteurPython {
         }
     }
 
-    /// Une création : sa place prise dans la file (sa carte et le moteur, seuls), le moteur démarré s'il ne l'est
-    /// pas, puis `generate`. La place est rendue avec la réponse ; arrêtée (`annulation`, ou la file), la réponse
-    /// ne vient qu'une fois le moteur mort et la carte rendue.
-    pub async fn creer(
-        &self,
-        travail: Value,
-        carte: u32,
-        annulation: Option<Annulation>,
-        progression: Option<mpsc::UnboundedSender<Value>>,
-    ) -> Result<Value, Probleme> {
-        let demande = Demande::new(
-            Genre::Creation,
-            &[(Lieu::Carte(carte), Acces::Seul), (Lieu::MoteurCreation, Acces::Seul)],
-            true,
-        );
-        let attente = self.0.file.prendre(demande, Politique::Attendre);
-        let place = match &annulation {
-            Some(annulation) => tokio::select! {
-                place = attente => place,
-                () = annulation.annulee() => return Err(Probleme::new(Code::GenerationArretee)),
-            },
-            None => attente.await,
-        }
-        .map_err(|refus| match refus {
-            Refus::Annule | Refus::Occupe { .. } => Probleme::new(Code::GenerationArretee),
-            Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
-        })?;
-        let resultat = self
-            .generer(travail, Some(place.annulation().clone()), annulation, progression)
-            .await;
-        drop(place);
-        resultat
-    }
-
     /// `generate`, sous la place qu'un travail de la création tient déjà (sa carte et le moteur) : le moteur démarré
     /// s'il ne l'est pas. Arrêtée (`arret` de la file ou `annulation` de l'appelant), la réponse ne vient qu'une fois le
     /// moteur mort.
@@ -530,11 +496,6 @@ impl MoteurPython {
         .await;
         relais.abort();
         resultat
-    }
-
-    /// Arrête le travail `id` de la file (une création qui attend ou tourne).
-    pub fn annuler(&self, id: u64) -> bool {
-        self.0.file.annuler(id)
     }
 
     /// Les vérifications d'une création faites sans la carte (`preflight`), avant que le modèle de chat ne parte.

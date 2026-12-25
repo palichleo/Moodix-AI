@@ -161,10 +161,14 @@ fn la_temperature_choisie_part_avec_chaque_reponse() {
     let titre = json!({ "messages": [], "temperature": 0.2 });
     assert_eq!(requete_locale(Some(Architecture::Qwen4), choisie, &titre), titre);
     // Ce que la page dit d'un modèle jamais réglé est ce qui part.
-    for architecture in [None, Some(Architecture::Qwen4), Some(Architecture::Inkling2)] {
+    for (architecture, cle) in [
+        (None, ""),
+        (Some(Architecture::Qwen4), "qwen4exp"),
+        (Some(Architecture::Inkling2), "inkling2_loop"),
+    ] {
         assert_eq!(
             requete_locale(architecture, Temperature::Auto, &corps)["temperature"].as_f64(),
-            Some(temperature_automatique(architecture.map_or("", Architecture::cle)))
+            Some(temperature_automatique(cle))
         );
     }
 }

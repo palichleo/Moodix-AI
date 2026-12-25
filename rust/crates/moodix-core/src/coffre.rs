@@ -4,7 +4,7 @@
 //!
 //! Sans coffre du système (un Linux sans Secret Service) : `cles.json` du dossier des données, lisible par
 //! l'utilisateur seul (0600 sous Linux et Mac ; sous Windows, le fichier hérite des droits du dossier de
-//! l'utilisateur), et `Lieu::Fichier` le dit pour que Paramètres l'écrive en clair. Une clé ne va jamais dans la
+//! l'utilisateur). Une clé ne va jamais dans la
 //! base, ni au journal, ni à la page : la page apprend seulement qu'il y en a une. Les outils de fichiers du modèle ne
 //! l'ouvrent pas ; une commande le peut, comme elle peut ouvrir le coffre du système (ARCHITECTURE.md § 2).
 //!
@@ -92,16 +92,6 @@ pub fn cle_d_api(valeur: &str) -> Result<String, Probleme> {
     Ok(cle.to_string())
 }
 
-/// Où les clés sont gardées, pour que Paramètres le dise.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Lieu {
-    Systeme,
-    /// Le repli : un fichier des données.
-    Fichier(PathBuf),
-    /// Les essais.
-    Memoire,
-}
-
 /// Un coffre : lire, écrire, effacer une clé. Appels bloquants (le coffre du système parle au système) : à faire
 /// hors du fil des demandes (`spawn_blocking`).
 pub trait Coffre: Send + Sync {
@@ -109,7 +99,6 @@ pub trait Coffre: Send + Sync {
     fn ecrire(&self, cle: NomDeCle, valeur: &str) -> Result<(), Probleme>;
     /// Effacer une clé absente n'est pas une erreur.
     fn effacer(&self, cle: NomDeCle) -> Result<(), Probleme>;
-    fn lieu(&self) -> Lieu;
 }
 
 /// Où les clés sont gardées (moodix_core::coffre).
@@ -288,10 +277,6 @@ impl Coffre for CoffreSysteme {
         self.effacer_entree(&nom)?;
         self.effacer_les_morceaux(&nom, avant.as_deref())
     }
-
-    fn lieu(&self) -> Lieu {
-        Lieu::Systeme
-    }
 }
 
 /// Le repli : `cles.json`, `{ "<nom>": "<valeur>" }`, réécrit en entier à chaque changement.
@@ -371,10 +356,6 @@ impl Coffre for CoffreFichier {
             cles.remove(&cle.nom());
         })
     }
-
-    fn lieu(&self) -> Lieu {
-        Lieu::Fichier(self.chemin.clone())
-    }
 }
 
 /// Un coffre qui oublie tout à l'arrêt : les essais, le juge.
@@ -404,10 +385,6 @@ impl Coffre for CoffreEnMemoire {
     fn effacer(&self, cle: NomDeCle) -> Result<(), Probleme> {
         self.cles.lock().unwrap_or_else(PoisonError::into_inner).remove(&cle);
         Ok(())
-    }
-
-    fn lieu(&self) -> Lieu {
-        Lieu::Memoire
     }
 }
 
@@ -488,7 +465,6 @@ mod essais {
         let dossier = tempfile::tempdir().unwrap();
         let chemin = dossier.path().join("cles.json");
         let coffre = CoffreFichier::new(chemin.clone());
-        assert_eq!(coffre.lieu(), Lieu::Fichier(chemin.clone()));
         coffre.ecrire(NomDeCle::HuggingFace, "hf_un").unwrap();
         coffre.ecrire(NomDeCle::OpenRouter, "sk-deux").unwrap();
         let relu = CoffreFichier::new(chemin.clone());

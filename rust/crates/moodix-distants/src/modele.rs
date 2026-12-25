@@ -477,16 +477,6 @@ impl ModeleDistant {
 }
 
 impl Fournisseur for ModeleDistant {
-    fn modeles<'a>(&'a self, annulation: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
-        async move {
-            match self.connexion() {
-                Some(connexion) => self.modeles_de(&connexion, false, annulation).await,
-                None => Ok(Vec::new()),
-            }
-        }
-        .boxed()
-    }
-
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         self.demander(demande).boxed()
     }
@@ -494,11 +484,6 @@ impl Fournisseur for ModeleDistant {
     /// Un service n'a pas de route pour compter : la longueur de ce qui est envoyé, puis l'usage qu'il donne.
     fn compter<'a>(&'a self, corps: &'a Value) -> BoxFuture<'a, Result<Compte, Echec>> {
         async move { Ok(compatible::estimer(corps)) }.boxed()
-    }
-
-    fn voit_les_images(&self) -> bool {
-        self.connexion()
-            .is_some_and(|connexion| connexion.connexion.champs.vision)
     }
 }
 

@@ -237,10 +237,9 @@ pub async fn lire(base: &Base, donnees: &Path, cle: &str) -> Result<Vec<u8>, Pro
     }
 }
 
-/// Ce qu'on oublie : toutes les vignettes, celles d'une conversation, d'une de ses créations, ou d'une sortie.
+/// Ce qu'on oublie : les vignettes d'une conversation, d'une de ses créations, ou d'une sortie.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Oubli {
-    Toutes,
     Conversation(String),
     Creation(String, String),
     Sortie(String, String, u32),
@@ -249,62 +248,11 @@ pub enum Oubli {
 impl Oubli {
     fn prend(&self, cle: &str) -> bool {
         match self {
-            Oubli::Toutes => true,
             Oubli::Conversation(conversation) => cle.starts_with(&format!("{conversation}.")),
             Oubli::Creation(conversation, creation) => cle.starts_with(&format!("{conversation}.{creation}.")),
             Oubli::Sortie(conversation, creation, sortie) => cle == format!("{conversation}.{creation}.{sortie}"),
         }
     }
-}
-
-/// Oublie des vignettes, leurs fichiers, leurs couleurs et les films de leurs prises.
-pub async fn oublier(base: &Base, donnees: &Path, oubli: Oubli) -> Result<(), Probleme> {
-    let dossier = dossier(donnees);
-    let pour_fichiers = oubli.clone();
-    tokio::task::spawn_blocking(move || -> io::Result<()> {
-        let entrees = match fs::read_dir(&dossier) {
-            Ok(entrees) => entrees,
-            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(erreur) => return Err(erreur),
-        };
-        for entree in entrees {
-            let entree = entree?;
-            let nom = entree.file_name().to_string_lossy().into_owned();
-            let cle = [".jpg", ONDE, BANDE]
-                .iter()
-                .filter_map(|fin| nom.strip_suffix(fin))
-                .find(|cle| cle_valide(cle));
-            if cle.is_some_and(|cle| pour_fichiers.prend(cle)) {
-                match fs::remove_file(entree.path()) {
-                    Ok(()) => {}
-                    Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {}
-                    Err(erreur) => return Err(erreur),
-                }
-            }
-        }
-        Ok(())
-    })
-    .await
-    .map_err(Probleme::interne)?
-    .map_err(Probleme::interne)?;
-    base.faire(move |connexion| {
-        let transaction = connexion.transaction().sql()?;
-        let cles: Vec<String> = {
-            let mut requete = transaction.prepare("SELECT cle FROM vignettes").sql()?;
-            requete
-                .query_map([], |rangee| rangee.get(0))
-                .sql()?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .sql()?
-        };
-        for cle in cles.iter().filter(|cle| oubli.prend(cle)) {
-            transaction
-                .execute("DELETE FROM vignettes WHERE cle = ?1", params![cle])
-                .sql()?;
-        }
-        transaction.commit().sql()
-    })
-    .await
 }
 
 /// Le nom de la vignette d'une sortie, pour une sortie déjà vérifiée par sa fiche (sans erreur à dire).
@@ -342,8 +290,8 @@ pub fn connues(connexion: &rusqlite::Connection) -> Result<std::collections::Has
     Ok(connues)
 }
 
-/// Comme `oublier`, dans une transaction déjà ouverte (une prise ou une conversation effacée pour de bon) : les
-/// lignes partent avec la transaction, les fichiers aussitôt (une vignette sans sa prise ne se montre jamais).
+/// Oublie des vignettes, leurs fichiers, leurs couleurs et les films de leurs prises, dans une transaction déjà ouverte
+/// (une prise ou une conversation effacée pour de bon) : les lignes partent avec la transaction, les fichiers aussitôt (une vignette sans sa prise ne se montre jamais).
 pub fn oublier_dans(connexion: &rusqlite::Connection, donnees: &Path, oubli: &Oubli) -> Result<(), Probleme> {
     let cles: Vec<String> = {
         let mut requete = connexion.prepare_cached("SELECT cle FROM vignettes").sql()?;
@@ -400,6 +348,12 @@ mod essais {
         (dossier, base)
     }
 
+    async fn oublier(base: &Base, donnees: &Path, oubli: Oubli) -> Result<(), Probleme> {
+        let donnees = donnees.to_path_buf();
+        base.faire(move |connexion| oublier_dans(connexion, &donnees, &oubli))
+            .await
+    }
+
     #[tokio::test]
     async fn une_vignette_est_gardee_une_fois_relue_puis_oubliee_avec_sa_conversation() {
         let (dossier, base) = ouvrir();
@@ -425,7 +379,9 @@ mod essais {
             lire(&base, donnees, &cle_une).await.unwrap_err().code,
             Code::VignetteIntrouvable
         );
-        oublier(&base, donnees, Oubli::Toutes).await.unwrap();
+        oublier(&base, donnees, Oubli::Conversation(AUTRE.into()))
+            .await
+            .unwrap();
         assert_eq!(fs::read_dir(super::dossier(donnees)).unwrap().count(), 0);
     }
 

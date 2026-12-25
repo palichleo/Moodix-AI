@@ -2,7 +2,7 @@
 //! aussi `null`, une valeur « vraie » suit les règles de JavaScript, un entier est `Number.isInteger`.
 
 pub use moodix_store::messages::ecrit_par_l_utilisateur;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// `valeur?.[cle]` : rien quand la valeur n'est pas un objet ou n'a pas ce champ.
 pub fn champ<'a>(valeur: Option<&'a Value>, cle: &str) -> Option<&'a Value> {
@@ -17,11 +17,6 @@ pub fn defini<'a>(valeur: Option<&'a Value>, cle: &str) -> Option<&'a Value> {
 /// Un texte (`typeof x === 'string'`).
 pub fn texte<'a>(valeur: Option<&'a Value>, cle: &str) -> Option<&'a str> {
     champ(valeur, cle).and_then(Value::as_str)
-}
-
-/// Un objet (`typeof x === 'object' && !Array.isArray(x)` et pas `null`).
-pub fn objet<'a>(valeur: Option<&'a Value>, cle: &str) -> Option<&'a Map<String, Value>> {
-    champ(valeur, cle).and_then(Value::as_object)
 }
 
 /// Une liste (`Array.isArray`).

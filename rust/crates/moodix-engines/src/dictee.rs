@@ -252,7 +252,6 @@ enum Travail {
 
 /// Ce que le serveur donne à la dictée.
 pub struct Options {
-    pub donnees: PathBuf,
     /// Le dossier des modèles, tel qu'il est maintenant (celui des réglages de la génération).
     pub modeles: Arc<dyn Fn() -> PathBuf + Send + Sync>,
     /// Le dossier des modèles d'avant, où une ancienne version a pu mettre ses fichiers.
@@ -356,11 +355,6 @@ impl Dictee {
 
     pub fn reglages(&self) -> Reglages {
         self.interne().reglages.clone()
-    }
-
-    /// Une dictée s'écrit : ce qu'une relance ou une mise à jour couperait.
-    pub fn occupee(&self) -> bool {
-        self.ecrivant.load(Ordering::SeqCst) > 0
     }
 
     /// Sa place une fois démarrée : `cpu`, `gpu`, ou rien.

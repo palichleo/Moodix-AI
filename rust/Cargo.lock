@@ -2810,7 +2810,6 @@ dependencies = [
  "moodix-machine",
  "moodix-server",
  "moodix-store",
- "serde_json",
  "tauri-winres",
  "tempfile",
  "tokio",
@@ -2847,7 +2846,6 @@ dependencies = [
  "moodix-essais",
  "moodix-machine",
  "rusqlite",
- "serde",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -2860,7 +2858,6 @@ dependencies = [
 name = "moodix-boucle"
 version = "0.7.0-dev"
 dependencies = [
- "bytes",
  "futures-util",
  "moodix-agent",
  "moodix-core",
@@ -2872,7 +2869,6 @@ dependencies = [
  "moodix-outils",
  "moodix-store",
  "regex",
- "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2965,7 +2961,6 @@ version = "0.7.0-dev"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "bytes",
  "futures-util",
  "hex",
  "moodix-core",
@@ -3102,7 +3097,6 @@ dependencies = [
  "moodix-core",
  "moodix-essais",
  "moodix-machine",
- "moodix-media",
  "moodix-net",
  "pdf-inspector",
  "quick-xml",

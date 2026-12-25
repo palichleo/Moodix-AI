@@ -555,14 +555,6 @@ pub fn secondes_du_film(bobine: &Value) -> f64 {
         })
 }
 
-/// Quand chaque plan commence dans le film, dans l'ordre de la liste.
-pub fn debuts(bobine: &Value) -> Vec<f64> {
-    places(plans_de(bobine))
-        .iter()
-        .map(|plan| plan.get("at").and_then(Value::as_f64).unwrap_or(0.0))
-        .collect()
-}
-
 /// Ce dont une bobine est faite, sans son identité ni ses dates : ce qu'« Enregistrer » en garde.
 pub fn contenu(bobine: &Map<String, Value>) -> Map<String, Value> {
     ["name", "format", "width", "height", "fps", "plans", "sounds"]

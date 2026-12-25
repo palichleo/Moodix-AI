@@ -10,9 +10,6 @@ use serde_json::{Map, Value, json};
 use super::demande::{self, Demander, Echec, Reponse};
 use super::texte::{couper, lettre, motif, s, trim};
 
-/// L'identifiant sous lequel le Studio garde ses créations.
-pub const STUDIO_ID: &str = "57ad1000-0000-4000-8000-000000000001";
-
 /// Ce que le Studio peut lancer lui-même : le clic sur « Générer » est l'accord. « Changer la caméra » d'un clip et
 /// l'objet 3D d'une image ne se font qu'à la main, jamais par un outil de Moodix AI.
 pub const STUDIO_VERBES: [&str; 9] = [

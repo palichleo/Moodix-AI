@@ -53,8 +53,6 @@ fn les_cas_extremes_ne_font_jamais_deborder_les_calculs() {
     // Le fixe dépasse la place : la cible est la place entière, inatteignable pour ce qui ne s'allège pas.
     let plein = calculer(&connu(Some(32_768), 30_000)).expect("connue");
     assert_eq!(plein.cible, 28_672);
-    assert!(!plein.atteignable(30_000));
-    assert!(plein.atteignable(20_000));
 }
 
 /// Une grosse lecture faisait reculer le seuil sous la cible : la conversation s'allégeait à moitié pleine, puis se croyait
@@ -63,8 +61,6 @@ fn les_cas_extremes_ne_font_jamais_deborder_les_calculs() {
 fn on_allege_quand_la_place_manque_jamais_avant() {
     for fenetre in [24_576, 32_768, 65_536, 131_072, 262_144, 1_000_000] {
         let budget = calculer(&connu(Some(fenetre), 12_000)).expect("connue");
-        assert!(!budget.a_alleger(budget.seuil));
-        assert!(budget.a_alleger(budget.seuil + 1));
         assert_eq!(budget.seuil + 600 + budget.resume_max, budget.place);
         assert!(budget.seuil > budget.cible, "{budget:?}");
     }

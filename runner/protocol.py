@@ -9,7 +9,6 @@ import threading
 from runner import warm
 from runner.contracts import fields
 from runner.engine import (
-    assemble,
     capabilities,
     diagnostics,
     frames,
@@ -118,7 +117,6 @@ def _serve(config, source, destination):
                     'preflight',
                     'generate',
                     'frames',
-                    'assemble',
                     'make_scene',
                     'release',
                     'unload',
@@ -128,7 +126,7 @@ def _serve(config, source, destination):
                     raise ValueError('Unsupported worker method')
                 if not isinstance(params, dict):
                     raise ValueError('Worker params must be an object')
-                if method not in ('preflight', 'generate', 'frames', 'assemble', 'make_scene', 'release') and params:
+                if method not in ('preflight', 'generate', 'frames', 'make_scene', 'release') and params:
                     raise ValueError('This method accepts no parameters')
 
                 def progress(**data):
@@ -143,7 +141,7 @@ def _serve(config, source, destination):
 
                 # One thread imports at a time: what the worker imports in the background stands
                 # aside for a request that needs the libraries, and goes on after it.
-                imports = ('preflight', 'generate', 'frames', 'make_scene', 'assemble')
+                imports = ('preflight', 'generate', 'frames', 'make_scene')
                 turn = warm.aside() if method in imports else nullcontext()
                 with redirect_stdout(sys.stderr), turn:
                     if method == 'diagnostics':
@@ -156,8 +154,6 @@ def _serve(config, source, destination):
                         result = frames(params, config)
                     elif method == 'make_scene':
                         result = make_scene(params, config)
-                    elif method == 'assemble':
-                        result = assemble(params, config, progress)
                     elif method == 'unload':
                         result = unload()
                     elif params:

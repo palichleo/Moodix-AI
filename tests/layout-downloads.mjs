@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 // (0.6.535) Maquette 3D, lot 2: the files of the grey mock-up a take is filmed from. The IC-LoRA « Layout to
 // Render » of Lightricks, behind a licence gate (the Hugging Face account of Paramètres › Modèles), and the depth of

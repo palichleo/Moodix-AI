@@ -1,8 +1,8 @@
 # Moodix's generation engine
 
-This folder is Moodix's own generation engine: local PyTorch/Diffusers pipelines, started by the Node server. It never imports the ComfyUI runtime; the separate `comfy-kitchen` package only supplies CUDA INT8 kernels.
+This folder is Moodix's own generation engine: local PyTorch/Diffusers pipelines, started by the server of Moodix. It never imports the ComfyUI runtime; the separate `comfy-kitchen` package only supplies CUDA INT8 kernels.
 
-The Node server owns one Python worker (`python -m runner --config …`), idle on the processor between two jobs. Before a generation the server validates the resolved job, unloads a local chat model and its vision projector, runs the pipeline, checks that video memory was released, then reloads the chat model. Cancelling terminates and reaps the worker. A worker failure does not close the chat server.
+The server owns one Python worker (`python -m runner --config …`), idle on the processor between two jobs. Before a generation the server validates the resolved job, unloads a local chat model and its vision projector, runs the pipeline, checks that video memory was released, then reloads the chat model. Cancelling terminates and reaps the worker. A worker failure does not close the chat server.
 
 ## What runs here
 
@@ -27,7 +27,7 @@ A family (`runner/families/*.json`) describes a model: its components, its setti
 
 Every family has its pipeline here, **MOSS Image** included since 0.6.124 (`runner/pipelines/moss.py`): no other program is asked for a creation.
 
-The workflows shipped with Moodix are the JSON files of `runner/workflows/`, replaced by updates; `runner/workflow-history.json` lists the fingerprints of their earlier versions, so that a copy the user never edited follows the new one. The user's own workflows and edits live in `workflow/` at the root (`npm run ship-workflows` publishes them into `runner/workflows/`). `runner/downloads.json` says where each file of a shipped workflow can be downloaded from, with its size, its SHA-256 and its license.
+The workflows shipped with Moodix are the JSON files of `runner/workflows/`, replaced by updates; `runner/workflow-history.json` lists the fingerprints of their earlier versions, so that a copy the user never edited follows the new one. The user's own workflows and edits live in `workflow/` at the root. `runner/downloads.json` says where each file of a shipped workflow can be downloaded from, with its size, its SHA-256 and its license.
 
 ## Setup
 
@@ -41,7 +41,7 @@ After an application update, the libraries are checked by the new version, once 
 
 For a release that changes the libraries, update `pyproject.toml`, regenerate `uv.lock` with `uv lock --project runner`, test and publish both files together. Startup uses `uv sync --locked`: a stale or missing lockfile produces a visible environment error instead of resolving untested versions on the user's computer.
 
-The worker starts offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`) and with `-s`, apart from the user's own Python packages. It downloads nothing: model files are downloaded by the Node server, and only when the user asks.
+The worker starts offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`) and with `-s`, apart from the user's own Python packages. It downloads nothing: model files are downloaded by the server, and only when the user asks.
 
 ## Diagnosis
 
@@ -57,7 +57,7 @@ The distilled LTX 2.5 pipeline takes 8 steps, CFG 1, dimensions divisible by 32 
 
 The engine reads safetensors files, in the precision they store: INT8 ConvRot (the note `.comfy_quant` beside each layer), 8-bit floats (« fp8 scaled » or not), 16 and 32-bit floats. On an RTX 4070 Super the INT8 files are the fast ones: a layer computes three times faster from 8-bit integers than from floats, whatever the floats were stored as (LTX 2.5: 1.25 s a step against 2.74 s from an « fp8 scaled » file), and INT8 ConvRot rounds less than 8-bit floats do (measured on 19 November 2026).
 
-`python -s -m runner.convert SOURCE TARGET.safetensors` writes any 8-bit file again as INT8 ConvRot: an « fp8 scaled » safetensors file, or a GGUF file (Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K; `runner/models/gguf.py` reads them without llama.cpp). 20 GiB of LTX 2.5 take 40 s. GGUF files are not read in place: they are converted first. With `--device cpu` it runs on the processor (86 s for 14 GiB of Wan 2.2 Fun Camera, 30 s on the card): what the application does of a file it downloaded in a format the engine does not read (`convert` in `downloads.json`, `lib/model-downloads.mjs`), so that the card stays with whatever holds it.
+`python -s -m runner.convert SOURCE TARGET.safetensors` writes any 8-bit file again as INT8 ConvRot: an « fp8 scaled » safetensors file, or a GGUF file (Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K; `runner/models/gguf.py` reads them without llama.cpp). 20 GiB of LTX 2.5 take 40 s. GGUF files are not read in place: they are converted first. With `--device cpu` it runs on the processor (86 s for 14 GiB of Wan 2.2 Fun Camera, 30 s on the card): what the application does of a file it downloaded in a format the engine does not read (`convert` in `downloads.json`), so that the card stays with whatever holds it.
 
 ## Checks
 

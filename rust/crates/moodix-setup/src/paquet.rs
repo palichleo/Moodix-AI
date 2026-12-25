@@ -149,13 +149,6 @@ fn illisible(erreur: impl std::fmt::Display) -> Probleme {
         .cause(erreur)
 }
 
-impl Paquet<BufReader<File>> {
-    pub fn ouvrir(chemin: &Path) -> Result<Self, Probleme> {
-        let fichier = File::open(chemin).map_err(illisible)?;
-        Paquet::lire(BufReader::new(fichier))
-    }
-}
-
 impl<R: Source> Paquet<R> {
     pub fn lire(source: R) -> Result<Self, Probleme> {
         let mut archive = zip::ZipArchive::new(source).map_err(illisible)?;

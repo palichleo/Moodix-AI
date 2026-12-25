@@ -180,7 +180,7 @@ impl Createur {
             .await
             .map_err(|refus| match refus {
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
-                Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::OperationGpuEnCours),
+                Refus::Occupe { .. } => Probleme::new(Code::OperationGpuEnCours),
             })?;
         self.monde().moteur().prendre(choisie);
         // Lâchée à la fin de la création, carte rendue ou non : attendre « Reprendre » ne tient pas l'ordinateur éveillé.

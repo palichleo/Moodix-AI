@@ -160,8 +160,6 @@ impl Demande {
 pub enum Refus {
     /// Tenue (ou attendue avant) par un travail de ce genre.
     Occupe { par: Genre },
-    /// Arrêté pendant qu'il attendait son tour.
-    Annule,
     /// L'application se ferme : plus rien ne commence.
     Fermee,
 }
@@ -450,30 +448,6 @@ impl File {
         })
     }
 
-    /// Arrête le travail `id` : celui qui attend quitte la file (sa demande répond `Annule`) ; celui qui tourne
-    /// reçoit son signal d'arrêt s'il est annulable. Vrai si quelque chose a été fait.
-    pub fn annuler(&self, id: u64) -> bool {
-        let mut etat = self.verrou();
-        let Some(position) = etat.entrees.iter().position(|entree| entree.id == id) else {
-            return false;
-        };
-        let entree = &etat.entrees[position];
-        if entree.en_cours() {
-            if !entree.demande.annulable {
-                return false;
-            }
-            entree.annulation.annuler();
-            return true;
-        }
-        let mut retiree = etat.entrees.remove(position);
-        if let Some(reveil) = retiree.reveil.take() {
-            // Celui qui attendait est peut-être parti : personne à prévenir.
-            let _ = reveil.send(Err(Refus::Annule));
-        }
-        etat.servir();
-        true
-    }
-
     /// Plus rien ne commence : ce qui attend reçoit `Fermee`, ce qui tourne va à sa fin (ou s'arrête si on l'annule).
     pub fn fermer(&self) {
         let mut etat = self.verrou();
@@ -587,10 +561,6 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn id(&self) -> u64 {
-        self.id
-    }
-
     /// La case tenue ; 0 pour qui tient son lieu autrement.
     pub fn case(&self) -> u16 {
         self.case
@@ -1105,24 +1075,6 @@ mod essais {
     }
 
     #[tokio::test]
-    async fn arreter_un_travail_qui_attend_le_retire_de_la_file() {
-        let file = File::new();
-        let premier = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
-        let second = attendre(&file, carte(Genre::Creation, 0));
-        laisser_tourner().await;
-        let id = file
-            .vue()
-            .iter()
-            .find(|vue| vue.etat == EtatTravail::Attente)
-            .map(|vue| vue.id)
-            .unwrap();
-        assert!(file.annuler(id));
-        assert_eq!(bientot(second).await.unwrap_err(), Refus::Annule);
-        assert_eq!(file.vue().len(), 1);
-        drop(premier);
-    }
-
-    #[tokio::test]
     async fn arreter_un_travail_qui_tourne_lui_donne_son_signal() {
         let file = File::new();
         let creation = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
@@ -1132,11 +1084,9 @@ mod essais {
         )
         .await
         .unwrap();
-        assert!(file.annuler(creation.id()));
+        file.annuler_tout();
         assert!(creation.annulation().est_annulee());
-        assert!(!file.annuler(telechargement.id()));
         assert!(!telechargement.annulation().est_annulee());
-        assert!(!file.annuler(999));
     }
 
     #[tokio::test]

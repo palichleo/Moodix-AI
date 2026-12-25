@@ -429,5 +429,5 @@ fn une_reponse_sans_plan_est_refusee() {
     for donne in [Value::Null, json!(42), json!({ "say": "Un objet, pas un texte." })] {
         assert_eq!(lire(&donne).unwrap_err().texte(), ILLISIBLE);
     }
-    assert_eq!((PLAN_AJOUTS, PLAN_TEXTES, PLAN_DIT, PLAN_TEXTE), (24, 24, 400, 600));
+    assert_eq!((PLAN_AJOUTS, PLAN_DIT, PLAN_TEXTE), (24, 400, 600));
 }

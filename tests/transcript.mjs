@@ -15,7 +15,6 @@ import {
   mediaOfCall,
   conversationTitle,
   lastExchange,
-  refusedLine,
   settledNotes,
   spokenText,
 } from '../public/transcript.mjs';

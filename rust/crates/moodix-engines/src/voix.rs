@@ -197,12 +197,11 @@ pub enum Choisie {
 /// La voix prise pour une réplique : le nom d'une voix du modèle, ou le son d'un enregistrement ; et sa fiche.
 type VoixPrise = (Option<String>, Option<Vec<u8>>, Value);
 
-/// Ce qu'une réplique dite rend : le WAV, sa durée, la place du moteur, ses temps, et la fiche de la voix.
+/// Ce qu'une réplique dite rend : le WAV, sa durée, ses temps, et la fiche de la voix.
 #[derive(Debug, Clone)]
 pub struct Dite {
     pub octets: Vec<u8>,
     pub secondes: f64,
-    pub place: Option<&'static str>,
     pub temps: Value,
     pub fiche: Value,
     pub langue: String,
@@ -273,11 +272,6 @@ impl Voix {
 
     pub fn modele(&self) -> ModeleVoix {
         modele(&self.interne().reglages.modele)
-    }
-
-    /// Une réplique se dit : ce qu'une relance ou une mise à jour couperait.
-    pub fn occupee(&self) -> bool {
-        self.parlant.load(Ordering::SeqCst) > 0
     }
 
     pub fn dossier(&self) -> PathBuf {
@@ -666,7 +660,6 @@ impl Voix {
         Ok(Dite {
             octets,
             secondes: (secondes * 100.0).round() / 100.0,
-            place: self.interne().en_marche.as_ref().map(|(place, _)| *place),
             temps: json!({
                 "total_ms": (fin - debut).as_millis() as u64,
                 "engine_ms": (fin - charge).as_millis() as u64,

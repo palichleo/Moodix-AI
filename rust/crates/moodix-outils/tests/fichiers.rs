@@ -346,45 +346,6 @@ async fn une_image_lue_est_montree_au_modele_quand_il_voit_les_images() {
 }
 
 #[tokio::test]
-async fn une_vraie_image_passe_par_la_copie_reduite_que_moodix_fait_deja() {
-    use base64::Engine;
-    use moodix_media::ffmpeg::Ffmpeg;
-    use moodix_outils::image::ParFfmpeg;
-    let dossier = std::env::var_os("MOODIX_FFMPEG_DOSSIER").map_or_else(|| PathBuf::from("/nulle-part"), PathBuf::from);
-    let Some(ffmpeg) = Ffmpeg::trouver(&dossier).await else {
-        eprintln!("pas de FFmpeg sur cette machine : essai passé sans lui");
-        return;
-    };
-    // Une image PNG d'un pixel.
-    let png = base64::engine::general_purpose::STANDARD
-        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
-        .unwrap();
-    let d = Dossier::new(&[("point.png", &png)]);
-    let images = Arc::new(ParFfmpeg {
-        ffmpeg,
-        travail: d.temp.path().join("copies"),
-    });
-    let b = d.boite(50 * 1024, Some(images));
-    let annulation = Annulation::new();
-    let contexte = Contexte {
-        accord: &Refus,
-        annulation: &annulation,
-        lanceur: None,
-        messager: None,
-        ecoute: None,
-        temoin: None,
-    };
-    let sortie = b.appeler("read", r#"{"path":"point.png"}"#, &contexte).await.unwrap();
-    let Rendu::Image { adresse, texte } = sortie.rendu else {
-        panic!("une image : {:?}", sortie.rendu)
-    };
-    assert!(adresse.starts_with("data:image/png;base64,") || adresse.starts_with("data:image/jpeg;base64,"));
-    assert_eq!(texte, "Image file: point.png");
-    // Le dossier de travail ne garde rien.
-    assert_eq!(fs::read_dir(d.temp.path().join("copies")).map_or(0, Iterator::count), 0);
-}
-
-#[tokio::test]
 async fn une_image_que_le_modele_ne_peut_pas_voir_ou_pas_lisible_dit_pourquoi() {
     let d = Dossier::new(&[("chat.png", PNG)]);
     assert_eq!(

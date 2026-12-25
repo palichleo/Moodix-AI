@@ -536,64 +536,6 @@ impl<'a> Catalogue<'a> {
         json!({ "here": ici, "none": aucune, "other": autre })
     }
 
-    /// Les longueurs des clips des workflows de ce verbe dont le modèle choisit la durée (`lengths`).
-    pub fn longueurs_du_verbe(&self, nom: &str) -> Vec<Value> {
-        if !taches().contains_key(nom) {
-            return Vec::new();
-        }
-        let suite = nom == "extend_video";
-        let proposes: Vec<&Value> = self.workflows.iter().filter(|w| Self::propose(w)).collect();
-        self.servants(nom, &proposes)
-            .into_iter()
-            .filter(|w| Self::chronometre(w))
-            .filter_map(|workflow| {
-                let spec_famille = champ(champ(self.famille(workflow), "parameters"), "frames");
-                let politique = champ(champ(Some(workflow), "parameters"), "frames");
-                let spec = effectif(politique, spec_famille);
-                let fps = Self::images_par_seconde(workflow);
-                let recouvrement = if suite { self.recouvrement(workflow) } else { 0.0 };
-                let bornes: Vec<f64> = if suite {
-                    self.nombres_d_images(workflow)
-                        .into_iter()
-                        .filter(|c| *c > recouvrement)
-                        .collect()
-                } else {
-                    match spec.get("choices").and_then(Value::as_array) {
-                        Some(choix) => choix
-                            .iter()
-                            .filter_map(Value::as_f64)
-                            .filter(|x| x.is_finite())
-                            .collect(),
-                        None => [spec.get("min"), spec.get("max")]
-                            .into_iter()
-                            .filter_map(fini)
-                            .collect(),
-                    }
-                };
-                let standard = defini(politique, "default")
-                    .or_else(|| defini(spec_famille, "default"))
-                    .and_then(Value::as_f64)
-                    .filter(|s| s.is_finite())?;
-                if bornes.is_empty() {
-                    return None;
-                }
-                let min = bornes.iter().copied().fold(f64::INFINITY, f64::min);
-                let max = bornes.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let standard = if suite {
-                    self.images_pour(workflow, standard / fps, true).ok()?.1
-                } else {
-                    standard / fps
-                };
-                Some(json!({
-                    "name": champ(Some(workflow), "name"),
-                    "min": crate::json::nombre((min - recouvrement) / fps),
-                    "max": crate::json::nombre((max - recouvrement) / fps),
-                    "standard": crate::json::nombre(standard),
-                }))
-            })
-            .collect()
-    }
-
     /// Ce que le Studio montre pour chaque verbe (`studio`).
     pub fn studio(&self, contexte: ContexteStudio<'_>) -> Value {
         let tous: Vec<&Value> = self.workflows.iter().collect();

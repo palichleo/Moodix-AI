@@ -231,16 +231,6 @@ fn le_niveau_de_reflexion_arrive_a_llama_cpp() {
     for (niveau, budget) in [("low", 256), ("medium", 1024), ("retenue", 0)] {
         let mut envoye = corps_pour(json!(niveau));
         assert_eq!(envoye["reasoning_budget_tokens"], budget, "{niveau}");
-        let connexion = corps::Connexion {
-            preset: "openrouter",
-            model: "m",
-            effort: "",
-        };
-        assert!(
-            corps::corps_distant(&envoye, &connexion, false)
-                .get("reasoning_budget_tokens")
-                .is_none()
-        );
         // Sans son budget, c'est la requête de « On ».
         envoye.as_object_mut().unwrap().shift_remove("reasoning_budget_tokens");
         assert_eq!(moodix_agent::json::ecrire(&envoye), moodix_agent::json::ecrire(&avant));
@@ -264,7 +254,7 @@ fn article_de(item: &Value) -> moodix_store::references::Article {
 
 /// Les seules choses ajoutées à la requête du modèle local pour la vue de la réflexion : `"timings_per_token": true` et
 /// `"return_progress": true`, à la fin, pour que llama.cpp dise ses vitesses dans chaque morceau et où il en est de sa
-/// lecture. Un compte des jetons ne les porte pas, et aucun service distant ne les reçoit.
+/// lecture. Un compte des jetons ne les porte pas.
 #[test]
 fn le_moteur_local_dit_ses_vitesses_dans_chaque_morceau_et_rien_d_autre_ne_change() {
     let demande = json!({ "messages": [{ "role": "user", "content": "Bonjour" }], "project": "inbox" });
@@ -286,13 +276,6 @@ fn le_moteur_local_dit_ses_vitesses_dans_chaque_morceau_et_rien_d_autre_ne_chang
         moodix_agent::json::ecrire(&sans),
         r#"{"model":"local","messages":[{"role":"user","content":"Bonjour"}],"stream":true,"stream_options":{"include_usage":true},"temperature":0.7,"top_p":0.95,"top_k":20,"max_tokens":4096,"reasoning_format":"deepseek","chat_template_kwargs":{"enable_thinking":true}}"#
     );
-    let connexion = corps::Connexion {
-        preset: "openrouter",
-        model: "m",
-        effort: "",
-    };
-    let distant = corps::corps_distant(&envoye, &connexion, false);
-    assert!(distant.get("timings_per_token").is_none() && distant.get("return_progress").is_none());
 }
 
 /// Les étapes d'un tour, son bilan et son plan, gardés avec un message de Moodix (`etapes`, `bilan`, `taches`), ne
@@ -325,18 +308,6 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
         moodix_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &avec)),
         moodix_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &sans))
     );
-    let connexion = corps::Connexion {
-        preset: "openrouter",
-        model: "m",
-        effort: "",
-    };
-    let distant = corps::corps_distant(&avec, &connexion, false);
-    assert_eq!(
-        moodix_agent::json::ecrire(&distant),
-        moodix_agent::json::ecrire(&corps::corps_distant(&sans, &connexion, false))
-    );
-    for envoye in [&distant, &avec] {
-        let ecrit = moodix_agent::json::ecrire(envoye);
-        assert!(!ecrit.contains("etapes") && !ecrit.contains("bilan") && !ecrit.contains("taches"));
-    }
+    let ecrit = moodix_agent::json::ecrire(&avec);
+    assert!(!ecrit.contains("etapes") && !ecrit.contains("bilan") && !ecrit.contains("taches"));
 }

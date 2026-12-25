@@ -4,18 +4,12 @@ import {
   LOWEST,
   NARROWEST,
   OPINIONS,
-  ROW,
-  ROW_MAX,
-  ROW_MIN,
-  WHEN_MS,
   facetsOf,
   justify,
   layoutSheet,
   mediaOf,
-  monthOf,
   opinionShown,
   pilesOf,
-  rowOf,
 } from '../public/prises/rangees.mjs';
 import { setupLibrary } from '../public/prises/archives.mjs';
 import { setupGrille } from '../public/prises/grille.mjs';

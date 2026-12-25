@@ -554,11 +554,6 @@ pub fn lire(chemin: &Path) -> Option<Value> {
     plan(&mut source).ok().flatten().and_then(|plan| plan.fiche)
 }
 
-/// La fiche que portent des octets déjà lus.
-pub fn lire_octets(mut octets: &[u8]) -> Option<Value> {
-    plan(&mut octets).ok().flatten().and_then(|plan| plan.fiche)
-}
-
 /// Écrit `fiche` dans le fichier `chemin` (PNG, MP4, WAV ou GLB) à la place de celle qu'il avait. Le fichier est
 /// remplacé d'un seul coup, jamais à moitié écrit. Faux quand il n'est aucun des quatre ou n'est pas formé comme
 /// attendu : il est alors laissé tel quel. Une erreur quand il ne se lit pas (absent) ou ne s'écrit pas.

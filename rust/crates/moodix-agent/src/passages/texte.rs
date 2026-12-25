@@ -22,11 +22,6 @@ pub fn s() -> String {
     format!("[{BLANCS}]")
 }
 
-/// `\S` de JavaScript.
-pub fn non_s() -> String {
-    format!("[^{BLANCS}]")
-}
-
 /// Un motif compilé une fois. Les motifs sont écrits ici, jamais venus de l'extérieur : l'essai
 /// `chaque_motif_se_compile` de chaque module les compile tous.
 #[allow(clippy::expect_used, reason = "motifs constants, compilés par les essais")]
@@ -86,26 +81,6 @@ pub fn couper(texte: &str, n: usize) -> String {
         compte = suivant;
     }
     texte.to_string()
-}
-
-/// `text.slice(a, b)` en unités UTF-16, avec la même règle pour une paire coupée à chaque bout.
-pub fn tranche(texte: &str, debut: usize, fin: usize) -> String {
-    let mut sortie = String::new();
-    let mut compte = 0;
-    for caractere in texte.chars() {
-        let largeur = caractere.len_utf16();
-        let suivant = compte + largeur;
-        if compte >= debut && suivant <= fin {
-            sortie.push(caractere);
-        } else if suivant > debut && compte < fin {
-            sortie.push('\u{FFFD}');
-        }
-        compte = suivant;
-        if compte >= fin {
-            break;
-        }
-    }
-    sortie
 }
 
 /// `text.replace(/\s+/g, ' ')`.
@@ -180,8 +155,6 @@ mod essais {
         assert_eq!(couper("🎬abc", 2), "🎬");
         assert_eq!(couper("🎬abc", 3), "🎬a");
         assert_eq!(couper("été", 10), "été");
-        assert_eq!(tranche("a🎬b", 2, 4), "\u{FFFD}b");
-        assert_eq!(tranche("abcdef", 1, 3), "bc");
     }
 
     #[test]

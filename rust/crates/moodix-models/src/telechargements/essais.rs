@@ -503,10 +503,6 @@ impl Coffre for CoffreEnPanne {
     fn effacer(&self, _cle: NomDeCle) -> Result<(), Probleme> {
         Err(Probleme::interne("trousseau verrouillé"))
     }
-
-    fn lieu(&self) -> moodix_core::coffre::Lieu {
-        moodix_core::coffre::Lieu::Systeme
-    }
 }
 
 /// Comme l'ancien serveur avec un fichier du jeton illisible : sans jeton lu, ce qui manque se dit et ce qui n'en

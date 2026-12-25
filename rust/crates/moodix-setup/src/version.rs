@@ -85,11 +85,6 @@ impl fmt::Display for Version {
     }
 }
 
-/// La version de ce programme (moodix_core::VERSION).
-pub fn courante() -> Option<Version> {
-    Version::lire(moodix_core::VERSION)
-}
-
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -115,6 +110,6 @@ mod essais {
         ] {
             assert_eq!(Version::lire(texte), None, "{texte}");
         }
-        assert!(courante().is_some());
+        assert!(Version::lire(moodix_core::VERSION).is_some());
     }
 }

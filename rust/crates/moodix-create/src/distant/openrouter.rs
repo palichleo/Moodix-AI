@@ -677,7 +677,7 @@ pub async fn envoyer(
                     }],
                     cout: None,
                 })),
-                Reponse::Json(_) | Reponse::Texte(_) | Reponse::Fichier { .. } => Ok(Envoye::Fait(Fait::default())),
+                Reponse::Json(_) | Reponse::Fichier { .. } => Ok(Envoye::Fait(Fait::default())),
             }
         }
     }
@@ -748,7 +748,7 @@ pub async fn suivre(
                         rendu: Rendu::Chemin(chemin),
                         mime,
                     }),
-                    Ok(Reponse::Json(_) | Reponse::Texte(_) | Reponse::Octets { .. }) => {}
+                    Ok(Reponse::Json(_) | Reponse::Octets { .. }) => {}
                     Err(erreur) => {
                         super::rangement::retirer_rendus(&fichiers);
                         return Err(Panne::Service(erreur).faite(cout));

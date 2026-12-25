@@ -6,7 +6,6 @@
 //! et PowerShell, eux, le sont (`processus`).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use base64::Engine as _;
 use moodix_core::{Code, Probleme};
@@ -410,90 +409,10 @@ pub fn ouvrir_lien(adresse: &str) {
     }
 }
 
-/// Le raccourci « Moodix » du Bureau, vers le programme de Moodix. Windows seulement, et seulement là où ce
-/// programme est. Fait par le shell de Windows lui-même (WScript.Shell), qui sait où est le Bureau (déplacé dans
-/// OneDrive, renommé). Les chemins passent par l'environnement de la commande, jamais écrits dedans.
-pub struct Raccourci {
-    pub programme: PathBuf,
-}
-
-const NOM_RACCOURCI: &str = "Moodix.lnk";
-const ETAT_RACCOURCI: &str = "$place = Join-Path ([Environment]::GetFolderPath('Desktop')) $env:MOODIX_SHORTCUT; Write-Output $place; if (Test-Path -LiteralPath $place) { Write-Output 'oui' } else { Write-Output 'non' }";
-const FAIRE_RACCOURCI: &str = "$place = Join-Path ([Environment]::GetFolderPath('Desktop')) $env:MOODIX_SHORTCUT; $link = (New-Object -ComObject WScript.Shell).CreateShortcut($place); $link.TargetPath = $env:MOODIX_PROGRAM; $link.WorkingDirectory = $env:MOODIX_FOLDER; $link.IconLocation = $env:MOODIX_PROGRAM + ',0'; $link.Description = 'Moodix'; $link.Save(); Write-Output $place; if (Test-Path -LiteralPath $place) { Write-Output 'oui' } else { Write-Output 'non' }";
-
 /// `script` pour un PowerShell dont la réponse est lue ici : en UTF-8. Sans cela, il écrit dans la page de code de sa
 /// console, et « C:\Users\Léo » revient abîmé sur presque tous les Windows.
 pub fn script_lu(script: &str) -> String {
     format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; {script}")
-}
-
-impl Raccourci {
-    async fn executer(&self, script: &str) -> Result<(String, bool), String> {
-        let dossier = self.programme.parent().map(Path::to_path_buf).unwrap_or_default();
-        let variables = [
-            ("MOODIX_SHORTCUT".to_string(), NOM_RACCOURCI.to_string()),
-            (
-                "MOODIX_PROGRAM".to_string(),
-                self.programme.to_string_lossy().into_owned(),
-            ),
-            ("MOODIX_FOLDER".to_string(), dossier.to_string_lossy().into_owned()),
-        ];
-        let reponse = crate::commande::executer(
-            "powershell.exe",
-            &[
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                &script_lu(script),
-            ],
-            &variables,
-            Duration::from_secs(15),
-        )
-        .await
-        .ok_or_else(|| "la commande a échoué".to_string())?;
-        let lignes: Vec<&str> = reponse
-            .sortie
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect();
-        let place = lignes.first().copied().unwrap_or_default();
-        if reponse.code != Some(0) || place.is_empty() {
-            return Err(lignes.first().copied().unwrap_or("la commande a échoué").to_string());
-        }
-        Ok((place.to_string(), lignes.get(1) == Some(&"oui")))
-    }
-
-    fn offert(&self) -> bool {
-        cfg!(windows) && self.programme.is_file()
-    }
-
-    /// `{ available, exists }`.
-    pub async fn etat(&self) -> serde_json::Value {
-        if !self.offert() {
-            return serde_json::json!({ "available": false, "exists": false });
-        }
-        // Le Bureau illisible : offert quand même, sa création dira ce qui échoue.
-        let existe = self.executer(ETAT_RACCOURCI).await.is_ok_and(|(_, la)| la);
-        serde_json::json!({ "available": true, "exists": existe })
-    }
-
-    /// Le fait (de nouveau : il pointe alors vers ce dossier) ; où il est.
-    pub async fn faire(&self) -> Result<serde_json::Value, Probleme> {
-        if !self.offert() {
-            return Err(Probleme::new(Code::RaccourciSansProgramme));
-        }
-        let (place, la) = self
-            .executer(FAIRE_RACCOURCI)
-            .await
-            .map_err(|raison| Probleme::new(Code::RaccourciEchoue).avec("raison", raison))?;
-        if !la {
-            return Err(Probleme::new(Code::RaccourciAbsent));
-        }
-        Ok(serde_json::json!({ "available": true, "exists": true, "place": place }))
-    }
 }
 
 #[cfg(test)]

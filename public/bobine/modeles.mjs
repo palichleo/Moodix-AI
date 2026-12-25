@@ -285,5 +285,5 @@ export function setupModeles(b) {
       // (Not kept in this browser: the page keeps it while it lives.)
     }
   }
-  return { limits, familyOf, videoOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir };
+  return { limits, familyOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir };
 }

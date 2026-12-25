@@ -156,18 +156,6 @@ impl Role {
         }
     }
 
-    pub fn depuis(nom: &str) -> Option<Role> {
-        [
-            Role::Source,
-            Role::StartImage,
-            Role::EndImage,
-            Role::Reference,
-            Role::Dialogue,
-        ]
-        .into_iter()
-        .find(|role| role.nom() == nom)
-    }
-
     /// Son nom en français, pour les phrases dites à l'utilisateur (`ROLE_WORDS`) ; une réplique n'en a pas.
     pub fn mots(self) -> &'static str {
         match self {
@@ -420,10 +408,6 @@ impl ModeleDistant {
             .iter()
             .find(|(sien, _)| *sien == verbe)
             .map(|(_, usage)| usage)
-    }
-
-    pub fn usages_json(&self) -> Value {
-        usages_json(&self.usages)
     }
 }
 

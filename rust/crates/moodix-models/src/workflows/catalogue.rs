@@ -108,7 +108,6 @@ impl Etat {
 pub struct Entree {
     pub id: String,
     pub origine: Origine,
-    pub chemin: PathBuf,
     pub workflow: Workflow,
 }
 
@@ -434,7 +433,6 @@ impl Catalogue {
                     } else {
                         Origine::Utilisateur
                     },
-                    chemin: chemin.clone(),
                     workflow,
                 }),
                 Err(erreur) => ecartes.push(format!("Skipped workflow {id}.json: {}", erreur.texte())),
@@ -442,7 +440,7 @@ impl Catalogue {
         }
         let gardes: Vec<String> = entrees.iter().map(|entree| entree.id.clone()).collect();
         let mut pris: Vec<String> = entrees.iter().map(|entree| meme_nom(entree.workflow.nom())).collect();
-        for (id, chemin) in &livres {
+        for (id, _) in &livres {
             let workflow = match originaux.iter().find(|(sien, _)| sien == id).map(|(_, lu)| lu) {
                 Some(Ok(workflow)) => workflow.clone(),
                 Some(Err(erreur)) => {
@@ -478,7 +476,6 @@ impl Catalogue {
             entrees.push(Entree {
                 id: id.clone(),
                 origine: Origine::Livre,
-                chemin: chemin.clone(),
                 workflow: fait,
             });
         }
@@ -487,21 +484,6 @@ impl Catalogue {
             ecartes,
             livres,
         })
-    }
-
-    /// Les workflows tels qu'ils sont écrits, leurs fichiers pas cherchés (`definitions`).
-    pub fn definitions(
-        &self,
-        familles: &Familles,
-        etat: &Etat,
-        versions: Option<&dyn Versions>,
-    ) -> Result<Vec<Workflow>, Probleme> {
-        Ok(self
-            .entrees(familles, etat, versions)?
-            .entrees
-            .into_iter()
-            .map(|entree| entree.workflow)
-            .collect())
     }
 
     /// Le workflow `id` (`read`) ; une création faite avec un « V2 » d'avant nomme `<id>-<12 chiffres>` : c'est

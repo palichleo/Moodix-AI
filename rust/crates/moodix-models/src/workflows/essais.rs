@@ -923,10 +923,11 @@ fn un_workflow_livre_nomme_comme_un_des_siens_devient_v2_et_un_cache_le_reste() 
     autre["name"] = json!(" portrait ");
     fs::write(siens.join("autre.json"), autre.to_string()).unwrap();
     let noms: Vec<String> = catalogue
-        .definitions(&familles, &Etat::default(), None)
+        .entrees(&familles, &Etat::default(), None)
         .unwrap()
+        .entrees
         .iter()
-        .map(|w| w.nom().to_string())
+        .map(|entree| entree.workflow.nom().to_string())
         .collect();
     assert_eq!(noms, ["portrait", "Portrait V2"]);
     let livre = super::lire(
@@ -938,7 +939,7 @@ fn un_workflow_livre_nomme_comme_un_des_siens_devient_v2_et_un_cache_le_reste() 
     let mut etat = Etat::default();
     etat.caches
         .insert("portrait".into(), json!(empreinte(&livre.en_valeur())));
-    assert_eq!(catalogue.definitions(&familles, &etat, None).unwrap().len(), 1);
+    assert_eq!(catalogue.entrees(&familles, &etat, None).unwrap().entrees.len(), 1);
     assert_eq!(catalogue.nombre_caches(&etat).unwrap(), 1);
     assert!(
         Catalogue::montrer_caches(Some(&etat.en_valeur()))

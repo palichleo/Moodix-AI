@@ -81,6 +81,7 @@ fn la_demande_laisse_ce_que_seul_llama_cpp_connait() {
         "max_tokens": 4096,
         "reasoning_format": "deepseek",
         "chat_template_kwargs": { "enable_thinking": true },
+        "reasoning_budget_tokens": 256,
         "timings_per_token": true,
         "return_progress": true,
         "tools": [{ "type": "function", "function": { "name": "create_image", "parameters": {} } }],
@@ -95,6 +96,7 @@ fn la_demande_laisse_ce_que_seul_llama_cpp_connait() {
         "reasoning_format",
         "chat_template_kwargs",
         "max_tokens",
+        "reasoning_budget_tokens",
         "timings_per_token",
         "return_progress",
     ] {

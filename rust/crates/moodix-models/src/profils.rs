@@ -36,13 +36,6 @@ impl Architecture {
         }
     }
 
-    pub fn cle(self) -> &'static str {
-        match self {
-            Architecture::Inkling2 => "inkling2_loop",
-            Architecture::Qwen4 => "qwen4exp",
-        }
-    }
-
     pub fn nom(self) -> &'static str {
         match self {
             Architecture::Inkling2 => "Inkling 2",

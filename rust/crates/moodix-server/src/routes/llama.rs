@@ -143,7 +143,7 @@ async fn installer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         Err(refus) => {
             liberer();
             return Err(match refus {
-                Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::LlamaInstallationEnCours),
+                Refus::Occupe { .. } => Probleme::new(Code::LlamaInstallationEnCours),
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
             }
             .into());

@@ -59,11 +59,8 @@ pub enum Verbe {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lecture {
     Json,
-    Texte,
     /// Les octets, gardés en mémoire (`LIMITE_FICHIER` au plus).
     Octets,
-    /// Du JSON s'il en est, sinon les octets.
-    LesDeux,
     /// Les octets écrits à mesure dans ce fichier (créé ou remplacé), `LIMITE_FICHIER` au plus.
     Fichier(PathBuf),
 }
@@ -130,7 +127,6 @@ impl Appel {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reponse {
     Json(Value),
-    Texte(String),
     Octets {
         octets: Vec<u8>,
         /// Le type annoncé, sans ses paramètres (`video/mp4`).
@@ -150,18 +146,7 @@ impl Reponse {
     pub fn json(self) -> Option<Value> {
         match self {
             Reponse::Json(valeur) => Some(valeur),
-            Reponse::Texte(_) | Reponse::Octets { .. } | Reponse::Fichier { .. } => None,
-        }
-    }
-
-    /// Un en-tête d'une réponse en octets.
-    pub fn entete(&self, nom: &str) -> Option<&str> {
-        match self {
-            Reponse::Octets { entetes, .. } => entetes
-                .iter()
-                .find(|(sien, _)| sien.eq_ignore_ascii_case(nom))
-                .map(|(_, valeur)| valeur.as_str()),
-            Reponse::Json(_) | Reponse::Texte(_) | Reponse::Fichier { .. } => None,
+            Reponse::Octets { .. } | Reponse::Fichier { .. } => None,
         }
     }
 }
@@ -460,13 +445,7 @@ async fn lire(reponse: reqwest::Response, appel: &Appel) -> Result<Reponse, Erre
     }
     match &appel.lecture {
         Lecture::Json => json_de(reponse).await.map(Reponse::Json),
-        Lecture::Texte => reponse
-            .text()
-            .await
-            .map(Reponse::Texte)
-            .map_err(|erreur| ErreurService::Coupe(erreur.without_url().to_string())),
-        Lecture::LesDeux if type_contenu.contains("json") => json_de(reponse).await.map(Reponse::Json),
-        Lecture::Octets | Lecture::LesDeux => {
+        Lecture::Octets => {
             let entetes = reponse
                 .headers()
                 .iter()

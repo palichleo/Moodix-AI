@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAQUETTE_SAID as PAGE_SAID,
-  framesBody,
   framesOf,
   maquetteReason,
   posesOf,

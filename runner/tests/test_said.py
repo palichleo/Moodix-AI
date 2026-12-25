@@ -53,7 +53,7 @@ class SaidTest(unittest.TestCase):
         messages = list(written())
         self.assertGreater(len(messages), 250)
         for place, text in messages:
-            for method in ('generate', 'assemble', 'frames', 'make_scene', 'convert'):
+            for method in ('generate', 'frames', 'make_scene', 'convert'):
                 with self.subTest(place=place, method=method):
                     told = said(ValueError(text), method, job())
                     self.assertTrue(FRENCH.search(told), told)
@@ -62,7 +62,7 @@ class SaidTest(unittest.TestCase):
 
     def test_what_is_written_for_the_user_goes_as_it_is(self):
         kept = [text for _, text in written() if re.search('[éèêàç’«]', text)]
-        self.assertGreater(len(kept), 80)
+        self.assertGreater(len(kept), 70)
         for text in kept:
             with self.subTest(text=text):
                 self.assertEqual(said(ValueError(text), 'generate', job()), text)
@@ -112,7 +112,7 @@ class SaidTest(unittest.TestCase):
         ):
             with self.subTest(error=error):
                 self.assertEqual(said(error, 'generate', job()), ENGINE)
-        self.assertIn('Le film', said(RuntimeError('boom'), 'assemble', {}))
+        self.assertIn('Les images de cette vidéo', said(RuntimeError('boom'), 'frames', {}))
 
     def test_what_the_system_refuses_says_what_to_do(self):
         self.assertIn('Le disque est plein', said(OSError(28, 'No space left on device'), 'generate', job()))

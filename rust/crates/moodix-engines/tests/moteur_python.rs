@@ -392,7 +392,7 @@ async fn une_demande_derriere_une_longue_attend_son_tour() {
     let moteur = demarre("normal").await;
     let lui = pid(&moteur).await;
     let film = Box::pin(moteur.demander(
-        Methode::Assemble,
+        Methode::Generate,
         json!({ "attente": 5000 }),
         OptionsDemande {
             delai: Some(AU_PLUS),
@@ -406,7 +406,7 @@ async fn une_demande_derriere_une_longue_attend_son_tour() {
     let Either::Left((film, liberation)) = futures_util::future::select(film, liberation).await else {
         panic!("le film d'abord, la libération ensuite");
     };
-    assert_eq!(film.unwrap()["method"], "assemble");
+    assert_eq!(film.unwrap()["method"], "generate");
     assert_eq!(liberation.await.unwrap()["released"], json!(true));
     assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
     // Son tour venu, son délai tient : dépassé, le moteur est arrêté.
@@ -429,7 +429,7 @@ async fn un_film_occupe_le_moteur() {
     assert!(!moteur.etat().busy);
     let film = {
         let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 3000 }))).await })
+        tokio::spawn(async move { demander(&moteur, (Methode::Generate, json!({ "attente": 3000 }))).await })
     };
     attendre_occupe(&moteur).await;
     let refus = demander(&moteur, (Methode::Generate, json!({}))).await.unwrap_err();
@@ -450,17 +450,17 @@ async fn une_demande_arretee_dans_la_file_la_quitte() {
     let lui = pid(&moteur).await;
     let film = {
         let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 3000 }))).await })
+        tokio::spawn(async move { demander(&moteur, (Methode::Generate, json!({ "attente": 3000 }))).await })
     };
     attendre_occupe(&moteur).await;
     let annulation = Annulation::new();
     let verification = deposer(moteur.demander(Methode::Preflight, json!({}), annulable(&annulation))).await;
     annulation.annuler();
     assert_eq!(verification.await.unwrap_err().code, Code::GenerationArretee);
-    assert_eq!(film.await.unwrap().unwrap()["method"], "assemble");
+    assert_eq!(film.await.unwrap().unwrap()["method"], "generate");
     assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
     let vus = demander(&moteur, avec(json!({ "essai": "vus" }))).await.unwrap();
-    assert_eq!(vus["seen"], json!(["diagnostics", "assemble", "diagnostics", "vus"]));
+    assert_eq!(vus["seen"], json!(["diagnostics", "generate", "diagnostics", "vus"]));
     assert!(moteur.instantane().inactif);
     moteur.fermer().await;
 }
@@ -479,15 +479,15 @@ async fn ce_qui_attendait_va_au_moteur_qui_revient() {
         })
     };
     attendre_occupe(&moteur).await;
-    let film = deposer(demander(&moteur, (Methode::Assemble, json!({ "attente": 10 })))).await;
+    let lecture = deposer(demander(&moteur, (Methode::Frames, json!({ "attente": 10 })))).await;
     annulation.annuler();
     assert_eq!(creation.await.unwrap().unwrap_err().code, Code::GenerationArretee);
-    let film = tokio::time::timeout(AU_PLUS, film).await.unwrap();
-    assert_eq!(film.unwrap()["method"], "assemble");
+    let lecture = tokio::time::timeout(AU_PLUS, lecture).await.unwrap();
+    assert_eq!(lecture.unwrap()["method"], "frames");
     assert_ne!(pid(&moteur).await, ancien);
-    // Le moteur neuf a reçu le film, jamais la création.
+    // Le moteur neuf a reçu la lecture, jamais la création.
     let vus = demander(&moteur, avec(json!({ "essai": "vus" }))).await.unwrap();
-    assert_eq!(vus["seen"], json!(["assemble", "diagnostics", "vus"]));
+    assert_eq!(vus["seen"], json!(["frames", "diagnostics", "vus"]));
     moteur.fermer().await;
 }
 
@@ -495,7 +495,7 @@ async fn la_fermeture_repond_a_tout() {
     let moteur = demarre("normal").await;
     let film = {
         let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 60000 }))).await })
+        tokio::spawn(async move { demander(&moteur, (Methode::Generate, json!({ "attente": 60000 }))).await })
     };
     attendre_occupe(&moteur).await;
     let derriere = deposer(moteur.liberer(None, None)).await;
@@ -558,7 +558,7 @@ async fn arreter_le_moteur_arrete_ce_qu_il_a_lance() {
         tokio::spawn(async move {
             moteur
                 .demander(
-                    Methode::Assemble,
+                    Methode::Generate,
                     json!({ "essai": "enfant", "attente": 60000 }),
                     options,
                 )
@@ -615,6 +615,27 @@ fn windows_ou_linux() -> Systeme {
     }
 }
 
+/// Une création, comme `moodix-create` la fait : sa place prise dans la file (sa carte et le moteur, seuls), rendue avec
+/// la réponse.
+async fn creer(
+    service: &MoteurPython,
+    file: &Arc<File>,
+    travail: Value,
+    annulation: Option<Annulation>,
+) -> Result<Value, moodix_core::Probleme> {
+    let demande = Demande::new(
+        Genre::Creation,
+        &[(Lieu::Carte(0), Acces::Seul), (Lieu::MoteurCreation, Acces::Seul)],
+        true,
+    );
+    let place = file.prendre(demande, Politique::Attendre).await.unwrap();
+    let reponse = service
+        .generer(travail, Some(place.annulation().clone()), annulation, None)
+        .await;
+    drop(place);
+    reponse
+}
+
 async fn la_creation_suivante_attend_que_la_carte_soit_rendue() {
     let dossier = tempfile::tempdir().unwrap();
     let (service, file) = service(windows_ou_linux(), true, dossier.path());
@@ -628,18 +649,14 @@ async fn la_creation_suivante_attend_que_la_carte_soit_rendue() {
     assert!(config["outputRoot"].as_str().unwrap().ends_with("sorties"));
     let annulation = Annulation::new();
     let a = {
-        let (service, annulation) = (service.clone(), annulation.clone());
-        tokio::spawn(async move {
-            service
-                .creer(json!({ "essai": "pendre" }), 0, Some(annulation), None)
-                .await
-        })
+        let (service, file, annulation) = (service.clone(), file.clone(), annulation.clone());
+        tokio::spawn(async move { creer(&service, &file, json!({ "essai": "pendre" }), Some(annulation)).await })
     };
     attendre_occupe(service.moteur()).await;
     let b = {
-        let service = service.clone();
+        let (service, file) = (service.clone(), file.clone());
         tokio::spawn(async move {
-            let reponse = service.creer(json!({ "seed": 7 }), 0, None, None).await;
+            let reponse = creer(&service, &file, json!({ "seed": 7 }), None).await;
             (reponse, processus::vivant(premier))
         })
     };

@@ -78,7 +78,7 @@ async fn envoyer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         .prendre(demande, moodix_core::file::Politique::SiLibre)
         .await
         .map_err(|refus| match refus {
-            Refus::Occupe { .. } | Refus::Annule | Refus::Fermee => Probleme::new(Code::ApplicationOccupee),
+            Refus::Occupe { .. } | Refus::Fermee => Probleme::new(Code::ApplicationOccupee),
         })?;
     let nom = js::decoder_uri(entete(&entetes, "x-resource-name").unwrap_or_default())
         .ok_or_else(|| Probleme::new(Code::NomFichierInvalide))?;

@@ -3,7 +3,6 @@
  * se sert (composants/, fenetre/). On y cherche et on y presse comme dans la vraie : par le nom, le rôle, le texte.
  */
 const chaine = valeur => String(valeur ?? '');
-const camel = nom => nom.replace(/-(\w)/g, (_, lettre) => lettre.toUpperCase());
 
 class Element {
   constructor(balise) {

@@ -746,11 +746,7 @@ impl Suivi for SuiviDuProgramme {
                 };
                 (self.parcours.avancee(travail, modele))(fait, total, detail);
             }
-            EtatTravail::Attente
-            | EtatTravail::Pret { .. }
-            | EtatTravail::PlusTard { .. }
-            | EtatTravail::Impossible { .. }
-            | EtatTravail::Echec { .. } => {}
+            EtatTravail::Pret { .. } => {}
         }
     }
 

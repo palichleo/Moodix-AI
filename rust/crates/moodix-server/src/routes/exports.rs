@@ -421,7 +421,6 @@ async fn exporter_le_film(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     moodix_media::assemblage::assembler(
         &assemblage,
         &dossier.join(&nom),
-        moodix_media::assemblage::Ecriture::Neuf,
         &moodix_media::assemblage::Travail {
             ffmpeg: &ffmpeg,
             travail: &travail,

@@ -1,6 +1,11 @@
 use super::*;
 use std::path::PathBuf;
 
+/// La règle pour une adresse que la conversation n'a pas vue.
+fn decider(niveau: Niveau, demande: &Demande, retenus: &[Retenu]) -> Decision {
+    decider_vu(niveau, demande, retenus, false)
+}
+
 fn commande(texte: &str, lieu: Lieu) -> Demande {
     Demande {
         outil: "shell".into(),

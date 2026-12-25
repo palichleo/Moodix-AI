@@ -139,12 +139,8 @@ pub enum Precision {
 
 /// Un modèle de chat, d'où qu'il réponde. Les appels rendent la main dès que l'arrêt est donné.
 pub trait Fournisseur: Send + Sync {
-    /// Les modèles proposés, pour les choisir.
-    fn modeles<'a>(&'a self, annulation: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>>;
     /// La réponse à une demande : ses mots, sa réflexion, son appel d'outil, sa fin et son usage.
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>>;
     /// Ce que le corps occupe du contexte.
     fn compter<'a>(&'a self, corps: &'a Value) -> BoxFuture<'a, Result<Compte, Echec>>;
-    /// Si les images vont avec les messages.
-    fn voit_les_images(&self) -> bool;
 }

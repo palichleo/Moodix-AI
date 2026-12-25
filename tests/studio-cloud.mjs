@@ -2,21 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FROM_COMPUTER,
-  ONE_AT_A_TIME,
   cloudAlternative,
-  cloudGo,
-  cloudGoTip,
   cloudMismatch,
-  cloudNote,
-  cloudOption,
-  cloudPrice,
   cloudRefusal,
-  cloudShapeHeld,
-  cloudSizing,
-  cloudTake,
-  cloudTriesHeld,
-  cloudWanted,
-  draftPrice,
 } from '../public/studio-cloud.mjs';
 
 test('le garde-fou du Studio : ce qui est dans les cases, et un modèle qui sait le faire', () => {

@@ -170,19 +170,3 @@ fn powershell_rend_un_nom_accentue_quelle_que_soit_la_page_de_sa_console() {
     assert_ne!(lire(script), NOM);
     assert_eq!(lire(&script_lu(script)), NOM);
 }
-
-#[tokio::test]
-async fn le_raccourci_n_est_offert_que_la_ou_est_le_programme() {
-    let dossier = tempfile::tempdir().unwrap();
-    let absent = Raccourci {
-        programme: dossier.path().join("Moodix.exe"),
-    };
-    assert_eq!(
-        absent.etat().await,
-        serde_json::json!({ "available": false, "exists": false })
-    );
-    assert_eq!(
-        absent.faire().await.map_err(|p| p.code),
-        Err(Code::RaccourciSansProgramme)
-    );
-}

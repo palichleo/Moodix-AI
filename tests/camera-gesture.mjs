@@ -15,7 +15,6 @@ import {
   cameraSpeedOver,
 } from '../public/camera.mjs';
 import {
-  BALL_BOUNDS,
   angleOfPose,
   ballAs,
   ballFor,

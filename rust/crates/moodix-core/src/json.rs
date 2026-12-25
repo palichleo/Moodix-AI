@@ -301,11 +301,6 @@ fn canonique_dans(valeur: &Value, sortie: &mut String) {
     }
 }
 
-/// Un objet vide.
-pub fn objet() -> Value {
-    Value::Object(Map::new())
-}
-
 /// La longueur d'un texte comme JavaScript la compte (`text.length`, en unités UTF-16).
 pub fn longueur(texte: &str) -> usize {
     texte.encode_utf16().count()

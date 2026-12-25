@@ -126,24 +126,6 @@ class FakeNode {
   }
   setSelectionRange() {}
 }
-/** A key pressed where the focus is: the page first (capture), then from the element up. */
-function press(page, key) {
-  const event = {
-    key,
-    target: page.activeElement ?? page.body,
-    stopped: false,
-    preventDefault() {},
-    stopPropagation() {
-      this.stopped = true;
-    },
-  };
-  const chain = [];
-  for (let at = event.target; at; at = at.parent) chain.push(at);
-  for (const at of [...chain].reverse())
-    for (const { listener, capture } of at.listeners.keydown ?? []) if (capture && !event.stopped) listener(event);
-  for (const at of chain)
-    for (const { listener, capture } of at.listeners.keydown ?? []) if (!capture && !event.stopped) listener(event);
-}
 /**
  * The pill of the bar of the chat, « Modèle Medium ⌄ », in a page of its own; `options()` answers
  * /api/remote/options. (Its window: tests/model-menu.mjs.)

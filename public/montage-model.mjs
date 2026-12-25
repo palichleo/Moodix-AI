@@ -1126,7 +1126,7 @@ export function waveMask(levels, { rate = 12, from = 0, to = (levels?.length ?? 
 
 /**
  * (0.6.459) Which of the `frames` pictures of the strip of a take `seconds` long is shown at its second `time`: the
- * strip holds the picture at the middle of each share of the clip (runner/video/film.py). -1 without a strip.
+ * strip holds the picture at the middle of each share of the clip (moodix-media, film.rs). -1 without a strip.
  */
 export function frameAt(time, seconds, frames) {
   if (!(frames > 0)) return -1;

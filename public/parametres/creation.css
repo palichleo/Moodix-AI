@@ -2,7 +2,6 @@
 /* Le titre et son « ? » sur une ligne, le reste dessous. */
 #settings {
   --mx-rule: color-mix(in srgb, var(--ivoire) 6%, transparent);
-  --mx-edge: color-mix(in srgb, var(--ivoire) 14%, transparent);
   --mx-well: color-mix(in srgb, var(--room-shade) 32%, transparent);
   --mx-field: color-mix(in srgb, var(--room-shade) 45%, transparent);
   --mx-row: 41px;
@@ -63,7 +62,7 @@
   text-align: left;
 }
 #settings .reg-creation .champ-bout:disabled {
-  color: var(--gris-3, var(--gris-2));
+  color: var(--gris-2);
   opacity: 0.55;
   cursor: default;
 }

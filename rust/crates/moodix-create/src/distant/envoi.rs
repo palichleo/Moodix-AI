@@ -214,7 +214,7 @@ impl Distant {
             .await
             .map_err(|refus| match refus {
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
-                Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::CloudCreationEnCours),
+                Refus::Occupe { .. } => Probleme::new(Code::CloudCreationEnCours),
             })?;
         let eveil = self.options.eveil.garder();
         let (proposition, avant) = {

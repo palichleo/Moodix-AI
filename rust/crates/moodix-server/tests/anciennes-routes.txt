@@ -7,10 +7,6 @@ POST /api/history/title
 POST /api/studio/enrich
 POST /api/montages/describe
 POST /api/montages/arrange
-POST /api/gallery/analysis
-POST /api/gallery/review
-POST /api/gallery/read
-POST /api/resources/read
 GET /api/remote
 GET /api/remote/options
 POST /api/remote/provider
@@ -39,7 +35,6 @@ POST /api/tools/execute
 POST /api/tools/cancel
 POST /api/tools/revise
 POST /api/tools/again
-POST /api/tools/series
 POST /api/tools/remake
 POST /api/tools/animate
 POST /api/tools/recover

@@ -126,8 +126,6 @@ pub trait Creations: Send + Sync {
     }
     /// Les copies réduites d'une prise d'une session d'avant, refaites d'après ses fichiers (`remakeOutputCopy`).
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()>;
-    /// Les copies réduites d'une prise pour le modèle (faites par la page, sinon ici) : rien quand il n'y en a pas.
-    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>>;
     /// Les copies réduites des images que l'utilisateur a jointes, par nom de fichier, quand aucune page ne les donne : un tour
     /// lancé par le serveur.
     fn copies_jointes<'a>(
@@ -243,10 +241,6 @@ impl Creations for SansCreations {
 
     fn refaire_les_copies<'a>(&'a self, _conversation: &'a str, _id: &'a str) -> BoxFuture<'a, ()> {
         async {}.boxed()
-    }
-
-    fn copies<'a>(&'a self, _conversation: &'a str, _fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
-        async { Vec::new() }.boxed()
     }
 
     fn planche(&self, _prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {

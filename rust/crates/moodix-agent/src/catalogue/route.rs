@@ -43,7 +43,6 @@ pub struct Origine {
 #[derive(Debug, Clone)]
 pub struct EntreeLaissee {
     pub role: String,
-    pub rang: usize,
     pub pourquoi: Laissee,
     pub source: Map<String, Value>,
     /// Ce que sa bulle dit (`why`).
@@ -79,7 +78,7 @@ pub struct OptionsRoute<'a> {
 struct Candidat {
     references: Vec<Map<String, Value>>,
     vides: usize,
-    laissees: Vec<(String, usize, Laissee, Map<String, Value>)>,
+    laissees: Vec<(String, Laissee, Map<String, Value>)>,
     prises: usize,
     complete: i64,
 }
@@ -382,7 +381,7 @@ impl Catalogue<'_> {
         struct Meilleur<'w> {
             workflow: &'w Value,
             references: Vec<Map<String, Value>>,
-            laissees: Vec<(String, usize, Laissee, Map<String, Value>)>,
+            laissees: Vec<(String, Laissee, Map<String, Value>)>,
             rang: Vec<i64>,
             deplacee: bool,
         }
@@ -455,7 +454,7 @@ impl Catalogue<'_> {
                                     .and_then(|(_, liste)| liste.get(l.rang))
                                     .cloned()
                                     .unwrap_or_default();
-                                (l.role.clone(), l.rang, l.pourquoi, source)
+                                (l.role.clone(), l.pourquoi, source)
                             })
                             .collect();
                         let vides = liste(Some(workflow), "references").len() - placement.placees.len();
@@ -611,11 +610,10 @@ impl Catalogue<'_> {
                 Vec::new()
             };
             let autres = ou_liste(&preneurs);
-            for (role, rang, pourquoi, source) in meilleur.laissees {
+            for (role, pourquoi, source) in meilleur.laissees {
                 let dit_ = self.pourquoi_laissee(workflow, nom, &role, pourquoi, nom_du_workflow, &autres);
                 laissees.push(EntreeLaissee {
                     role,
-                    rang,
                     pourquoi,
                     source,
                     dit: dit_,

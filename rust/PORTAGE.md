@@ -209,8 +209,8 @@ clip de LTX avec son, ajusté, volume 0,8, une image de 3 s, un trou de 1,5 s pu
 volume 0,4) ; B (576 × 1024, 9:16, filigrane « eclipse-nom », un clip MiniMax vertical avec son à volume 1,2, un plan
 qui porte déjà un filigrane, une image remplie, de la pluie) ; C (1920 × 1088, filigrane « eclipse », six prises de
 1,063 s alternées, la dérive de 0.6.196, deux sons) ; D (512 × 512, un plan très détaillé, volume 1,5). L'ancien export :
-`runner/video/montage.py` avec le FFmpeg 7.1 d'imageio, au processeur. Le nouveau : `assembler` (exemple
-`cargo run -p moodix-media --example assembler`).
+`runner/video/montage.py` avec le FFmpeg 7.1 d'imageio, au processeur. Le nouveau : un petit
+programme de comparaison, retiré le 25/12.
 
 | Bobine | Images (ancien = nouveau) | Durée | Avec le FFmpeg 7.1 de l'ancien | Avec FFmpeg 7.0.2 (système) | NVENC (RTX 4070 SUPER), SSIM par plan | PSNR NVENC par plan |
 |---|---|---|---|---|---|---|

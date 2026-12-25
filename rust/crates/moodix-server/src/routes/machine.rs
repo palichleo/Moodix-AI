@@ -177,7 +177,7 @@ async fn choisir_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
         )
         .await
         .map_err(|refus| match refus {
-            Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::ChoixFichierEnCours),
+            Refus::Occupe { .. } => Probleme::new(Code::ChoixFichierEnCours),
             Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
         })?;
     let donne = match corps.get("initialPath") {

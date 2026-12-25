@@ -791,7 +791,6 @@ async fn un_refus_passager_ne_laisse_plus_la_force_de_cote_jusqu_a_la_fermeture(
     assert_eq!(demander().await, [Some("medium".to_string())]);
     // Le contexte d'un modèle distant : estimé.
     assert_eq!(chat.compter(&corps).await.unwrap().precision, crate::Precision::Rough);
-    assert!(!chat.voit_les_images());
 }
 
 #[test]

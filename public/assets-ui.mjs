@@ -140,6 +140,5 @@ export function setupAssets({
       items
         .filter(item => (item.project || 'inbox') === project && item.ready)
         .sort((a, b) => a.reference - b.reference),
-    hasDraft: () => false,
   };
 }

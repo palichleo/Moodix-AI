@@ -92,7 +92,7 @@ pub(super) async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<ChatTenu, 
                 par: Genre::ReponseChat | Genre::DemandeChat,
             } => Probleme::new(Code::DistantReponseEnCours),
             Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
-            Refus::Occupe { .. } | Refus::Annule => Probleme::new(autre),
+            Refus::Occupe { .. } => Probleme::new(autre),
         })?;
     tenu.place = Some(place);
     Ok(tenu)

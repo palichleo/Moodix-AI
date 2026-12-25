@@ -117,13 +117,6 @@ pub fn cartes_nommees(lues: &[CarteLue]) -> Vec<Carte> {
         .collect()
 }
 
-/// Une carte choisie, nommée là où elle n'est plus.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CarteGardee {
-    pub name: String,
-    pub memory: f64,
-}
-
 /// Les choix gardés (`gpus` des préférences) : chaque ligne Automatique, le processeur, toutes, ou une carte.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Choix {
@@ -308,16 +301,6 @@ impl Placement {
             Ligne::Llm => &self.llm,
         }
     }
-}
-
-/// Ce que Moodix prend de lui-même pour chaque ligne (`automatic`) : la génération sur la plus grande carte qui
-/// peut générer ; le LLM local sur la plus petite autre carte qui le tient (sinon celle de la génération si elle
-/// le tient, sinon toutes) ; la génération ailleurs par défaut, le LLM sur toutes (ou la plus grande s'il y
-/// tient) ; une carte : elle, pour les deux ; aucune carte qui peut générer : le processeur.
-pub fn automatique(contexte: &Contexte) -> Placement {
-    let generation = generation_automatique(contexte);
-    let llm = llm_automatique(contexte, &generation);
-    Placement { generation, llm }
 }
 
 /// La génération en Automatique : la plus grande carte qui peut générer (le processeur sans elle) ; rien quand elle

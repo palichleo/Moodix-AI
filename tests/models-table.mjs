@@ -8,10 +8,8 @@ import {
   filesOf,
   licenseOf,
   nameOf,
-  purposesOf,
   rowsOf,
   saidSentence,
-  stateOf,
 } from '../public/models-table.mjs';
 
 test('a usage no model makes here is off, with its reason, and no chip', () => {

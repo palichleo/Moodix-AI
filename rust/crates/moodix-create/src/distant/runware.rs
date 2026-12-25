@@ -717,7 +717,7 @@ pub async fn resultat(
                 }],
                 cout,
             }),
-            Ok(Reponse::Json(_) | Reponse::Texte(_) | Reponse::Octets { .. }) => Ok(Fait {
+            Ok(Reponse::Json(_) | Reponse::Octets { .. }) => Ok(Fait {
                 fichiers: Vec::new(),
                 cout,
             }),

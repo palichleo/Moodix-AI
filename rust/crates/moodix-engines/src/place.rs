@@ -22,7 +22,7 @@ impl DansLaFile {
             .prendre(Demande::new(genre, &[(lieu, Acces::Seul)], false), Politique::Attendre)
             .await
             .map_err(|refus| match refus {
-                Refus::Fermee | Refus::Annule | Refus::Occupe { .. } => Probleme::new(fermee),
+                Refus::Fermee | Refus::Occupe { .. } => Probleme::new(fermee),
             })
     }
 

@@ -63,17 +63,9 @@ impl<'a> Curseur<'a> {
         Ok(&self.octets[debut..self.position])
     }
 
-    pub fn u8(&mut self) -> Result<u8, Faute> {
-        Ok(self.morceau(1)?[0])
-    }
-
     pub fn u32(&mut self) -> Result<u32, Faute> {
         let octets = self.morceau(4)?;
         Ok(u32::from_le_bytes([octets[0], octets[1], octets[2], octets[3]]))
-    }
-
-    pub fn i32(&mut self) -> Result<i32, Faute> {
-        Ok(self.u32()?.cast_signed())
     }
 
     /// Un nombre de 64 bits tel quel.

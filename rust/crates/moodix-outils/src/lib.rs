@@ -33,8 +33,7 @@
 //! - `web` : le web pour l'agent : lire une page (`webfetch`, `web::lire`), une page devenue texte (`web::page`),
 //!   chercher (`websearch`, `web::chercher`).
 //!
-//! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-media` (la copie réduite
-//! d'une image).
+//! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-net` (le web).
 
 pub mod accord;
 pub mod apercu;
