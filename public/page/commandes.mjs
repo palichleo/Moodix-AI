@@ -260,7 +260,7 @@ export function commandes(moodix) {
       if (jobBefore && state.status.toolJob?.id !== jobBefore) state.onTakeDone?.();
       // The generation engine has just become ready: the Studio reads again what it offers. (0.6.503) Or it changed
       // otherwise: installed by the « Télécharger » of a model (« Préparation du moteur »), started, stopped or failed
-      // on the way. The Studio says so, and « Reprendre » waits while it starts (studio.mjs, engineStarts): it said what
+      // on the way. The Studio says so, and « Reprendre » waits while it starts (studio/moteur.mjs, engineStarts): it said what
       // it had read before, the engine stopped. (Not a worker coming back after a take stopped: nothing changes then.)
       const runner = state.status.runner;
       if (runner?.state !== runnerBefore && (runner?.state === 'ready' || !runner?.recovering)) {

@@ -82,6 +82,10 @@ export function corbeille(moodix) {
 Ce qui n'a besoin de rien de la page est exporté tel quel, à côté. Un essai donne à une partie ce qu'elle reçoit
 (`assembler`, `tests/fixtures/moodix.mjs`) ; il ne lit jamais son texte. `tests/parties.mjs` : rien n'est demandé qui n'existe pas.
 
+Le Studio est rangé de la même manière : `studio.mjs` pose ses parties (`studio/`, un dossier par domaine : `ecran/`, `saisie/`,
+`regler/`, `camera/`, `suite/`, `creation/`, `prises/`, `bobine/`, `moodix/`), qui se donnent `studio`. Ce que plusieurs changent est
+dans `etat` ; ce qu'une seule change reste chez elle. Ses mots sont dans `studio/mots.mjs`, ses calculs dans `studio/valeurs.mjs`.
+
 ## Ajouter un lieu
 
 1. `lieu/lieu.mjs` et `lieu/lieu.css` ; la racine porte `.neuf` et une classe à lui, et tout son CSS part de cette classe

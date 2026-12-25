@@ -765,7 +765,7 @@
 .colonne .studio-cast-said b {
   font-weight: 500;
 }
-/* Un long prompt s'efface en bas tant qu'il en reste (studio.mjs, moreBelow). */
+/* Un long prompt s'efface en bas tant qu'il en reste (regler/champs.mjs, moreBelow). */
 .colonne .studio-prompt-field > textarea.is-more {
   mask-image: linear-gradient(#000 calc(100% - 34px), transparent);
 }

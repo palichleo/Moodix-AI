@@ -600,14 +600,14 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     // « Chercher une prise »: the words of its boxes when it has some (layoutOf, the line before).
     ['montage-model.mjs', ': record?.prompt,'],
     // Opened again in the Studio: boxes.adopt, on the next line, puts the caption in the field.
-    ['studio.mjs', "prompt: String(record.prompt ?? ''), before: null"],
+    ['studio/prises/reprendre.mjs', "prompt: String(record.prompt ?? ''), before: null"],
     // A proposal: read on its next line (readLayoutPrompt), its caption put in the field and its boxes on the piece.
-    ['studio.mjs', "prompt: String(plan.prompt ?? request.args?.prompt ?? ''),"],
+    ['studio/valeurs.mjs', "prompt: String(plan.prompt ?? request.args?.prompt ?? ''),"],
     // What the Studio sends and changes, not what it shows.
-    ['studio.mjs', 'delete args.prompt;'],
-    ['studio.mjs', 'if (laid) args.prompt = laid;'],
+    ['studio/creation/demande.mjs', 'delete args.prompt;'],
+    ['studio/creation/demande.mjs', 'if (laid) args.prompt = laid;'],
     // The name of the conversation: conversationTitle (transcript.mjs) reads its caption.
-    ['studio.mjs', "onWork(conversationId, wanted.args?.prompt ?? '')"],
+    ['studio/creation/creer.mjs', "onWork(conversationId, wanted.args?.prompt ?? '')"],
   ];
   const helpers = /\blayout(?:Caption|Said|Title|Count|Of|Record|Call)\(|\breadLayoutPrompt\(|\btakeBoxes\(/,
     folder = new URL('../public/', import.meta.url),

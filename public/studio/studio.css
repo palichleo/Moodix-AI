@@ -74,7 +74,7 @@
   )::-webkit-scrollbar {
   display: none;
 }
-/* Le Studio tenu par le travail d'une autre conversation : qui le tient, et comment y revenir (studio.mjs, awayPanel). */
+/* Le Studio tenu par le travail d'une autre conversation : qui le tient, et comment y revenir (ecran/dessiner.mjs, awayPanel). */
 .studio-away {
   display: flex;
   flex: 1 1 auto;

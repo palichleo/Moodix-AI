@@ -79,7 +79,7 @@ const PLACES = {
     host: field => field.closest?.('.studio-prompt-field') ?? null,
     tip: 'Dicter le prompt',
   },
-  // (0.6.552) The answer to the question of Moodix AI, over « Générer » in the Studio (studio.mjs, askBox).
+  // (0.6.552) The answer to the question of Moodix AI, over « Générer » in the Studio (studio/moodix/repondre.mjs, askBox).
   ask: {
     field: '#studio-ask-words',
     host: field => field.closest?.('.studio-ask-field') ?? null,

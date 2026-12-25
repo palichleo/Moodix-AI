@@ -135,7 +135,8 @@ Ce qui change, décidé :
   `index.html` à `/` seulement, les licences (`.txt`, `.LICENSE`) non ; plus de liste à tenir dans le serveur. Les
   fichiers sont lus au lancement et gardés : la page reste celle du serveur jusqu'à son arrêt.
 - `public/app.js` ne fait que brancher : l'état de la page, ses parties (un module par domaine, `moodix`) et ce qu'elle donne à chaque
-  lieu. La règle est dans `public/LISEZ-MOI.md`, « Les parties de la page » ; `tests/parties.mjs` la tient.
+  lieu. `public/studio.mjs` fait de même pour le Studio (`studio`, son état dans `etat`). La règle est dans `public/LISEZ-MOI.md`,
+  « Les parties de la page » ; `tests/parties.mjs` la tient.
 - **Une demande reçue va au bout, même lâchée par sa page, comme avec Node.** hyper abandonne la future d'une demande
   dont la connexion se ferme (page rechargée, fermée), à n'importe quel `.await` : une création restait « checking »
   en tenant la carte, un export perdait son film. Chaque demande est donc traitée dans sa propre tâche

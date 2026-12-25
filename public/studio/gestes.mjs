@@ -78,7 +78,7 @@ export function gestesDuStudio(moodix) {
     const chat = state.view === 'chat' || document.body.dataset.chat === 'open',
       studio = !chat && (action === 'animate' || action === 'extend');
     // (0.6.596) The take shown in the viewer, not the first of its run: the second picture of a batch was animated
-    // as its first. The Studio reads it as `outputIndex` (public/studio.mjs, outputSource).
+    // as its first. The Studio reads it as `outputIndex` (tenue.mjs, outputSource).
     record = indexed(record, index);
     if (studio && state.view === 'studio') return void actInStudio(record, action);
     // (0.6.260) Agrandir and Interpoler go to the Studio: not through the Chat (shown for a moment between the

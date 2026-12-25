@@ -192,7 +192,7 @@ export function registre(moodix) {
    * The take of the Chat being made in the conversation of the work (0.6.96), as its frame tells it
    * (chat/creations/): its request, its step, its fraction, its picture so far, how long it has
    * been in the making as the server counts it (`time`, 0.6.93); `running` once the generator has it,
-   * `ended` once over. The Studio of that conversation, its other view, shows it (studio.mjs, watch).
+   * `ended` once over. The Studio of that conversation, its other view, shows it (studio/moodix/suivre.mjs, watch).
    */
   function chatTake(event) {
     // (21/12) Celle d'une réponse : dans le tour de sa conversation.

@@ -264,7 +264,7 @@ test('a character replaced in a video: its model among the videos, a video and a
 });
 
 test('the page module loads and offers the sizes of a format', async () => {
-  const { sizeChoices } = await import('../public/studio.mjs');
+  const { sizeChoices } = await import('../public/studio/valeurs.mjs');
   const limits = { width: { min: 256, max: 2048, multipleOf: 32 }, height: { min: 256, max: 2048, multipleOf: 32 } };
   const { sizes, nearest } = sizeChoices({ limits }, '16:9', 768 * 448);
   assert.ok(sizes.length > 2);
@@ -423,7 +423,7 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
 });
 
 test('the format frame keeps the ratio and fits its box, wide or tall', async () => {
-  const { frameSize } = await import('../public/studio.mjs');
+  const { frameSize } = await import('../public/studio/valeurs.mjs');
   const box = { width: 264, height: 176 };
   assert.deepEqual(frameSize(16 / 9, box), { width: 264, height: 149 });
   assert.deepEqual(frameSize(9 / 16, box), { width: 99, height: 176 });
@@ -436,7 +436,7 @@ test('the format frame keeps the ratio and fits its box, wide or tall', async ()
 });
 
 test('a proposal of Moodix AI read in the Studio’s terms, with what the assistant may change', async () => {
-  const { proposedValues } = await import('../public/studio.mjs');
+  const { proposedValues } = await import('../public/studio/valeurs.mjs');
   const offered = [
     { id: 'ltx', name: 'LTX 2.5', settings: [] },
     { id: 'minimax', name: 'MiniMax H3 Omni', settings: [{ key: 'language' }] },
@@ -992,7 +992,7 @@ const priseOf = (page, id) => prises(page).find(tile => tile.dataset.id === id);
 const pictureOf = tile => tile.find('library-pick')[0];
 const numberOf = tile => tile.find('library-number-text')[0]?.textContent;
 /**
- * (0.6.600) The menu of a take of the Prises, opened by a right click on its tile (studio.mjs takeMenu): every action
+ * (0.6.600) The menu of a take of the Prises, opened by a right click on its tile (studio/prises/menu.mjs, takeMenu): every action
  * of the Sortie of before. Its entries, their words, and the one of a word.
  */
 const takeMenuOf = (page, id) => {
@@ -1335,7 +1335,7 @@ test('the creations of the former Studio are no longer shown, nothing chooses th
 
 // (0.6.600) The Sortie is no longer drawn (its badges, its strip that the wheel scrolled, its kinds, the take shown
 // ringed, its bin): the takes are the Prises of the bobine, whose tile opens by a right click the menu of the actions
-// the Sortie had (studio.mjs takeMenu).
+// the Sortie had (studio/prises/menu.mjs, takeMenu).
 test('the menu of a take of the Prises: the actions of the Sortie; (0.6.920) « Supprimer » puts it in the bin at once', async () => {
   const image = {
       id: 'i',
@@ -2179,7 +2179,7 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
 // is open.
 test('(0.6.477) a take made with boxes comes back in the Studio with them', async () => {
   const { layoutPrompt } = await import('../public/layout-boxes.mjs');
-  const { proposedValues } = await import('../public/studio.mjs');
+  const { proposedValues } = await import('../public/studio/valeurs.mjs');
   const shape = { limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     moss = { ...shape, id: 'm', name: 'MOSS Image', family: 'moss', layout: true, roles: {} },
     title = { label: 'text', caption: 'Large dark-blue uppercase title.', text: 'EXPLORE' },
@@ -4483,7 +4483,7 @@ test('(0.6.256) « Interpoler » prepares its page as Agrandir: « À interpoler
 });
 
 test('(0.6.261) the size the page Agrandir says is the one its engine makes: SeedVR2 held to 8192, Real-ESRGAN reduced to an even side, a half rounded as Python does', async () => {
-  const { roundHalfEven } = await import('../public/studio.mjs');
+  const { roundHalfEven } = await import('../public/studio/valeurs.mjs');
   assert.deepEqual([4680.5, 4681.5, 803.5, 2.4, 2.6].map(roundHalfEven), [4680, 4682, 804, 2, 3]);
   const finishing = (id, name, media, finish) => ({ id, name, media, verb: 'upscale', roles: { source: { count: 1, media: [media], required: true } }, settings: [], finish }),
     seedvr = finishing('sv', 'Upscale SeedVR2', 'image', { key: 'scale', choices: [2, 4], standard: 2, maxSide: 8192 }),
@@ -6598,7 +6598,7 @@ test('the size a take was made at is the one shown, outside the lists too: asked
     assert.equal(format(), '9:16');
     assert.deepEqual(await sent(), [1080, 1920]);
     // A proposal of no format (1280 × 800) is read with the nearest one: the format in hand stayed.
-    const { proposedValues } = await import('../public/studio.mjs'),
+    const { proposedValues } = await import('../public/studio/valeurs.mjs'),
       wide = { ...proposed.plan, parameters: { ...proposed.plan.parameters, width: 1280, height: 800 } };
     assert.deepEqual(
       ['format', 'size'].map(key => proposedValues({ ...proposed, plan: wide }, [krea])[key]),
@@ -12874,7 +12874,7 @@ test('(0.6.742, relecture) the case « Réplique » of a take of the bobine is g
 });
 
 test('(0.6.841) a take to create of the bobine set in the panel: the number of the take its words name, and no other', async () => {
-  const { lookOfElement } = await import('../public/studio.mjs');
+  const { lookOfElement } = await import('../public/studio/valeurs.mjs');
   const look = (words, more = {}) => lookOfElement({ id: 'p1', words, ...more });
   // What montage.mjs writes (elementOf): « ↳ Suite de la 86 », « ↳ Après la 97 », and for a sound « ↳ Après la 97 ».
   assert.deepEqual(look('↳ Suite de la 86', { suite: true }), {

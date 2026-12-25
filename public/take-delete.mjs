@@ -4,7 +4,7 @@
  * dans studio », 20/11). The question is on the take itself: « Supprimer la prise 12 ? », the montages that
  * use it under it, ✕ (or Échap) to keep it, the light bin to take it away.
  *
- * What goes is decided in one place, the Studio's own deletion (studio.mjs, `remove`: the route
+ * What goes is decided in one place, the Studio's own deletion (studio/prises/retirer.mjs, `remove`: the route
  * /api/studio/delete): the record of the take leaves its conversation (its prompt, its settings, its
  * number), its thumbnail with it; its file stays in the output folder. (0.6.871) It goes to the bin of Paramètres ›
  * Application › Corbeille for 30 days, under its number: given back from there, or erased for good with its file.

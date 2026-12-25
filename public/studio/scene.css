@@ -826,7 +826,7 @@
     display: none;
   }
 }
-/* L'image qui vole de la scène à sa case « Début » (studio.mjs, fly). */
+/* L'image qui vole de la scène à sa case « Début » (glisser.mjs, fly). */
 .studio-flight {
   position: fixed;
   z-index: 60;

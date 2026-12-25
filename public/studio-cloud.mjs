@@ -210,7 +210,7 @@ export function cloudResolutionMenu(workflow, make) {
 }
 
 /**
- * La demande du Studio (`request` de studio.mjs) pour un modèle CLOUD : son identifiant, le prompt, les images de ses
+ * La demande du Studio (`request` de studio/creation/demande.mjs) pour un modèle CLOUD : son identifiant, le prompt, les images de ses
  * places, la durée, le format qu'il fait. Sans taille, graine, LoRA, caméra ni maquette, qu'il ne prend pas ; rien à
  * changer après la proposition (son prix est celui de cette demande).
  */

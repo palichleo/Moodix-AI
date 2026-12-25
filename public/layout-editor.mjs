@@ -3,7 +3,7 @@
  * LOTS.md, lots 3 to 5 and 7). A piece of the plateau, « Boîtes », the count of its boxes in its corner, and its small
  * window, the list of the boxes; the boxes over the frame of the preview, drawn there with the pointer, chosen, moved,
  * made larger by their handles, taken away; the small window of a box, hung beside it: what it holds. The Studio calls
- * it in a few places (public/studio.mjs): the piece and its line on the plateau, its choice in « Ajouter », its layer
+ * it in a few places (public/studio/regler/ligne-du-modele.mjs): the piece and its line on the plateau, its choice in « Ajouter », its layer
  * over the frame, why « Générer » is greyed, the prompt sent. The boxes are those of the draft (`draft.boxes`,
  * fractions of the picture: public/layout-boxes.mjs); `draft.layout` says whether their piece is on the plateau. Taken
  * back, they stay in the draft for when it comes again (N8 of 21/11).

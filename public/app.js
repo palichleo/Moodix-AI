@@ -471,7 +471,7 @@ const assetsUI = (moodix.assetsUI = setupAssets({
     make: (kind, record, index, options) => makeFromWindow(kind, record, index, options),
   },
   // (0.6.897, Léo le 13/12) The Distribution in the window of an image: whose image a take is, and the sheet of that
-  // character or place in the panel of the window (studio.mjs, castSheet).
+  // character or place in the panel of the window (studio/prises/menu.mjs, castSheet).
   cast: {
     mark: (record, index) => studioUI.castMark(indexed(record, index)),
     // (0.6.926) What a take is in the Distribution of its own project, as its tile of the Archives says it: the
