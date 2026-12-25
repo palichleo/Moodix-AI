@@ -1,9 +1,11 @@
-//! Un document Word (`.docx`) : ses titres, ses listes avec leurs vrais numéros, ses tableaux, ses notes.
+//! Un document Word (`.docx`) : ses titres, ses listes avec leurs vrais numéros, ses tableaux, ses notes, et les en-têtes et
+//! pieds de page que Word montre, une fois chacun, autour du texte de leur section (`bords`).
 //!
 //! Le texte rendu est celui que l'utilisateur voit. Ce que le suivi des modifications a retiré n'y est pas (le modèle
 //! citerait une clause supprimée), le texte masqué non plus ; leur présence est dite en tête. Les commentaires, eux,
 //! sont montrés : une marque à leur place, leur texte et leur auteur à la fin.
 
+mod bords;
 mod numeros;
 mod styles;
 
@@ -13,6 +15,7 @@ use super::Refus;
 use super::archive::{Archive, Relation, nommee};
 use super::redaction::{Bloc, Redaction, suivi};
 use super::xml::{Evenement, Lecteur};
+use bords::Section;
 use numeros::Numeros;
 use styles::Styles;
 
@@ -27,6 +30,8 @@ struct Paragraphe {
     niveau: Option<usize>,
     /// Le lien ouvert : où son texte commence, et son adresse.
     lien: Option<(usize, String)>,
+    /// La section qui finit avec lui.
+    section: Option<Section>,
 }
 
 /// Ce qui est appelé depuis le texte et rendu à la fin.
@@ -49,6 +54,8 @@ struct Recit {
     supprimes: usize,
     ajoutes: usize,
     masque: bool,
+    /// Les sections finies, chacune avec l'endroit du texte où elle finit.
+    sections: Vec<(usize, Section)>,
 }
 
 impl Recit {
@@ -104,12 +111,17 @@ impl Recit {
                     "pPr" => {
                         let mut lu = Paragraphe::default();
                         lecteur.enfants(|dans, balise| match (dans, balise.nom()) {
+                            ([], "sectPr") => lu.section = Some(Section::default()),
+                            ([section], _) if section == "sectPr" => {
+                                lu.section.get_or_insert_default().noter(balise);
+                            }
                             ([], "pStyle") => lu.style = balise.attribut("val"),
                             ([], "outlineLvl") => lu.niveau = balise.nombre("val").map(|n: usize| n.saturating_add(1)),
                             ([liste], "numId") if liste == "numPr" => lu.liste.0 = balise.attribut("val"),
                             ([liste], "ilvl") if liste == "numPr" => lu.liste.1 = balise.nombre("val"),
                             _ => {}
                         })?;
+                        lecteur.garder(lu.section.as_ref().map_or(0, Section::poids))?;
                         if let Some(paragraphe) = ouverts.last_mut() {
                             lu.texte = std::mem::take(&mut paragraphe.texte);
                             *paragraphe = lu;
@@ -152,7 +164,17 @@ impl Recit {
                         lecteur.passer()?;
                     }
                     // Un passage déplacé est lu là où il est arrivé. Le repli redit, pour les vieux Word, ce qui précède.
-                    "moveFrom" | "Fallback" | "tblPr" | "trPr" | "sectPr" => lecteur.passer()?,
+                    "moveFrom" | "Fallback" | "tblPr" | "trPr" => lecteur.passer()?,
+                    "sectPr" => {
+                        let mut section = Section::default();
+                        lecteur.enfants(|dans, balise| {
+                            if dans.is_empty() {
+                                section.noter(balise);
+                            }
+                        })?;
+                        lecteur.garder(section.poids())?;
+                        self.sections.push((redaction.place(), section));
+                    }
                     "tbl" => redaction.ouvrir_tableau(),
                     "tr" => redaction.ouvrir_ligne()?,
                     "tc" => redaction.ouvrir_cellule(),
@@ -166,8 +188,11 @@ impl Recit {
                 Evenement::Fin(fin) if fin.reste < fond => return Ok(()),
                 Evenement::Fin(fin) => match fin.nom() {
                     "p" => {
-                        if let Some(paragraphe) = ouverts.pop() {
+                        if let Some(mut paragraphe) = ouverts.pop() {
                             self.finir(&paragraphe, redaction)?;
+                            if let Some(section) = paragraphe.section.take() {
+                                self.sections.push((redaction.place(), section));
+                            }
                         }
                     }
                     "r" => masque = false,
@@ -251,6 +276,7 @@ pub(super) fn lire(archive: &mut Archive) -> Result<String, Refus> {
     };
     let mut redaction = Redaction::default();
     recit.lire(&mut archive.xml_exige(&principale)?, &mut redaction)?;
+    recit.mettre_les_bords(archive, &relations, &mut redaction)?;
 
     let mut textes = HashMap::new();
     for (appel, partie) in parties {

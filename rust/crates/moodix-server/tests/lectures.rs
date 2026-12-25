@@ -33,8 +33,10 @@ struct Vu {
     au_plus: usize,
     /// La porte est ouverte : il répond à ce qui l'attendait.
     ouverte: bool,
-    /// Au-delà de tant à la fois, le service refuse (429).
+    /// Au-delà de tant à la fois, le service refuse (429), aussitôt ; il garde les autres jusqu'à son premier refus, pour que
+    /// celui-ci vienne toujours, quelle que soit la vitesse de la machine.
     limite: Option<usize>,
+    refuses: usize,
 }
 
 type Partage = Arc<Mutex<Vu>>;
@@ -79,14 +81,20 @@ async fn faux_modele(vu: Partage) -> String {
                     let (deja, trop) = {
                         let mut vu = vu.lock().unwrap();
                         vu.fichiers.push(texte.clone());
-                        vu.ensemble += 1;
+                        // Refusée, une demande n'est pas de celles auxquelles il répond.
+                        let trop = vu.limite.is_some_and(|limite| vu.ensemble >= limite);
+                        if trop {
+                            vu.refuses += 1;
+                        } else {
+                            vu.ensemble += 1;
+                        }
                         vu.au_plus = vu.au_plus.max(vu.ensemble);
-                        let trop = vu.limite.is_some_and(|limite| vu.ensemble > limite);
                         (vu.fichiers.iter().filter(|autre| **autre == texte).count(), trop)
                     };
-                    let _repond = Repond(vu.clone());
-                    if vu.lock().unwrap().limite.is_some() {
-                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    let _repond = (!trop).then(|| Repond(vu.clone()));
+                    let attend = |vu: &Vu| vu.limite.is_some() && vu.refuses == 0;
+                    while attend(&vu.lock().unwrap()) {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
                     }
                     if texte.contains("lent") && deja == 1 {
                         tokio::time::sleep(AU_PLUS).await;
@@ -671,6 +679,7 @@ async fn un_service_qui_en_accepte_moins_recoit_moins_de_fichiers_a_la_fois() {
     let demandes = banc.demandes();
     let refuses = demandes.values().sum::<usize>() - 12;
     assert_eq!((demandes.len(), refuses), (12, 1), "{demandes:?}");
+    assert_eq!(banc.vu.lock().unwrap().au_plus, 2);
     banc.fermer().await;
 }
 

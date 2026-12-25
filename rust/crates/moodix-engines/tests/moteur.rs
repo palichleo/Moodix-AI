@@ -120,6 +120,9 @@ fn main() -> ExitCode {
         ("la_conversation_est_relue_sans_un_mot", || {
             la_conversation_est_relue_sans_un_mot().boxed()
         }),
+        ("sur_un_disque_presque_plein_rien_ne_se_garde", || {
+            sur_un_disque_presque_plein_rien_ne_se_garde().boxed()
+        }),
         ("un_contexte_plus_petit_est_propose_jamais_pris", || {
             un_contexte_plus_petit_est_propose_jamais_pris().boxed()
         }),
@@ -222,6 +225,8 @@ struct Lieu {
     modele: PathBuf,
     /// « Automatique » essaie-t-il le MTP ? Non, tel que Moodix est livré.
     mtp_essaye: bool,
+    /// La part libre du disque.
+    disque: f64,
     /// Le dossier, effacé avec le lieu (ceux des builds le sont avec leur racine).
     _garde: Option<tempfile::TempDir>,
 }
@@ -251,6 +256,7 @@ impl Lieu {
             moteur,
             modele,
             mtp_essaye: false,
+            disque: 0.5,
             _garde: Some(garde),
         }
     }
@@ -315,6 +321,7 @@ impl Lieu {
                 totale: 32.0 * GIO,
                 libre: 24.0 * GIO,
             }),
+            lire_disque: disque(self.disque),
             // Ce que le faux lit ne se voit pas : aucune ouverture n'est arrêtée avant sa fin.
             lire_lus: Arc::new(|_| None),
             avertir: None,
@@ -1750,6 +1757,11 @@ const LU: &str = "slot release: id  0 | task 0 | stop processing";
 
 /// Un modèle qui a lu `jetons` jetons, à 200 par seconde, et dont le moteur sait garder la conversation : prêt.
 async fn modele_qui_a_lu(nom: &str, jetons: u64, plus: Value) -> (Lieu, Arc<Moteur>, Lancement) {
+    modele_sur_ce_disque(0.5, nom, jetons, plus).await
+}
+
+/// … sur un disque dont cette part est libre.
+async fn modele_sur_ce_disque(libre: f64, nom: &str, jetons: u64, plus: Value) -> (Lieu, Arc<Moteur>, Lancement) {
     let mut reglage = json!({
         "jetons": jetons,
         "aide": "--slot-save-path PATH   path to save slot kv cache (default: disabled)",
@@ -1763,7 +1775,8 @@ async fn modele_qui_a_lu(nom: &str, jetons: u64, plus: Value) -> (Lieu, Arc<Mote
     for (cle, valeur) in plus.as_object().unwrap() {
         reglage[cle] = valeur.clone();
     }
-    let lieu = Lieu::new(nom, reglage);
+    let mut lieu = Lieu::new(nom, reglage);
+    lieu.disque = libre;
     let modele = qwen4(&lieu.dossier);
     let moteur = lieu.moteur_avec(carte_de_12_go());
     let mut lancement = lieu.lancement();
@@ -1909,6 +1922,26 @@ async fn la_conversation_est_relue_sans_un_mot() {
     assert!(gardees(&lieu).1);
     moteur.oublier_la_conversation();
     assert!(!lieu.dossier.join("gardee").exists());
+}
+
+/// Un disque presque plein ne reçoit rien : ni la conversation d'une création, ni le début commun. Tout est relu.
+async fn sur_un_disque_presque_plein_rien_ne_se_garde() {
+    let gabarit = json!({ "gabarit": { "pense": true }, "decoupe": true });
+    for (libre, attendu) in [(0.01, false), (0.5, true)] {
+        let (lieu, moteur, lancement) = modele_sur_ce_disque(libre, "disque", 5_000, gabarit.clone()).await;
+        moteur.ceder(Some(0)).await;
+        let (notes, la) = gardees(&lieu);
+        assert_eq!(
+            (notes.len(), la),
+            (usize::from(attendu), attendu),
+            "{libre} : {notes:?}"
+        );
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        assert_eq!(dites(&moteur, REPRISE), usize::from(attendu), "{libre}");
+        moteur.arreter().await;
+        plus_rien(&lieu);
+    }
 }
 
 async fn dictee_ses_fils_et_son_cache() {
@@ -2110,6 +2143,7 @@ fn builds(nom: &str, liste: &[(&str, Value)]) -> (tempfile::TempDir, Vec<Lieu>) 
                 dossier,
                 modele,
                 mtp_essaye: false,
+                disque: 0.5,
                 _garde: None,
             }
         })
@@ -2289,13 +2323,22 @@ async fn poids_lus(moteur: &Moteur) {
     .await;
 }
 
-/// Le système, sauf sa mémoire vive : 32 Go dont 24 libres, quoi que fasse l'ordinateur qui essaie.
+/// Un disque d'un To dont cette part est libre, quoi que tienne celui de l'ordinateur qui essaie.
+fn disque(libre: f64) -> moodix_engines::llama::LireDisque {
+    let totale = 1_000_000_000_000;
+    let libre = (totale as f64 * libre) as u64;
+    Arc::new(move |_| Ok(moodix_core::disque::Place { libre, totale }))
+}
+
+/// Le système, sauf sa mémoire vive, 32 Go dont 24 libres, et son disque, à moitié libre : quoi que fasse l'ordinateur qui
+/// essaie.
 fn systeme() -> Options {
     Options {
         lire_memoire: Arc::new(|| Memoire {
             totale: 32.0 * GIO,
             libre: 24.0 * GIO,
         }),
+        lire_disque: disque(0.5),
         ..Options::systeme()
     }
 }

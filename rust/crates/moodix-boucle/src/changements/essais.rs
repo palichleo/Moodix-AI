@@ -509,6 +509,33 @@ async fn un_disque_debranche_ne_dit_rien_d_un_changement_coupe() {
     assert_eq!(fs::read_to_string(&journal).unwrap(), coupee);
 }
 
+/// Ailleurs que sous Windows, un disque débranché n'emporte qu'un dossier : celui où le fichier s'écrivait n'est plus là.
+#[tokio::test]
+async fn un_dossier_parti_ne_dit_rien_d_un_changement_coupe_et_son_retour_le_dit() {
+    let monde = Monde::new(&[("cle/a.txt", "avant")]);
+    let journal = monde.historique().join(ICI).join("changements").join("journal.jsonl");
+    monde.ecrire("un", "cle/sous/neuf.txt", "Moodix").await;
+    monde.ecrire("un", "cle/a.txt", "Moodix").await;
+    let texte = fs::read_to_string(&journal).unwrap();
+    let annonces: Vec<&str> = texte.lines().filter(|ligne| !ligne.contains("\"issue\"")).collect();
+    let coupees = annonces.join("\n");
+    fs::write(&journal, &coupees).unwrap();
+    let (cle, debranchee) = (monde.a("cle"), monde.a("debranchee"));
+    fs::rename(&cle, &debranchee).unwrap();
+    for fichier in monde.vue()[0]["fichiers"].as_array().unwrap() {
+        assert_eq!(fichier["raison"], "interrompu");
+    }
+    assert_eq!(fs::read_to_string(&journal).unwrap(), coupees);
+    fs::rename(&debranchee, &cle).unwrap();
+    let vue = monde.vue();
+    let fichiers = vue[0]["fichiers"].as_array().unwrap();
+    assert_eq!(fichiers.len(), 2);
+    assert!(
+        fichiers.iter().all(|fichier| fichier["raison"].is_null()),
+        "{fichiers:?}"
+    );
+}
+
 #[tokio::test]
 async fn deux_conversations_qui_ecrivent_en_meme_temps_gardent_chacune_les_siens() {
     let monde = Monde::new(&[("commun.txt", "avant")]);

@@ -4,6 +4,7 @@ use axum::extract::{Path as Chemin, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use futures_util::FutureExt;
+use moodix_core::disque::Place;
 
 use super::*;
 
@@ -130,8 +131,7 @@ impl Banc {
         let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = ecoute.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(ecoute, routes).await });
-        let mut debuts = Debuts::new(dossier.to_path_buf());
-        debuts.place = place;
+        let debuts = Debuts::new(dossier.to_path_buf(), Arc::new(place));
         let banc = Banc {
             faux,
             porte: Porte {

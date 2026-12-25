@@ -127,7 +127,7 @@ impl Moteurs {
         let moteur = |qui: Qui| {
             let chat = qui == Qui::Chat;
             let cartes = cartes.clone();
-            let lire_carte = cartes.lecture_de_carte();
+            let (lire_carte, lire_disque) = (cartes.lecture_de_carte(), cartes.lecture_du_disque());
             let tenues = cartes.clone();
             let donnees: moodix_engines::llama::Cartes = Arc::new(move || {
                 let cartes = cartes.clone();
@@ -143,6 +143,7 @@ impl Moteurs {
                 avertir: Some(avertir.clone()),
                 cartes: Some(donnees),
                 lire_carte,
+                lire_disque,
                 lire_tenue: chat.then(|| {
                     let cartes = tenues.clone();
                     Arc::new(move |carte: Option<&str>| cartes.tenue(carte))

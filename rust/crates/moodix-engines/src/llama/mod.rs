@@ -66,7 +66,7 @@ pub use arguments::{Entrees, arguments, cle_placee};
 pub use arret::Raison;
 pub use consultation::{Adresse, Pose};
 pub use debut::Pour;
-pub use options::{Cartes, Completer, Lancement, Options};
+pub use options::{Cartes, Completer, Lancement, LireDisque, Options};
 
 use carnet::Carnet;
 use comptes::Comptes;
@@ -233,8 +233,10 @@ fn lire_variable(nom: &str) -> Option<std::ffi::OsString> {
 impl Moteur {
     pub fn new(options: Options) -> Arc<Self> {
         let carnet = Carnet::new(options.journaux.clone());
-        let reprise = options.reprise.clone().map(Reprise::new);
-        let debuts = options.reprise.clone().map(|dossier| Arc::new(Debuts::new(dossier)));
+        let disque = || options.lire_disque.clone();
+        let reprise = options.reprise.clone().map(|dossier| Reprise::new(dossier, disque()));
+        let debuts = options.reprise.clone();
+        let debuts = debuts.map(|dossier| Arc::new(Debuts::new(dossier, disque())));
         Arc::new(Moteur {
             options,
             interieur: Mutex::new(Interieur {

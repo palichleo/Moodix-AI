@@ -437,10 +437,15 @@ impl Workspace {
 
     /// Comment une demande d'accord nomme `chemin` : tel que le modèle l'a écrit, ou l'endroit où il mène quand un lien l'y conduit.
     pub(crate) fn dit(&self, saisi: &str, chemin: &Chemin) -> String {
-        if meme_endroit(&chemin.absolu, &chemin.reel) {
+        self.nommer(saisi, &chemin.absolu, &chemin.reel)
+    }
+
+    /// … `saisi` valant `absolu`, qui mène à `reel`.
+    pub(crate) fn nommer(&self, saisi: &str, absolu: &Path, reel: &Path) -> String {
+        if meme_endroit(absolu, reel) {
             saisi.to_owned()
         } else {
-            self.afficher(&chemin.reel)
+            self.afficher(reel)
         }
     }
 

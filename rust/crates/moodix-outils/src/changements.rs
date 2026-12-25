@@ -404,11 +404,16 @@ impl Acte {
         }
     }
 
-    /// Le disque d'un de ses fichiers n'est pas là : ce qu'il est devenu se lira quand il reviendra.
+    /// Le disque d'un de ses fichiers n'est pas là : ce qu'il est devenu se lira quand il reviendra. Ailleurs que sous Windows, un
+    /// disque débranché n'emporte qu'un dossier : celui où l'écriture se faisait, et qui existait avant elle, n'est plus là.
     pub fn disque_absent(&self) -> bool {
         match self {
             Acte::Deplace { de, vers, .. } => disque_absent(de) || disque_absent(vers),
-            Acte::Ecrit { .. } | Acte::Retire { .. } | Acte::Rien { .. } => disque_absent(self.place()),
+            Acte::Ecrit { chemin, dossiers, .. } => {
+                let neuf = dossiers.first().unwrap_or(chemin);
+                neuf.parent().is_some_and(introuvable)
+            }
+            Acte::Retire { .. } | Acte::Rien { .. } => disque_absent(self.place()),
         }
     }
 

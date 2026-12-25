@@ -469,6 +469,39 @@ async fn openrouter_qui_ne_repond_pas_n_est_pas_choisi() {
     assert_eq!(choisi["status"]["remote"]["model"], json!("essai-1"));
 }
 
+/// Un autre service choisi dans les Paramètres : sa clé refusée se dit là, et le chat garde son modèle. Éteint, il est choisi
+/// quand même.
+#[tokio::test]
+async fn un_service_qui_refuse_sa_cle_n_est_pas_choisi() {
+    let (adresse, _) = faux_service().await;
+    let muet = PortMuet::new().unwrap();
+    let eteint = format!("http://127.0.0.1:{}/v1", muet.port());
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let garder = async |adresse: &str, cle: &str| {
+        let connexion =
+            json!({ "preset": "custom", "name": "Service", "baseUrl": adresse, "model": "essai-1", "key": cle });
+        let (statut, garde) = poster(&lance, "/api/remote/save", connexion).await;
+        assert_eq!(statut, 200, "{garde}");
+        json!({ "id": garde["saved"]["id"] })
+    };
+    let en_usage = async || lire(&lance, "/api/status").await.1["remote"]["id"].clone();
+    let refuse = garder(&adresse, "sk-refusee-0123456789").await;
+    let (statut, refus) = poster(&lance, "/api/remote/select", refuse.clone()).await;
+    let dit = refus["error"].as_str().unwrap();
+    assert!(
+        statut >= 400 && dit.starts_with("La clé d’API est refusée par 127.0.0.1"),
+        "{refus}"
+    );
+    assert_eq!(en_usage().await, Value::Null);
+    for bon in [garder(&adresse, CLE).await, garder(&eteint, CLE).await] {
+        let (statut, choisi) = poster(&lance, "/api/remote/select", bon.clone()).await;
+        assert_eq!(statut, 200, "{choisi}");
+        assert_ne!(poster(&lance, "/api/remote/select", refuse.clone()).await.0, 200);
+        assert_eq!(en_usage().await, bon["id"]);
+    }
+}
+
 /// D'un service en ligne à un modèle de cet ordinateur, en une demande : refusée, le service répond toujours.
 #[tokio::test]
 async fn revenir_a_un_modele_local_tout_ou_rien() {

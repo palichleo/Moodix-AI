@@ -52,6 +52,9 @@ pub struct Affectation {
     /// carte, posées (aucun moteur des créations ni nvidia-smi dans les essais).
     #[cfg(debug_assertions)]
     posees: RwLock<(Option<String>, Option<moodix_engines::llama::carte::EtatCarte>)>,
+    /// Pour les essais seulement : la place du disque où le modèle de chat garde ce qu'il a lu.
+    #[cfg(debug_assertions)]
+    disque: RwLock<Option<moodix_core::disque::Place>>,
     /// Pour les essais seulement : la mémoire d'une carte à elle.
     #[cfg(debug_assertions)]
     memoires: RwLock<HashMap<String, moodix_engines::llama::carte::EtatCarte>>,
@@ -112,6 +115,12 @@ impl Affectation {
         *self.posees.write().unwrap_or_else(PoisonError::into_inner) = (generation, memoire);
     }
 
+    /// Pour les essais seulement : ce disque au lieu de celui de l'ordinateur qui essaie.
+    #[cfg(debug_assertions)]
+    pub fn poser_un_disque(&self, place: moodix_core::disque::Place) {
+        *self.disque.write().unwrap_or_else(PoisonError::into_inner) = Some(place);
+    }
+
     /// Pour les essais seulement : la mémoire de cette carte-là.
     #[cfg(debug_assertions)]
     pub fn poser_une_memoire(&self, carte: &str, memoire: moodix_engines::llama::carte::EtatCarte) {
@@ -144,6 +153,24 @@ impl Affectation {
         {
             let _ = self;
             systeme
+        }
+    }
+
+    /// Ce que le modèle de chat lit de la place du disque (le système ; posé dans les essais).
+    pub fn lecture_du_disque(self: &Arc<Self>) -> moodix_engines::llama::LireDisque {
+        #[cfg(debug_assertions)]
+        {
+            let lui = Arc::downgrade(self);
+            Arc::new(move |dossier| {
+                let pose = lui.upgrade();
+                let pose = pose.and_then(|lui| *lui.disque.read().unwrap_or_else(PoisonError::into_inner));
+                pose.map_or_else(|| moodix_core::disque::place(dossier), Ok)
+            })
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = self;
+            Arc::new(moodix_core::disque::place)
         }
     }
 

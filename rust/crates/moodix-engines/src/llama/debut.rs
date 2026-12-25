@@ -21,12 +21,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use moodix_core::Annulation;
-use moodix_core::disque::Place;
 use moodix_core::fichiers::renommer_avec_reessai;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
+use super::options::LireDisque;
 use super::porte::Porte;
 use super::reprise::{SENSIBLE, a_la_place, verrou};
 
@@ -106,8 +106,7 @@ pub(super) struct Debuts {
     dossier: PathBuf,
     etat: Mutex<Etat>,
     voulu: Notify,
-    /// `disque::place` ; un essai y met le disque qu'il veut.
-    place: fn(&Path) -> std::io::Result<Place>,
+    place: LireDisque,
 }
 
 /// Combien de jetons deux demandes ont en commun au début.
@@ -132,12 +131,12 @@ fn effacer(fichier: &Path) {
 }
 
 impl Debuts {
-    pub(super) fn new(dossier: PathBuf) -> Self {
+    pub(super) fn new(dossier: PathBuf, place: LireDisque) -> Self {
         Debuts {
             dossier,
             etat: Mutex::default(),
             voulu: Notify::new(),
-            place: moodix_core::disque::place,
+            place,
         }
     }
 

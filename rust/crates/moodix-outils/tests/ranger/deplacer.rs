@@ -600,6 +600,36 @@ async fn le_dossier_de_la_demande_est_le_plus_petit_qui_contient_tout() {
     assert_eq!(lignes.replace('\\', "/"), "travail/a/x/1  →  ailleurs/1");
 }
 
+/// La demande nomme l'endroit où chaque chose se trouve et ira, pas le lien qui y mène ; un lien déplacé reste lui-même.
+#[tokio::test]
+async fn la_demande_dit_ou_menent_les_liens() {
+    let monde = Monde::new(&[("a.txt", b"a"), ("b.txt", b"b")]);
+    joindre(&monde.temp.path().join("ailleurs"), &monde.a("lien"));
+    let accord = Repond::new(false);
+    let paires = [
+        ("a.txt", "lien/a.txt"),
+        ("b.txt", "c.txt"),
+        ("lien", "autre"),
+        ("c.txt", "autre/"),
+    ];
+    monde
+        .avec(&monde.boite(), NOM, liste(&paires), &accord)
+        .await
+        .unwrap_err();
+    let demande = accord.demandes().remove(0);
+    assert!(demande.detail.starts_with("a.txt → "), "{}", demande.detail);
+    assert!(demande.detail.ends_with("/ailleurs/a.txt (+3)"), "{}", demande.detail);
+    let deplacements = demande.deplacements.unwrap();
+    assert_eq!(deplacements.dossier.as_deref(), monde.racine().parent());
+    assert_eq!(
+        demande.ecrit.unwrap().texte.replace('\\', "/"),
+        "travail/a.txt  →  ailleurs/a.txt
+travail/b.txt  →  travail/c.txt
+travail/lien  →  travail/autre
+travail/c.txt  →  ailleurs/c.txt"
+    );
+}
+
 /// Un serveur du réseau n'est pas joint avant l'accord : rien n'y est compté.
 #[cfg(windows)]
 #[tokio::test]

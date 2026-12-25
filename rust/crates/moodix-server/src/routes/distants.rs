@@ -19,7 +19,6 @@ use moodix_distants::reseau::TRENTE_SECONDES;
 use moodix_distants::{Echec, Reponse};
 use moodix_engines::llama::Raison;
 use serde_json::{Map, Value, json};
-use uuid::Uuid;
 
 use crate::corps;
 use crate::etat::Etat;
@@ -260,12 +259,13 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
 async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let _place = tenir_le_chat(&etat, Code::OperationEnCours).await?;
-    let id: Option<Uuid> = match entree.get("id") {
-        None | Some(Value::Null) => None,
-        Some(id) => Some(connexions::id_donne(Some(id))?),
+    let modele = &etat.distants.modele;
+    let quitte_le_local = match entree.get("id") {
+        None | Some(Value::Null) => modele.utiliser(None).await?,
+        Some(id) => modele.utiliser_si_sa_cle_vaut(connexions::id_donne(Some(id))?).await?,
     };
     // Un modèle distant choisi : le modèle local quitte la carte ; il repart quand un message en a besoin.
-    if etat.distants.modele.utiliser(id).await? {
+    if quitte_le_local {
         etat.moteurs.chat.arreter_pour(Raison::ModeleEnLigne).await;
     }
     vue_et_statut(&etat, Map::new()).await

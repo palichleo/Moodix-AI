@@ -220,6 +220,106 @@ Encadré
     );
 }
 
+/// Ceux que Word montre, une fois chacun, autour du texte de leur section.
+#[tokio::test]
+async fn un_word_montre_ses_en_tetes_et_ses_pieds_de_page() {
+    let section = |contenu: &str| format!("<w:sectPr>{contenu}</w:sectPr>");
+    let place = |nature: &str, genre: &str, id: &str| format!(r#"<w:{nature}Reference w:type="{genre}" r:id="{id}"/>"#);
+    let corps = [
+        paragraphe("", "Première partie"),
+        // La section finit avec ce paragraphe ; sa première page a son en-tête à elle.
+        paragraphe(
+            &section(&format!(
+                "{}{}{}{}<w:titlePg/>",
+                place("header", "default", "h1"),
+                place("header", "first", "h2"),
+                place("header", "even", "h3"),
+                place("footer", "default", "f1"),
+            )),
+            "Fin de la première",
+        ),
+        paragraphe("", "Seconde partie"),
+        // Le même en-tête ne se redit pas ; celui d'une première page que Word ne montre pas non plus ; un numéro de page seul.
+        section(&format!(
+            "{}{}{}",
+            place("header", "default", "h4"),
+            place("header", "first", "h5"),
+            place("footer", "default", "f2"),
+        )),
+    ]
+    .concat();
+    let partie = |nature: &str, contenu: &str| format!(r#"<w:{nature} xmlns:w="w" xmlns:r="r">{contenu}</w:{nature}>"#);
+    let tableau = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr></w:tbl>",
+        paragraphe("", "ACME"),
+        paragraphe("", "Confidentiel")
+    );
+    let liens = relations(&[
+        ("h1", "header", "header1.xml"),
+        ("h2", "header", "header2.xml"),
+        ("h3", "header", "header3.xml"),
+        ("h4", "header", "header4.xml"),
+        ("h5", "header", "header5.xml"),
+        ("f1", "footer", "footer1.xml"),
+        ("f2", "footer", "footer2.xml"),
+    ]);
+    let site = relations(&[("rId1", "hyperlink", "!https://acme.example/")]);
+    let document = word(
+        &corps,
+        &[
+            ("word/_rels/document.xml.rels", &liens),
+            ("word/_rels/footer1.xml.rels", &site),
+            ("word/header1.xml", &partie("hdr", &tableau)),
+            ("word/header2.xml", &partie("hdr", &paragraphe("", "Page de garde"))),
+            (
+                "word/header3.xml",
+                &partie("hdr", &paragraphe("", "Pages paires, jamais montré")),
+            ),
+            ("word/header4.xml", &partie("hdr", &tableau)),
+            (
+                "word/header5.xml",
+                &partie("hdr", &paragraphe("", "Première page, jamais montré")),
+            ),
+            (
+                "word/footer1.xml",
+                &partie(
+                    "ftr",
+                    &format!(
+                        r#"{}<w:p><w:hyperlink r:id="rId1"><w:r><w:t>Notre site</w:t></w:r></w:hyperlink></w:p>"#,
+                        paragraphe("", "SIRET 123")
+                    ),
+                ),
+            ),
+            ("word/footer2.xml", &partie("ftr", &paragraphe("", "2 / 12"))),
+        ],
+    );
+    assert_eq!(
+        texte(document).await,
+        "[Header] ACME ; Confidentiel
+[Header] Page de garde
+Première partie
+Fin de la première
+[Footer] SIRET 123 ; [Notre site](https://acme.example/)
+Seconde partie"
+    );
+    // Les pages paires ont le leur quand le document le demande.
+    let document = word(
+        &format!("{}{}", paragraphe("", "Texte"), section(&place("header", "even", "h3"))),
+        &[
+            (
+                "word/_rels/document.xml.rels",
+                &relations(&[("h3", "header", "header3.xml"), ("s", "settings", "settings.xml")]),
+            ),
+            ("word/header3.xml", &partie("hdr", &paragraphe("", "Pages paires"))),
+            (
+                "word/settings.xml",
+                r#"<w:settings xmlns:w="w"><w:evenAndOddHeaders/></w:settings>"#,
+            ),
+        ],
+    );
+    assert_eq!(texte(document).await, "[Header] Pages paires\nTexte");
+}
+
 #[tokio::test]
 async fn un_excel_montre_ses_feuilles_ses_dates_et_ses_formules() {
     let styles = r##"<numFmts><numFmt numFmtId="164" formatCode="#,##0.00\ &quot;€&quot;"/></numFmts><cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="10"/></cellXfs>"##;

@@ -1,6 +1,7 @@
 //! Modifier un fichier en remplaçant un passage (Agentix, `tools/edit.rs`). Le modèle voit et écrit des fins de
 //! ligne `\n` ; le fichier garde les siennes. L'accord est demandé une fois la modification trouvée, juste avant
-//! d'écrire (un passage manqué ne dérange personne) ; le niveau du fournisseur dit s'il faut vous le demander.
+//! d'écrire (un passage manqué ne dérange personne) ; le niveau du fournisseur dit s'il faut vous le demander. Un fichier que
+//! personne n'a laissé lire se demande avant d'être ouvert : dire si un texte s'y trouve, c'est déjà le lire.
 
 mod correspondances;
 
@@ -83,22 +84,16 @@ impl Modifier {
             };
             contexte.obtenir_a(&self.workspace, &a_ecrire, demande).await
         };
-        // Un serveur du réseau n'est joint qu'une fois l'écriture accordée.
-        let accorde = !chemin.proche;
+        // Un serveur du réseau n'est joint qu'une fois l'écriture accordée ; un fichier du dehors que la conversation ne connaît pas,
+        // ouvert de même.
+        let accorde = !chemin.proche || (lecture_demandee(chemin.lieu) && !empreintes.connait(absolu));
         if accorde {
             // Le fichier n’est pas encore lu : le passage demandé et ce qui le remplacera, tels que le modèle les dit.
             let ancien = &saisie.old_string;
             let ecrit = Ecrit::changement(ancien, std::slice::from_ref(&(0..ancien.len())), &saisie.new_string);
             drop(obtenir(ecrit).await?);
         }
-        // Hors du Workspace, personne n'a accordé la lecture d'un fichier que la conversation n'a pas lu : un échec n'y
-        // montre ni ses lignes ni les noms voisins, que le texte donne après une ligne vide.
-        let lisible = accorde || !lecture_demandee(chemin.lieu) || empreintes.connait(absolu);
-        let dit = |echec: Echec| match echec.0.split_once("\n\n") {
-            Some((raison, _)) if !lisible => Echec::new(raison),
-            Some(_) | None => echec,
-        };
-        lire_texte(&self.workspace, absolu, &saisie.path).map_err(dit)?;
+        lire_texte(&self.workspace, absolu, &saisie.path)?;
         let rate = |erreur: &dyn std::fmt::Display| Echec(format!("Unable to write {}: {erreur}", saisie.path));
         let lus = fs::read(absolu).map_err(|erreur| rate(&erreur))?;
         let contenu = octets::texte(&lus);
@@ -119,10 +114,10 @@ impl Modifier {
             let piste = piste(&vue, &cherche, &remplace)
                 .map(|piste| format!("\n\n{piste}"))
                 .unwrap_or_default();
-            return Err(dit(Echec(format!(
+            return Err(Echec(format!(
                 "Could not find oldString in {}. It must match exactly, including whitespace and indentation.{piste}",
                 saisie.path
-            ))));
+            )));
         }
         if trouvees.len() > 1 && saisie.replace_all != Some(true) {
             return Err(Echec(format!(

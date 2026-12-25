@@ -26,21 +26,30 @@ pub struct Deplacements {
     pub dossier: Option<PathBuf>,
 }
 
-/// La demande d'une liste, et ce que chacun de ses déplacements donnerait ; rien pour un serveur du réseau, jamais joint.
+/// Une liste jouée d'avance.
+pub(super) struct Prevision {
+    pub demande: Deplacements,
+    /// Ce que chaque déplacement donnerait ; rien pour un serveur du réseau, jamais joint.
+    pub issues: Option<Vec<Result<(), Saute>>>,
+    /// D'où chaque chose part et où elle arrive, les liens de son dossier suivis ; rien pour ce qu'une règle refuse.
+    pub places: Vec<Option<[PathBuf; 2]>>,
+}
+
 /// `lus` : les déplacements voulus, ou la règle qui les refuse.
-pub(super) fn prevoir(
-    workspace: &Workspace,
-    lus: &[Result<Voulu, Saute>],
-) -> (Deplacements, Option<Vec<Result<(), Saute>>>) {
+pub(super) fn prevoir(workspace: &Workspace, lus: &[Result<Voulu, Saute>]) -> Prevision {
     let mut couche = Couche::default();
     let mut endroits = Endroits::new(workspace);
+    let mut places = vec![None; lus.len()];
     let mut dossiers = 0;
     let prevus: Vec<Result<(), Saute>> = lus
         .iter()
-        .map(|lu| {
+        .zip(&mut places)
+        .map(|(lu, place)| {
             let voulu = lu.as_ref().map_err(Saute::clone)?;
             // Vus tels que la liste les trouvera : ce qu'elle a déjà déplacé a pu changer où mène un chemin.
-            if endroits.noter(&couche, voulu) {
+            let (menent, du_reseau) = endroits.noter(&couche, voulu);
+            *place = Some(menent);
+            if du_reseau {
                 return Ok(());
             }
             let dossier = couche.leger(&voulu.de).is_ok_and(|etat| etat.nature == Nature::Dossier);
@@ -54,15 +63,18 @@ pub(super) fn prevoir(
             Ok(())
         })
         .collect();
-    let voulus: Vec<&Voulu> = lus.iter().flatten().collect();
     let mut demande = Deplacements {
         endroits: endroits.du_plus_exigeant(),
         total: lus.len(),
-        dossier: commun(&voulus),
+        dossier: commun(&places),
         ..Deplacements::default()
     };
     if demande.endroits.iter().any(|(_, lieu)| *lieu == Lieu::Reseau) {
-        return (demande, None);
+        return Prevision {
+            demande,
+            issues: None,
+            places,
+        };
     }
     demande.dossiers = dossiers;
     for saute in prevus.iter().filter_map(|prevu| prevu.as_ref().err()) {
@@ -77,15 +89,16 @@ pub(super) fn prevoir(
             | Saute::Systeme(_) => &mut demande.refuses,
         } += 1;
     }
-    (demande, Some(prevus))
+    Prevision {
+        demande,
+        issues: Some(prevus),
+        places,
+    }
 }
 
 /// Le plus petit dossier qui contient tout, tel que le premier chemin l'écrit.
-fn commun(voulus: &[&Voulu]) -> Option<PathBuf> {
-    let mut parents = voulus
-        .iter()
-        .flat_map(|voulu| [&voulu.de, &voulu.vers])
-        .map(|chemin| chemin.parent());
+fn commun(places: &[Option<[PathBuf; 2]>]) -> Option<PathBuf> {
+    let mut parents = places.iter().flatten().flatten().map(|chemin| chemin.parent());
     let mut commun = parents.next()??.to_owned();
     let mut sienne = cle(&commun);
     for parent in parents {
@@ -107,7 +120,7 @@ pub(super) fn en_ligne(texte: &str) -> String {
 /// Les lignes de la demande, « départ  →  arrivée », depuis `dossier` quand il y en a un. Ce qu'une règle refuse se dit comme le
 /// modèle l'a écrit (`ecrits`).
 pub(super) fn lignes(
-    lus: &[Result<Voulu, Saute>],
+    places: &[Option<[PathBuf; 2]>],
     ecrits: impl Iterator<Item = [String; 2]>,
     dossier: Option<&Path>,
 ) -> String {
@@ -123,12 +136,12 @@ pub(super) fn lignes(
         });
         en_ligne(&relatif.as_deref().unwrap_or(chemin).to_string_lossy())
     };
-    let lignes: Vec<String> = lus
+    let lignes: Vec<String> = places
         .iter()
         .zip(ecrits)
-        .map(|(lu, [de, vers])| match lu {
-            Ok(voulu) => format!("{}  →  {}", depuis(&voulu.de), depuis(&voulu.vers)),
-            Err(_) => format!("{}  →  {}", en_ligne(&de), en_ligne(&vers)),
+        .map(|(place, [de, vers])| match place {
+            Some([de, vers]) => format!("{}  →  {}", depuis(de), depuis(vers)),
+            None => format!("{}  →  {}", en_ligne(&de), en_ligne(&vers)),
         })
         .collect();
     lignes.join("\n")
@@ -171,12 +184,12 @@ impl<'a> Endroits<'a> {
         }
     }
 
-    /// Note ceux de `voulu`, sur le disque tel que `couche` l'imagine. Vrai : l'un d'eux est sur un serveur du réseau, qui n'est
-    /// pas joint.
-    fn noter(&mut self, couche: &Couche, voulu: &Voulu) -> bool {
+    /// Note ceux de `voulu`, sur le disque tel que `couche` l'imagine. Rend où sont vraiment son départ et son arrivée, et si
+    /// l'un d'eux est sur un serveur du réseau, qui n'est pas joint.
+    fn noter(&mut self, couche: &Couche, voulu: &Voulu) -> ([PathBuf; 2], bool) {
         let workspace = self.workspace;
         let mut du_reseau = false;
-        for chemin in [&voulu.de, &voulu.vers] {
+        let menent = [&voulu.de, &voulu.vers].map(|chemin| {
             // C'est le nom qui change de place, pas ce qu'il désigne : le dossier où il est compte, jamais son lien suivi.
             let parent = chemin.parent().unwrap_or(chemin);
             let (reel, lieu) = self
@@ -194,12 +207,19 @@ impl<'a> Endroits<'a> {
                 .clone();
             du_reseau |= lieu == Lieu::Reseau;
             let entier = chemin.file_name().map_or_else(|| reel.clone(), |nom| reel.join(nom));
+            // Le même endroit se dit comme il a été écrit.
+            let mene = if meme_endroit(chemin, &entier) {
+                chemin.clone()
+            } else {
+                entier.clone()
+            };
             if workspace.se_lance(chemin) || workspace.se_lance(&entier) {
                 self.un(entier, Lieu::SeLance);
             } else {
                 self.un(reel, lieu);
             }
-        }
+            mene
+        });
         // Un dossier emporte ce qu'il contient : `x/settings.json` ne se lance pas, `.claude/settings.json` si.
         if !du_reseau && couche.leger(&voulu.de).is_ok_and(|etat| etat.nature == Nature::Dossier) {
             match couche.lister(&voulu.de) {
@@ -215,7 +235,7 @@ impl<'a> Endroits<'a> {
                 Ok(None) | Err(_) => self.un(voulu.vers.clone(), Lieu::SeLance),
             }
         }
-        du_reseau
+        (menent, du_reseau)
     }
 
     /// Tous, du plus exigeant au moins exigeant.

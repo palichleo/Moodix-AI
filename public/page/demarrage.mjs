@@ -146,7 +146,15 @@ export function demarrage(moodix) {
     piecesReady('recentes');
   }
   async function firstScreens() {
-    const within = ms => new Promise(done => setTimeout(done, ms));
+    const within = ms => new Promise(done => setTimeout(done, ms)),
+      // A picture of the Studio is not read while the Studio is out of sight: read here by its address, it is there
+      // (kept by the browser) when the Studio shows it.
+      picture = address =>
+        new Promise(done => {
+          const image = new Image();
+          image.onload = image.onerror = done;
+          image.src = address;
+        });
     try {
       await Promise.race([
         (async () => {
@@ -158,8 +166,8 @@ export function demarrage(moodix) {
           await read;
           // Out of sight (the Chat is on screen): its pictures are asked for now, not at the first click on « Studio ».
           if (document.body.dataset.view !== 'studio') moodix.studioUI.render();
-          const pictures = [...$('studio-view').querySelectorAll('img')].map(image => image.currentSrc || image.src);
-          await Promise.all([...fonts, ...[...new Set(pictures.filter(Boolean))].map(read)]);
+          const addresses = [...$('studio-view').querySelectorAll('img')].map(image => image.currentSrc || image.src);
+          await Promise.all([...fonts, ...[...new Set(addresses.filter(Boolean))].map(picture)]);
         })(),
         within(6000),
       ]);

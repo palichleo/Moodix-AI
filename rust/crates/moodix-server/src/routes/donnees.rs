@@ -148,6 +148,9 @@ async fn exiger_historique(etat: &Etat) -> Result<(), Probleme> {
     }
 }
 
+#[cfg(test)]
+mod essais;
+
 fn ok(valeur: &Value) -> Resultat {
     Ok(json(StatusCode::OK, valeur))
 }
@@ -162,8 +165,7 @@ fn lieux(etat: &Etat) -> (std::path::PathBuf, std::path::PathBuf, std::path::Pat
 }
 
 /// Ce que le serveur fait des fiches à son lancement : les pièces jointes de conversations jamais enregistrées
-/// (30 jours après), ce qui a attendu 30 jours dans les corbeilles, et ce que Windows tenait au passage d'avant ;
-/// puis les bobines mises de côté depuis aussi longtemps.
+/// (30 jours après), ce qui a attendu 30 jours dans les corbeilles, et ce que Windows tenait au passage d'avant.
 pub async fn au_lancement(etat: &Etat) {
     let historique = etat.dossiers.historique.clone();
     let elaguees = etat
@@ -179,17 +181,9 @@ pub async fn au_lancement(etat: &Etat) {
         Err(erreur) => tracing::warn!("pièces jointes jamais enregistrées : {erreur}"),
     }
     passer_les_corbeilles(etat).await;
-    let maintenant = moodix_store::instants::maintenant_ms();
-    match bobines::vider_corbeille(&etat.base, maintenant).await {
-        Ok(parties) if !parties.is_empty() => {
-            tracing::info!("au lancement : {} bobine(s) de la corbeille effacée(s)", parties.len());
-        }
-        Ok(_) => {}
-        Err(erreur) => tracing::warn!("corbeille des bobines : {erreur}"),
-    }
 }
 
-/// Ce qui a attendu 30 jours dans les corbeilles des conversations et des prises, effacé pour de bon, et ce que
+/// Ce qui a attendu 30 jours dans les corbeilles des conversations, des prises et des bobines, effacé pour de bon, et ce que
 /// Windows tenait au passage d'avant.
 async fn passer_les_corbeilles(etat: &Etat) {
     let session = etat.session.clone();
@@ -215,6 +209,13 @@ async fn passer_les_corbeilles(etat: &Etat) {
             }
         }
         Err(erreur) => tracing::warn!("corbeilles : {erreur}"),
+    }
+    match bobines::vider_corbeille(&etat.base, moodix_store::instants::maintenant_ms()).await {
+        Ok(parties) if !parties.is_empty() => {
+            tracing::info!("corbeilles : {} bobine(s) effacée(s) après 30 jours", parties.len());
+        }
+        Ok(_) => {}
+        Err(erreur) => tracing::warn!("corbeille des bobines : {erreur}"),
     }
 }
 

@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -22,6 +23,8 @@ use super::{Compte, Demande, Echec, Fournisseur, ModeleOffert, Reponse, openrout
 const LISTES_MS: i64 = 10 * 60_000;
 /// Combien de temps la forme la plus légère qu'un service a prise est gardée, avant de réessayer la demande entière.
 const ALLEGEMENT_MS: i64 = 15 * 60_000;
+/// Un service qu'on choisit a ce temps pour refuser sa clé.
+const VERIFIER_LA_CLE: Duration = Duration::from_secs(10);
 
 /// La force proposée d'abord : moyenne quand le modèle la prend, sinon le milieu de sa liste ; aucune s'il n'en prend
 /// aucune.
@@ -341,6 +344,21 @@ impl ModeleDistant {
         let quitte_le_local = suivante.is_some() && avant.is_none();
         self.etat().connexion = suivante;
         Ok(quitte_le_local)
+    }
+
+    /// Comme `utiliser`, pour un service choisi dans les Paramètres : s'il refuse sa clé, il le dit là, et le chat garde son
+    /// modèle. Éteint, lent, ou sans liste de modèles, il est choisi quand même : rien ne dit qu'il ne répondra pas.
+    pub async fn utiliser_si_sa_cle_vaut(&self, id: Uuid) -> Result<bool, Probleme> {
+        let connexion = self.connexions.une(id).await?;
+        let annulation = Annulation::new();
+        let listes = self.modeles_de(&connexion, true, &annulation);
+        if let Ok(Err(echec)) = tokio::time::timeout(VERIFIER_LA_CLE, listes).await {
+            let probleme = echec.probleme();
+            if probleme.code == Code::DistantCleRefusee {
+                return Err(probleme);
+            }
+        }
+        self.utiliser(Some(id)).await
     }
 
     /// Une connexion enregistrée à nouveau : son nouveau modèle, sa nouvelle adresse ou sa nouvelle clé tout de

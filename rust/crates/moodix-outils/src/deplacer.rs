@@ -32,7 +32,7 @@ use crate::workspace::{Lieu, Workspace};
 mod demande;
 
 pub use demande::Deplacements;
-use demande::en_ligne;
+use demande::{Prevision, en_ligne};
 
 /// Le nom de l'outil, tel que le modèle l'appelle.
 pub const NOM: &str = "move";
@@ -435,15 +435,20 @@ impl Deplacer {
         // Mille chemins à chercher sur le disque : hors du fil des demandes, comme les déplacements.
         let ailleurs = |erreur: tokio::task::JoinError| Echec(erreur.to_string());
         let workspace = self.workspace.clone();
-        let (moves, lus, demande, prevus) = tokio::task::spawn_blocking(move || {
+        let (moves, lus, prevision) = tokio::task::spawn_blocking(move || {
             let lus: Vec<Result<Voulu, Saute>> = saisie.moves.iter().map(|paire| voulu(&workspace, paire)).collect();
-            let (demande, prevus) = demande::prevoir(&workspace, &lus);
-            (saisie.moves, lus, demande, prevus)
+            let prevision = demande::prevoir(&workspace, &lus);
+            (saisie.moves, lus, prevision)
         })
         .await
         .map_err(ailleurs)?;
         // Rien à faire ne se demande pas. Ce que le système refuse à l'instant, il le permettra peut-être dans un autre.
-        if let Some(prevus) = prevus
+        let Prevision {
+            demande,
+            issues,
+            places,
+        } = prevision;
+        if let Some(prevus) = issues
             && !prevus
                 .iter()
                 .any(|prevu| matches!(prevu, Ok(()) | Err(Saute::Systeme(_))))
@@ -454,12 +459,20 @@ impl Deplacer {
             return Err(Echec::new("moves must hold at least one {from, to}"));
         };
         let ecrits = moves.iter().map(|paire| [paire.from.clone(), paire.to.clone()]);
-        let lignes = demande::lignes(&lus, ecrits, demande.dossier.as_deref());
+        let lignes = demande::lignes(&places, ecrits, demande.dossier.as_deref());
+        let detail = match (lus.first(), places.first()) {
+            (Some(Ok(voulu)), Some(Some([de, vers]))) => dite(
+                &self.workspace.nommer(&moves[0].from, &voulu.de, de),
+                &self.workspace.nommer(&moves[0].to, &voulu.vers, vers),
+                nombre,
+            ),
+            (_, _) => dite(&moves[0].from, &moves[0].to, nombre),
+        };
         let endroits = demande.endroits.clone();
         let demande = Demande {
             outil: NOM.into(),
             genre: Genre::Ecriture,
-            detail: dite(&moves),
+            detail,
             chemin,
             lieu,
             lecture_seule: false,
@@ -523,15 +536,12 @@ fn voulu(workspace: &Workspace, paire: &Paire) -> Result<Voulu, Saute> {
 }
 
 /// Une ligne pour la demande et l'étape : le premier, et combien d'autres.
-fn dite(paires: &[Paire]) -> String {
-    let Some(premiere) = paires.first() else {
-        return String::new();
+fn dite(de: &str, vers: &str, nombre: usize) -> String {
+    let autres = match nombre {
+        0 | 1 => String::new(),
+        nombre => format!(" (+{})", nombre - 1),
     };
-    let autres = match paires.len() - 1 {
-        0 => String::new(),
-        autres => format!(" (+{autres})"),
-    };
-    format!("{} → {}{autres}", en_ligne(&premiere.from), en_ligne(&premiere.to))
+    format!("{} → {}{autres}", en_ligne(de), en_ligne(vers))
 }
 
 /// Ce que le modèle lit : combien sont faits, puis les premiers sautés, chacun avec sa raison, et leur nombre.
@@ -566,7 +576,9 @@ impl Outil for Deplacer {
         &self.spec
     }
     fn decrire(&self, arguments: &Value) -> String {
-        lire_arguments::<Saisie>(arguments).map_or_else(|_| String::new(), |saisie| dite(&saisie.moves))
+        let moves = lire_arguments::<Saisie>(arguments).map_or_else(|_| Vec::new(), |saisie| saisie.moves);
+        let premiere = moves.first();
+        premiere.map_or_else(String::new, |une| dite(&une.from, &une.to, moves.len()))
     }
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move { self.deplacer(lire_arguments(arguments)?, contexte).await })

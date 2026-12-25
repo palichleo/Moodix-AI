@@ -278,7 +278,8 @@ renommage ; puis les fiches en une transaction dans une base neuve ; messages au
 seule sa ligne change. Les pièces jointes d'une conversation jamais enregistrée sont effacées 30 jours après leur
 dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, marquée de son lot (`corbeille_lot`).
 Une page qui enregistre encore une conversation à la corbeille l'en sort, comme rendue (`corbeille::enregistrer`) : ses
-sous-agents, son projet, sa révision qui continue. Ce qu'elle attendait de la file attend avec elle (`file_creations::toutes`).
+sous-agents, son projet, sa révision qui continue. Ce qui a attendu 30 jours, bobines comprises, part au lancement et toutes les
+six heures (`passer_les_corbeilles`). Ce qu'elle attendait de la file attend avec elle (`file_creations::toutes`).
 Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les regarde toutes ; une neuve s'y ajoute).
 
 ## 5. La file de travail
@@ -615,7 +616,8 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
 - Lire un document (24/12, `moodix-outils/src/document/`) : `read` rend en texte `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`
   et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent, et `write` n'en fait pas un neuf avec du texte (son nom le dit). Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
-  document fait répéter ou garder se compte (`Lecteur::garder`). Essais : `moodix-outils/tests/documents.rs`.
+  document fait répéter ou garder se compte (`Lecteur::garder`). D'un Word, les en-têtes et les pieds de page que Word montre
+  (`word/bords.rs`) : une ligne `[Header] …` ou `[Footer] …` autour du texte de leur section, un même texte une seule fois. Essais : `moodix-outils/tests/documents.rs`.
 - Lire un PDF (24/12, `moodix-outils/src/document/pdf.rs`) : reconnu à `%PDF-`, son texte est tiré par `pdf-inspector` dans
   un programme à part, Moodix relancé (`moodix lire-pdf <fichier>`, caché), qui répond sur sa sortie : cette bibliothèque
   peut planter ou épuiser la mémoire sur un fichier piégé. Bornes : un quart de la mémoire vive, entre 384 Mio et 1 Gio
@@ -776,6 +778,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau
   (`Lieu::Reseau`, `\\serveur\partage`) n'est pas joint avant l'accord : le suivre enverrait déjà son nom, écrit par le modèle.
+  `edit` sur un fichier du dehors que la conversation n'a pas lu se demande avant de l'ouvrir : dire si un texte s'y trouve, c'est
+  déjà le lire.
 - Où mène un chemin et ce que cela demande : une seule pièce (`moodix_outils::workspace`, `situer`), que chaque outil emploie par
   `Contexte::obtenir_a`. Accordé, le chemin est regardé de nouveau juste avant le geste : un dossier devenu un lien pendant que la
   question était à l'écran se redemande, là où il mène. Dans une liste de `move`, ce déplacement-là seul ne se fait pas.
@@ -990,6 +994,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   le délai de la demande entière, l'arrêt par une `Annulation`, un fichier écrit à mesure (512 Mio au plus). Une
   erreur qui n'est pas une réponse du service, une fois la demande partie, dit qu'elle « a pu partir » : seule une
   connexion jamais établie dit le contraire. La clé ne va jamais au journal (en-tête marqué sensible).
+- **Un service choisi dans les Paramètres** lit d'abord ses modèles (dix secondes au plus) : s'il refuse sa clé, il le dit là et le
+  chat garde son modèle. Éteint ou sans liste, il est choisi quand même (`utiliser_si_sa_cle_vaut`).
 - **La session ChatGPT** se renouvelle dans sa propre tâche : son jeton ne sert qu'une fois, et une demande arrêtée ne doit
   pas perdre le nouveau. Renouveler, se connecter et se déconnecter se passent un à la fois.
 - **Une connexion inactive** ne ressert pas après quatre secondes, dans tous les clients de `moodix-net`

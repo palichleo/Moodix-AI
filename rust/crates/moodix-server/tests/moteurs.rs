@@ -233,14 +233,16 @@ impl Lieu {
 
     async fn lancer_avec(&self, coffre: ChoixCoffre, controle: ReglesControle) -> Lance {
         let dossiers = Dossiers::depuis(self.donnees.clone(), Some(self.modeles.clone()), self.page.clone());
-        lancer(Options {
+        let lance = lancer(Options {
             port: 0,
             dossiers,
             coffre,
             controle,
         })
         .await
-        .unwrap()
+        .unwrap();
+        un_disque(&lance, 0.5);
+        lance
     }
 
     /// Le modèle de chat réglé sur un faux.
@@ -1025,6 +1027,14 @@ async fn une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation() {
     // Le faux dit la température de chaque demande : celle d'une lecture est nulle, quel que soit le réglage.
     dites(|| lance.etat.moteurs.chat.etat().logs, "Température : 0", 1).await;
     arreter(lance).await;
+}
+
+/// Un disque d'un To dont cette part est libre, quoi que tienne celui de l'ordinateur qui essaie.
+fn un_disque(lance: &Lance, libre: f64) {
+    let totale = 1_000_000_000_000;
+    let libre = (totale as f64 * libre) as u64;
+    let place = moodix_core::disque::Place { libre, totale };
+    lance.etat.moteurs.cartes.poser_un_disque(place);
 }
 
 /// Un modèle qui prend 5 556 Mio, et 500 de plus par place, que son moteur sait en tenir `plusieurs` ou non ; le dossier de ce

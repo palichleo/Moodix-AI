@@ -606,20 +606,8 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
     );
     assert_eq!(demandes[1].outil, "edit");
     assert_eq!(demandes[1].detail, "../ailleurs/note.txt");
-    // Un passage manqué hors du Workspace ne dérange personne.
-    let oui = Repond::new(true);
-    assert!(
-        appeler_avec(
-            &b,
-            "edit",
-            json!({"path":"../ailleurs/note.txt","oldString":"rien","newString":"x"}),
-            &oui
-        )
-        .await
-        .is_err()
-    );
-    assert!(oui.demandes().is_empty());
     // Accordé : écrit.
+    let oui = Repond::new(true);
     appeler_avec(
         &b,
         "edit",
@@ -629,6 +617,11 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
     .await
     .unwrap();
     assert_eq!(fs::read_to_string(&dehors).unwrap(), "deux\n");
+    assert_eq!(oui.demandes().len(), 1);
+    // Il connaît maintenant ce fichier : un passage manqué ne dérange plus personne.
+    let manque = json!({"path":"../ailleurs/note.txt","oldString":"rien","newString":"x"});
+    appeler_avec(&b, "edit", manque, &oui).await.unwrap_err();
+    assert_eq!(oui.demandes().len(), 1);
     // Sans Workspace : tout l'ordinateur, chaque écriture se demande.
     let sans = outils_d_agent(Options {
         creation: true,
@@ -651,28 +644,36 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
 }
 
 #[tokio::test]
-async fn modifier_hors_du_workspace_ne_montre_rien_d_un_fichier_que_personne_n_a_laisse_lire() {
+async fn modifier_hors_du_workspace_ne_dit_rien_d_un_fichier_que_personne_n_a_laisse_lire() {
     let d = Dossier::new(&[("dedans.txt", b"[comptes]\nmot de passe = ici\n[fin]\n")]);
     let secret = d.temp.path().join("ailleurs/comptes.txt");
     fs::write(&secret, "[comptes]\nmot de passe = rouge\n[fin]\n").unwrap();
     let b = d.boite(50 * 1024, None);
     let non = Repond::new(false);
     let manque = |chemin: &str| json!({"path":chemin,"oldString":"[comptes]\n\n[fin]","newString":"x"});
-    // Deux lignes devinées montraient tout ce qu'il y a entre elles, sans aucune question ; un nom presque juste, ceux du
-    // dossier.
-    assert_eq!(
-        appeler_avec(&b, "edit", manque("../ailleurs/comptes.txt"), &non)
-            .await
-            .unwrap_err(),
-        "Could not find oldString in ../ailleurs/comptes.txt. It must match exactly, including whitespace and indentation."
-    );
-    assert_eq!(
-        appeler_avec(&b, "edit", manque("../ailleurs/comptes.md"), &non)
-            .await
-            .unwrap_err(),
-        "File not found: ../ailleurs/comptes.md"
-    );
-    assert!(non.demandes().is_empty());
+    // Un texte deviné juste, faux ou en double, un fichier absent : la question vient d'abord, et refusée, rien ne les distingue.
+    let essais = [
+        ("../ailleurs/comptes.txt", "mot de passe = rouge"),
+        ("../ailleurs/comptes.txt", "mot de passe = bleu"),
+        ("../ailleurs/comptes.txt", "[comptes]\n\n[fin]"),
+        ("../ailleurs/comptes.txt", "e"),
+        ("../ailleurs/comptes.md", "e"),
+    ];
+    for (rang, (chemin, ancien)) in essais.into_iter().enumerate() {
+        let devine = json!({"path":chemin,"oldString":ancien,"newString":"x"});
+        assert_eq!(
+            appeler_avec(&b, "edit", devine, &non).await.unwrap_err(),
+            "the user did not allow this edit call (write). Do not retry it unchanged.",
+            "{ancien}"
+        );
+        assert_eq!(non.demandes().len(), rang + 1);
+        // La question montre ce que le modèle propose, jamais ce que le fichier contient.
+        let ecrit = non.demandes()[rang].ecrit.clone().unwrap().texte;
+        assert!(
+            ecrit.contains("+ x") && (ancien.contains("rouge") || !ecrit.contains("rouge")),
+            "{ecrit}"
+        );
+    }
     // Dans le Workspace, et une fois le fichier lu avec votre accord, la piste reste.
     for (chemin, mot) in [("dedans.txt", "ici"), ("../ailleurs/comptes.txt", "rouge")] {
         appeler_avec(&b, "read", json!({"path":chemin}), &Repond::new(true))

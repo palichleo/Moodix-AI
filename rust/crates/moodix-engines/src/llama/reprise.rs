@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use moodix_core::Annulation;
 use moodix_core::disque::Place;
 
+use super::options::LireDisque;
 use super::porte::Porte;
 
 /// Le nom du fichier dans son dossier.
@@ -59,9 +60,9 @@ pub(super) struct Reprise {
     debit: Mutex<Option<f64>>,
     /// Ce que la dernière gardée pesait de plus que ses jetons : les reprises en arrière d'un modèle hybride.
     en_plus: Mutex<f64>,
-    /// `mesurer` et `disque::place` ; un essai y met le disque qu'il veut.
+    /// `mesurer` ; un essai y met le disque qu'il veut.
     mesurer: fn(&Path) -> std::io::Result<f64>,
-    place: fn(&Path) -> std::io::Result<Place>,
+    place: LireDisque,
 }
 
 pub(super) fn verrou<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -103,14 +104,14 @@ fn mesurer(dossier: &Path) -> std::io::Result<f64> {
 
 impl Reprise {
     /// Ce qu'un Moodix fermé d'un coup y a laissé s'en va.
-    pub(super) fn new(dossier: PathBuf) -> Self {
+    pub(super) fn new(dossier: PathBuf, place: LireDisque) -> Self {
         let reprise = Reprise {
             dossier,
             gardee: Mutex::new(None),
             debit: Mutex::new(None),
             en_plus: Mutex::new(0.0),
             mesurer,
-            place: moodix_core::disque::place,
+            place,
         };
         reprise.oublier();
         reprise
@@ -313,14 +314,9 @@ mod essais {
         const CALME: fn(&Path) -> std::io::Result<f64> = |_| Ok(1e9);
         const TOTALE: u64 = 500_000_000_000;
         let racine = tempfile::tempdir().unwrap();
-        let mut reprise = Reprise::new(racine.path().join("gardee"));
         // Le disque de l'essai, pas celui de l'ordinateur : presque plein, il ne garderait rien.
-        reprise.place = |_| {
-            Ok(Place {
-                libre: TOTALE / 2,
-                totale: TOTALE,
-            })
-        };
+        let disque = |libre: u64| -> LireDisque { Arc::new(move |_| Ok(Place { libre, totale: TOTALE })) };
+        let mut reprise = Reprise::new(racine.path().join("gardee"), disque(TOTALE / 2));
         let lent = Arc::new(AtomicBool::new(false));
         let port = moteur(reprise.dossier().unwrap().to_path_buf(), lent.clone()).await;
         let client = moodix_net::client_local().unwrap();
@@ -359,12 +355,7 @@ mod essais {
         assert!(reprise.garder(&porte, 0, &ouvert, lecture).await, "au calme");
         assert!(reprise.rendre(&porte, 1, Some(&ouvert), &arret).await);
         // Presque plein : il n'y écrit rien.
-        reprise.place = |_| {
-            Ok(Place {
-                libre: TOTALE / 20,
-                totale: TOTALE,
-            })
-        };
+        reprise.place = disque(TOTALE / 20);
         assert!(!reprise.garder(&porte, 0, &ouvert, lecture).await, "presque plein");
     }
 
@@ -374,7 +365,7 @@ mod essais {
         let dossier = racine.path().join("conversation-gardee");
         std::fs::create_dir_all(&dossier).unwrap();
         std::fs::write(dossier.join(FICHIER), "d'avant").unwrap();
-        let reprise = Reprise::new(dossier.clone());
+        let reprise = Reprise::new(dossier.clone(), Arc::new(moodix_core::disque::place));
         assert!(!dossier.exists());
         assert_eq!(reprise.dossier(), Some(dossier.as_path()));
         assert!(dossier.exists());

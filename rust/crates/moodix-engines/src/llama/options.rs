@@ -1,11 +1,12 @@
 //! Ce qu'un lancement reçoit (les réglages du modèle), et ce que le moteur demande au monde : les cartes, la mémoire,
 //! les builds. Les essais remplacent ce monde.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use moodix_core::Probleme;
+use moodix_core::disque::{self, Place};
 use moodix_machine::affectation::Peripheriques;
 use moodix_machine::processus;
 use moodix_models::reglages as reglages_llm;
@@ -58,12 +59,16 @@ pub type Completer = Arc<dyn Fn(PathBuf, String) -> BoxFuture<'static, Result<()
 /// Les cartes que ce llama-server reçoit, demandées à chaque démarrage (rien : lancé comme avant).
 pub type Cartes = Arc<dyn Fn() -> BoxFuture<'static, Option<Peripheriques>> + Send + Sync>;
 
+/// La place du disque qui tient ce dossier.
+pub type LireDisque = Arc<dyn Fn(&Path) -> std::io::Result<Place> + Send + Sync>;
+
 /// Ce que le moteur demande au monde : remplacé dans les essais.
 #[derive(Clone)]
 pub struct Options {
     pub cartes: Option<Cartes>,
     pub lire_carte: LireCarte,
     pub lire_memoire: LireMemoire,
+    pub lire_disque: LireDisque,
     /// Ce qu'un programme a lu depuis son départ (son numéro donné), en octets.
     pub lire_lus: Arc<dyn Fn(u32) -> Option<u64> + Send + Sync>,
     /// Dit à qui écoute que l'état a changé (le fil d'événements).
@@ -103,6 +108,7 @@ impl Options {
             cartes: None,
             lire_carte: carte::carte_systeme(),
             lire_memoire: carte::memoire_systeme(),
+            lire_disque: Arc::new(disque::place),
             lire_lus: Arc::new(processus::lus),
             avertir: None,
             lire_tenue: None,

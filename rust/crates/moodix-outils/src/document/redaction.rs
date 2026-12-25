@@ -44,6 +44,39 @@ pub(super) struct Redaction {
 }
 
 impl Redaction {
+    /// Une rédaction qui tiendra sur une ligne (`en_une_ligne`) : celle d'une cellule, où un tableau n'en est plus un.
+    pub(super) fn d_une_ligne() -> Self {
+        let mut redaction = Self::default();
+        redaction.ouvrir_tableau();
+        redaction.ouvrir_cellule();
+        redaction
+    }
+
+    pub(super) fn en_une_ligne(mut self) -> String {
+        let cellule = self.tableaux.pop().and_then(|tableau| tableau.cellule);
+        let cellule = cellule.unwrap_or_default();
+        let lignes: Vec<&str> = cellule.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        lignes.join(" ; ")
+    }
+
+    /// Où en est le texte écrit.
+    pub(super) fn place(&self) -> usize {
+        self.texte.len()
+    }
+
+    /// Met chacun de ces paragraphes à sa place (`place`), du début à la fin.
+    pub(super) fn inserer(&mut self, ajouts: &[(usize, String)]) -> Result<(), Refus> {
+        let ecrit = std::mem::take(&mut self.texte);
+        let mut pris = 0;
+        for (place, texte) in ajouts {
+            self.texte.push_str(&ecrit[pris..*place]);
+            pris = *place;
+            self.bloc(&Bloc::Paragraphe, texte)?;
+        }
+        self.texte.push_str(&ecrit[pris..]);
+        self.mesurer()
+    }
+
     /// Un bloc fini. Dans un tableau, il va dans sa cellule.
     pub(super) fn bloc(&mut self, bloc: &Bloc, texte: &str) -> Result<(), Refus> {
         let texte = texte.trim();
