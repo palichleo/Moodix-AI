@@ -1812,10 +1812,12 @@ test('(0.6.871) the bin lists the takes deleted alone beside the conversations, 
 });
 
 test('(22/12) une bobine supprimée attend dans la Corbeille, avec les conversations et les prises : elle revient, ou part pour de bon', async () => {
-  const bobine = (id, name, heure) => ({ id, project: 'phare', name, deletedAt: `2026-12-12T${heure}:00:00.000Z` });
+  // (Quelques minutes d'écart : plus loin, minuit passe entre deux d'entre elles dans un des fuseaux.)
+  const quand = minute => `2026-12-12T08:${minute}:00.000Z`,
+    bobine = (id, name, minute) => ({ id, project: 'phare', name, deletedAt: quand(minute) });
   let trash = {
-    conversations: [{ id: 'a', title: 'Un phare', reason: 'user', deletedAt: '2026-12-12T08:00:00.000Z' }],
-    takes: [{ id: 't1', conversationId: 'c', from: 'Le renard', takes: [65], deletedAt: '2026-12-12T07:00:00.000Z' }],
+    conversations: [{ id: 'a', title: 'Un phare', reason: 'user', deletedAt: quand('08') }],
+    takes: [{ id: 't1', conversationId: 'c', from: 'Le renard', takes: [65], deletedAt: quand('07') }],
     montages: [bobine('b1', 'Le gardien', '09'), bobine('b2', 'Le port', '06')],
   };
   const ui = await settingsUI({
