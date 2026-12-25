@@ -1,25 +1,25 @@
 {
   "format": 1,
   "canal": "stable",
-  "numero": 4,
-  "version": "0.7.288",
-  "publie": "2026-12-24",
+  "numero": 5,
+  "version": "0.7.343",
+  "publie": "2026-12-25",
   "paquets": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.288/moodix-0.7.288-windows-x86_64.zip",
-      "taille": 31918071,
-      "sha256": "266ebc5ec21a54a05fc962b00e8a5fab0f7d899a380d30eecacd75a1b393dedd"
+      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.343/moodix-0.7.343-windows-x86_64.zip",
+      "taille": 37832051,
+      "sha256": "43b67c7895edc97ee8cc7e96eb69802231f235748df17aef705719c038fc28f9"
     }
   ],
   "installeurs": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.288/Installer-Moodix-0.7.288-windows-x86_64.exe",
-      "taille": 47651847,
-      "sha256": "f213997b5f40685402a364ef2e128d87607b6f4186e93df7b577febcefbaf906"
+      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.343/Installer-Moodix-0.7.343-windows-x86_64.exe",
+      "taille": 53789059,
+      "sha256": "1cd275c1d3767e421606d467b6eefcff3266a088c7134303944e6e2c862b0667"
     }
   ]
 }
