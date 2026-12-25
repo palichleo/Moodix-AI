@@ -1,8 +1,11 @@
 //! « Deviner les mots suivants (MTP) : Automatique ». La tête MTP d'un modèle, ou le fichier DFLASH posé à côté de lui,
-//! prend de la place sur la carte, lit plus lentement et écrit souvent plus vite : personne ne sait d'avance si elle fait
-//! gagner du temps ici. Moodix l'essaie donc un lancement sur deux, sans jamais en ajouter, et ne la garde que si ses
-//! propres réponses le prouvent. Un modèle dont une part irait au processeur ne l'essaie pas : l'essai se sentirait
-//! (`Moteur::lancer`).
+//! prend de la place sur la carte, lit plus lentement et écrit souvent plus vite.
+//!
+//! Un fichier DFLASH est là exprès : il sert dès le premier lancement, et se retire si les réponses de cet ordinateur
+//! montrent qu'il fait perdre du temps. Jamais un lancement sans lui pour le savoir : il irait deux fois moins vite (mesuré
+//! les 24 et 25/12, sur une carte comme sur deux). Pour une tête MTP, personne ne sait d'avance : Moodix l'essaie un
+//! lancement sur deux, sans jamais en ajouter, et ne la garde que si ses propres réponses le prouvent. Un modèle dont une
+//! part irait au processeur n'essaie ni l'un ni l'autre : cela se sentirait (`Moteur::lancer`).
 
 use super::constats::{Constat, REFUSE};
 
@@ -19,9 +22,14 @@ const GAIN_NET: f64 = 0.20;
 const GAIN: f64 = 0.05;
 /// Elle a fait déborder la carte tant de fois de plus : elle n'y tient pas.
 const DEBORDEMENTS: u32 = 2;
+/// La part de ses mots qu'un fichier DFLASH doit deviner juste : en dessous, il coûte plus qu'il ne rapporte. En deviner sept
+/// d'un coup prend de 1,2 à 1,4 fois le temps d'en écrire un (mesuré le 24/12) ; celui de Glimmer tombe juste une fois sur
+/// quatre.
+const JUSTES: f64 = 0.05;
 
-/// Ce lancement devine-t-il les mots suivants ? D'après ce que les précédents ont montré, `sans` elle et `avec`.
-pub fn voulu(sans: &Constat, avec: &Constat) -> bool {
+/// Ce lancement devine-t-il les mots suivants ? D'après ce que les précédents ont montré, `sans` cela et `avec`. `pose` :
+/// avec un fichier DFLASH.
+pub fn voulu(sans: &Constat, avec: &Constat, pose: bool) -> bool {
     if avec.refus >= REFUSE || avec.crans >= sans.crans + DEBORDEMENTS {
         return false;
     }
@@ -32,6 +40,7 @@ pub fn voulu(sans: &Constat, avec: &Constat) -> bool {
     let connu = |constat: &Constat| constat.reponses.len() >= REPONSES && constat.lancements >= LANCEMENTS;
     match (connu(sans), connu(avec)) {
         (true, true) => gain >= GAIN,
+        _ if pose => avec.reponses.len() < SOUPCON || avec.acceptes as f64 >= JUSTES * avec.proposes as f64,
         (false, false) => avec.lancements < sans.lancements,
         (sans_connu, _) => sans_connu,
     }
@@ -88,16 +97,42 @@ mod essais {
     #[test]
     fn un_lancement_sur_deux_jusqu_a_la_preuve() {
         let rien = Constat::default();
-        assert!(!voulu(&rien, &rien), "le premier lancement sert de mesure");
+        assert!(!voulu(&rien, &rien, false), "le premier lancement sert de mesure");
         let une = constat(1, 12, 1500.0, 100.0);
-        assert!(voulu(&une, &rien));
-        assert!(!voulu(&une, &constat(1, 12, 1500.0, 120.0)));
+        assert!(voulu(&une, &rien, false));
+        assert!(!voulu(&une, &constat(1, 12, 1500.0, 120.0), false));
         // Une seule longue séance ne prouve rien.
         let longue = constat(1, 40, 1500.0, 100.0);
-        assert!(!voulu(&longue, &constat(1, 40, 1500.0, 120.0)));
+        assert!(!voulu(&longue, &constat(1, 40, 1500.0, 120.0), false));
         let deux = constat(2, 40, 1500.0, 100.0);
-        assert!(voulu(&deux, &constat(1, 40, 1500.0, 120.0)));
-        assert!(voulu(&deux, &constat(2, 40, 1500.0, 120.0)));
+        assert!(voulu(&deux, &constat(1, 40, 1500.0, 120.0), false));
+        assert!(voulu(&deux, &constat(2, 40, 1500.0, 120.0), false));
+    }
+
+    #[test]
+    fn un_fichier_dflash_sert_des_le_premier_lancement() {
+        let rien = Constat::default();
+        assert!(voulu(&rien, &rien, true));
+        // Rien à quoi le comparer : il reste, à chaque lancement.
+        let avec = |vitesse: f64| constat(3, 40, 1300.0, vitesse);
+        assert!(voulu(&rien, &avec(75.0), true));
+        // Le modèle a déjà servi sans lui : le plus rapide des deux.
+        let sans = constat(2, 40, 1300.0, 42.0);
+        assert!(voulu(&sans, &avec(75.0), true) && !voulu(&sans, &avec(36.0), true));
+        // Il devine presque toujours à côté : cela se sait sans rien à quoi le comparer, après quelques réponses.
+        let devine = |reponses: usize, acceptes: u64| Constat {
+            acceptes,
+            proposes: 1000,
+            ..constat(1, reponses, 1300.0, 40.0)
+        };
+        assert!(voulu(&rien, &devine(8, 150), true) && !voulu(&rien, &devine(8, 20), true));
+        assert!(voulu(&rien, &devine(7, 20), true));
+        // Il fait tomber le moteur.
+        let refuse = Constat {
+            refus: REFUSE,
+            ..Constat::default()
+        };
+        assert!(!voulu(&rien, &refuse, true));
     }
 
     #[test]
@@ -111,41 +146,42 @@ mod essais {
             (700.0, 115.0, false),
         ] {
             let avec = constat(2, 40, lecture, ecriture);
-            assert_eq!(voulu(&sans, &avec), attendu, "{lecture} {ecriture}");
+            assert_eq!(voulu(&sans, &avec, false), attendu, "{lecture} {ecriture}");
         }
         // Gardée, puis devenue plus lente : elle se retire.
-        assert!(!voulu(&sans, &constat(9, 40, 1500.0, 98.0)));
+        assert!(!voulu(&sans, &constat(9, 40, 1500.0, 98.0), false));
     }
 
     #[test]
     fn un_essai_qui_fait_perdre_du_temps_s_arrete_vite() {
         let sans = constat(1, 12, 500.0, 40.0);
-        assert!(!voulu(&constat(2, 24, 500.0, 40.0), &constat(1, 8, 500.0, 25.0)));
+        let deux = constat(2, 24, 500.0, 40.0);
+        assert!(!voulu(&deux, &constat(1, 8, 500.0, 25.0), false));
         // Trop peu de réponses, ou une perte trop petite pour le dire déjà : l'essai continue.
-        assert!(voulu(&constat(2, 24, 500.0, 40.0), &constat(1, 8, 500.0, 37.0)));
-        assert!(voulu(&constat(2, 24, 500.0, 40.0), &constat(1, 4, 500.0, 25.0)));
+        assert!(voulu(&deux, &constat(1, 8, 500.0, 37.0), false));
+        assert!(voulu(&deux, &constat(1, 4, 500.0, 25.0), false));
         // La mémoire a manqué, ou la carte a débordé : une fois passe, deux non.
         let refusee = |refus| Constat {
             refus,
             ..Constat::default()
         };
-        assert!(voulu(&sans, &refusee(1)) && !voulu(&sans, &refusee(REFUSE)));
+        assert!(voulu(&sans, &refusee(1), false) && !voulu(&sans, &refusee(REFUSE), false));
         let deborde = |crans| Constat {
             crans,
             ..Constat::default()
         };
-        assert!(voulu(&sans, &deborde(1)) && !voulu(&sans, &deborde(2)));
+        assert!(voulu(&sans, &deborde(1), false) && !voulu(&sans, &deborde(2), false));
     }
 
     #[test]
     fn un_gain_net_se_garde_apres_huit_reponses() {
         let sans = constat(1, 8, 1300.0, 42.0);
-        assert!(voulu(&sans, &constat(1, 8, 1300.0, 75.0)));
+        assert!(voulu(&sans, &constat(1, 8, 1300.0, 75.0), false));
         // Trop peu de réponses, ou un gain trop petit pour le dire déjà : un lancement sur deux.
-        assert!(!voulu(&sans, &constat(1, 7, 1300.0, 75.0)));
-        assert!(!voulu(&sans, &constat(1, 8, 1300.0, 48.0)));
+        assert!(!voulu(&sans, &constat(1, 7, 1300.0, 75.0), false));
+        assert!(!voulu(&sans, &constat(1, 8, 1300.0, 48.0), false));
         // Gardé, puis devenu plus lent : il se retire.
-        assert!(!voulu(&sans, &constat(5, 40, 1300.0, 36.0)));
+        assert!(!voulu(&sans, &constat(5, 40, 1300.0, 36.0), false));
     }
 
     #[test]
@@ -153,6 +189,6 @@ mod essais {
         let sans = constat(2, 30, 1500.0, 100.0);
         let mut avec = constat(2, 30, 1500.0, 112.0);
         avec.reponses[4] = [1000.0, 10.0, 400.0, 100.0];
-        assert!(voulu(&sans, &avec));
+        assert!(voulu(&sans, &avec, false));
     }
 }

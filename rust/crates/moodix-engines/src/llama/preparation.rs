@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_machine::affectation::build_cuda;
+use moodix_machine::affectation::{Peripheriques, build_cuda};
 use moodix_models::effort;
 use moodix_models::gguf::Disposition;
 use moodix_models::leger;
@@ -20,6 +20,7 @@ use tokio::sync::watch;
 use super::choix::{self, AMesurer};
 use super::comptes::Comptes;
 use super::devineur::{avec_dflash, sait_dflash, tete_mtp};
+use super::environnement::Variables;
 use super::{
     Contexte, Demarrage, Fin, Lancement, Moteur, TOUTES_LES_COUCHES, environnement, joindre, lire_variable, places,
     suffisance, verifier,
@@ -81,16 +82,18 @@ impl Moteur {
         resultat
     }
 
-    async fn preparer(self: &Arc<Self>, mut lancement: Lancement, arret: Annulation, fin: Fin) -> Result<(), Probleme> {
+    /// Les cartes que le bloc des cartes lui donne, choisies sur ce qu'elles ont de libre et ce qui est su de lui maintenant.
+    async fn ses_cartes(&self) -> Option<Peripheriques> {
         self.recompter_les_cartes();
-        let peripheriques = match &self.options.cartes {
+        match &self.options.cartes {
             Some(cartes) => cartes().await,
             None => None,
-        };
-        let reglage = suffisance::reglage(&lancement);
-        if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.cpu) {
-            self.ouvrir_l_essai(&reglage, peripheriques.cards.len());
         }
+    }
+
+    async fn preparer(self: &Arc<Self>, mut lancement: Lancement, arret: Annulation, fin: Fin) -> Result<(), Probleme> {
+        let mut peripheriques = self.ses_cartes().await;
+        let reglage = suffisance::reglage(&lancement);
         // « Processeur » choisi dans le bloc des cartes : aucune couche sur une carte.
         if peripheriques.as_ref().is_some_and(|p| p.cpu) && lancement.couches_gpu != 0 {
             lancement.couches_gpu = 0;
@@ -244,14 +247,17 @@ impl Moteur {
         let backend = environnement::valeur(&variables, "GGML_BACKEND_PATH", &lire_variable)
             .map(|valeur| valeur.to_string_lossy().into_owned());
         let cuda = build_cuda(&lancement.moteur, backend.as_deref()) != Some(false);
-        if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.env.is_empty()) {
-            // `LLAMA_ARG_DEVICE` vaut pour tous les builds ; les variables de CUDA, pour les siens.
-            let (de_cuda, a_tous): (Vec<_>, Vec<_>) =
-                peripheriques.env.iter().partition(|(nom, _)| nom.starts_with("CUDA_"));
-            for (nom, valeur) in a_tous.into_iter().chain(de_cuda.iter().copied().filter(|_| cuda)) {
-                environnement::poser(&mut variables, nom, valeur);
+        let de_cuda = |nom: &str| nom.starts_with("CUDA_");
+        // `LLAMA_ARG_DEVICE` vaut pour tous les builds ; les variables de CUDA, pour les siens.
+        let donner = |variables: &mut Variables, cartes: &Peripheriques| {
+            for (nom, valeur) in cartes.env.iter().filter(|(nom, _)| cuda || !de_cuda(nom)) {
+                environnement::poser(variables, nom, valeur);
             }
-            if !cuda && !de_cuda.is_empty() && lancement.couches_gpu > 0 {
+        };
+        let sans_ses_cartes = variables.clone();
+        if let Some(peripheriques) = &peripheriques {
+            donner(&mut variables, peripheriques);
+            if !cuda && lancement.couches_gpu > 0 && peripheriques.env.iter().any(|(nom, _)| de_cuda(nom)) {
                 self.ecrire(DIT_PAS_CUDA);
             }
         }
@@ -328,34 +334,57 @@ impl Moteur {
             }
         });
         // Ce que le modèle demande à ses cartes, compté par son moteur ; sinon, nos formules.
-        let cartes = peripheriques.as_ref().filter(|p| !p.cpu).map_or(1, |p| p.cards.len());
-        let comptes = if lancement.chat && lancement.couches_gpu > 0 && cartes > 0 {
+        let genres = lancement
+            .options
+            .kv_cache
+            .genre()
+            .map_or_else(|| vec![TypeContexte::F16, TypeContexte::Q8_0], |voulu| vec![voulu]);
+        let sur = |cartes: usize| AMesurer {
+            moteur: Path::new(&lancement.moteur),
+            modele: &modele,
+            contexte: lancement.contexte,
+            places: 1,
+            genre: TypeContexte::F16,
+            remplacement: &remplacement,
+            table: compte
+                .as_ref()
+                .is_some_and(|compte| compte.tenseurs.contains_key("per_layer_token_embd.weight")),
+            cartes,
+        };
+        let compter = async |variables: &Variables, cartes: usize| {
             let mut variables = variables.clone();
             environnement::poser(&mut variables, "LLAMA_ARG_FIT", "on");
-            let genres = lancement
-                .options
-                .kv_cache
-                .genre()
-                .map_or_else(|| vec![TypeContexte::F16, TypeContexte::Q8_0], |voulu| vec![voulu]);
-            let a_compter = AMesurer {
-                moteur: Path::new(&lancement.moteur),
-                modele: &modele,
-                contexte: lancement.contexte,
-                places: 1,
-                genre: TypeContexte::F16,
-                remplacement: &remplacement,
-                table: compte
-                    .as_ref()
-                    .is_some_and(|compte| compte.tenseurs.contains_key("per_layer_token_embd.weight")),
-                cartes,
-            };
             tokio::select! {
-                comptes = Comptes::demander(&*self.options.sondes, a_compter, &genres, plusieurs_places, &variables) => comptes,
-                () = arret.annulee() => return Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
+                comptes = Comptes::demander(&*self.options.sondes, sur(cartes), &genres, plusieurs_places, &variables) => Ok(comptes),
+                () = arret.annulee() => Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
             }
-        } else {
-            Comptes::default()
         };
+        let cartes = peripheriques.as_ref().filter(|p| !p.cpu).map_or(1, |p| p.cards.len());
+        let mut comptes = Comptes::default();
+        if lancement.chat && lancement.couches_gpu > 0 && cartes > 0 {
+            let connue = |genre: &TypeContexte| {
+                self.options.sondes.mesure_connue(&AMesurer {
+                    genre: *genre,
+                    ..sur(cartes)
+                })
+            };
+            let deja = genres.iter().all(|genre| connue(genre).is_some());
+            comptes = compter(&variables, cartes).await?;
+            // Ses cartes ont été choisies d'après une estimation, trop large ou trop juste : elles le sont de nouveau, d'après
+            // ce compte.
+            if !deja && genres.iter().any(|genre| comptes.a(1).de(*genre).is_some()) {
+                let revues = self.ses_cartes().await.filter(|p| !p.cpu && !p.cards.is_empty());
+                if let Some(revues) = revues.filter(|p| Some(p) != peripheriques.as_ref()) {
+                    variables = sans_ses_cartes;
+                    donner(&mut variables, &revues);
+                    comptes = compter(&variables, revues.cards.len()).await?;
+                    peripheriques = Some(revues);
+                }
+            }
+        }
+        if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.cpu) {
+            self.ouvrir_l_essai(&reglage, peripheriques.cards.len());
+        }
         let cle = hex::encode(rand::random::<[u8; 24]>());
         {
             let mut interieur = self.verrou();

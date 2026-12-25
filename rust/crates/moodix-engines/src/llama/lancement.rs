@@ -90,7 +90,7 @@ impl Moteur {
         let mut devineur = contexte
             .devineur
             .as_ref()
-            .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec)));
+            .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec, dflash.is_some())));
         // Une carte qui a débordé la dernière fois garde plus de place libre, avec ce qui devine ou non.
         let en_plus = devineur.map_or(0, |_| su_avec.crans);
         let crans = f64::from(su_sans.crans.max(en_plus));

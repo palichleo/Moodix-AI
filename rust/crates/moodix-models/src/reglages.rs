@@ -35,7 +35,8 @@ impl Conversation {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mtp {
-    /// Essayé un lancement sur deux, puis gardé s'il fait gagner du temps ici (`llama::devine`).
+    /// Un fichier DFLASH sert d'office, une tête MTP s'essaie un lancement sur deux ; gardé s'il fait gagner du temps ici
+    /// (`llama::devine`).
     #[default]
     Auto,
     Always,

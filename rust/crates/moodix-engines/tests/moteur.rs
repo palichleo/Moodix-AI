@@ -77,8 +77,8 @@ fn main() -> ExitCode {
         ("les_mots_devines_quand_ils_sont_choisis", || {
             les_mots_devines_quand_ils_sont_choisis().boxed()
         }),
-        ("le_fichier_dflash_essaye_de_lui_meme", || {
-            le_fichier_dflash_essaye_de_lui_meme().boxed()
+        ("le_fichier_dflash_sert_de_lui_meme", || {
+            le_fichier_dflash_sert_de_lui_meme().boxed()
         }),
         ("le_fichier_dflash_qui_fait_tomber_le_moteur", || {
             le_fichier_dflash_qui_fait_tomber_le_moteur().boxed()
@@ -162,6 +162,9 @@ fn main() -> ExitCode {
         }),
         ("une_carte_pleine_ne_recoit_rien", || {
             une_carte_pleine_ne_recoit_rien().boxed()
+        }),
+        ("un_reglage_neuf_prend_deja_la_bonne_carte", || {
+            un_reglage_neuf_prend_deja_la_bonne_carte().boxed()
         }),
         ("une_carte_ou_deux_se_mesure_a_l_usage", || {
             une_carte_ou_deux_se_mesure_a_l_usage().boxed()
@@ -1053,15 +1056,16 @@ async fn les_mots_devines_essayes_d_eux_memes() {
 }
 
 /// Un modèle et le fichier DFLASH posé à côté de lui, dont la conversation prend 64 Mio par couche à 8 192 jetons ; son
-/// moteur écrit dix réponses, à 100 jetons par seconde sans lui et à `avec` avec lui.
+/// moteur écrit dix réponses, à 100 jetons par seconde sans lui et à `avec` avec lui, qui devine alors juste une fois sur
+/// quatre ; presque jamais quand il y perd.
 fn lieu_dflash(nom: &str, avec: f64, couches: u32, plus: &Value) -> Lieu {
     let reponses = |vitesse: f64| {
-        let mut dites = vec![
-            format!(
-                "eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"
-            );
-            10
-        ];
+        let ecrite = format!(
+            "eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"
+        );
+        let justes = if vitesse < 100.0 { 14 } else { 175 };
+        let devines = format!("draft acceptance = 0.25000 (  {justes} accepted /   700 generated), mean len =  1.68");
+        let mut dites = vec![[ecrite, devines]; 10].concat();
         dites.push(LU.to_string());
         dites
     };
@@ -1100,29 +1104,22 @@ impl Lieu {
     }
 }
 
-/// Le fichier DFLASH d'un modèle se trouve à côté de lui et s'essaie dès le deuxième lancement. Un gain net se voit en
-/// quelques réponses : gardé aussitôt. Un moteur qui ne connaît pas une de ses options, une carte où il ne tient pas : le
-/// modèle est lancé comme sans lui. Rien n'en est dit.
-async fn le_fichier_dflash_essaye_de_lui_meme() {
+/// Le fichier DFLASH d'un modèle se trouve à côté de lui et sert dès le premier lancement, puis à chacun. Il devine presque
+/// toujours à côté : retiré. Un moteur qui ne connaît pas une de ses options, une carte où il ne tient pas : le modèle est lancé
+/// comme sans lui. Rien n'en est dit.
+async fn le_fichier_dflash_sert_de_lui_meme() {
     let sans_option = |option: &str| json!({ "aide": faux::AIDE_DFLASH.replace(option, "autre") });
     let rien = json!({});
     let cas = [
-        ("dflash-net", 180.0, 2, rien.clone(), 24576.0, [false, true, true, true]),
-        (
-            "dflash-peu",
-            110.0,
-            2,
-            rien.clone(),
-            24576.0,
-            [false, true, false, true],
-        ),
+        ("dflash-net", 180.0, 2, rien.clone(), 24576.0, [true; 4]),
+        ("dflash-peu", 110.0, 2, rien.clone(), 24576.0, [true; 4]),
         (
             "dflash-perd",
             60.0,
             2,
             rien.clone(),
             24576.0,
-            [false, true, false, false],
+            [true, false, false, false],
         ),
         // Le modèle y tient entier, mais pas avec 2 Gio de plus.
         ("dflash-serre", 180.0, 32, rien, 12282.0, [false; 4]),
@@ -1149,7 +1146,7 @@ async fn le_fichier_dflash_essaye_de_lui_meme() {
             2,
             json!({ "refuseMtp": "memoire" }),
             24576.0,
-            [false, true, false, true],
+            [true, false, true, false],
         ),
     ];
     join_all(cas.map(async |(nom, avec, couches, plus, carte, attendus)| {
@@ -1163,8 +1160,8 @@ async fn le_fichier_dflash_essaye_de_lui_meme() {
             moteur.arreter().await;
         }
         assert_eq!(lieu.devines()[..4], attendus, "{nom}");
-        if attendus[1] {
-            let args = arguments_de(&lieu.lancements()[1]);
+        if attendus[0] {
+            let args = arguments_de(&lieu.lancements()[0]);
             let fichier = lieu.dossier.join("dflash-modele.gguf");
             let attendu = format!(
                 "--spec-type draft-dflash2 --spec-draft-model {} --spec-draft-n-max 7 --spec-draft-sampling probabilistic",
@@ -1186,7 +1183,7 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
         ("dflash-deborde", Some("deborde"), json!({})),
     ] {
         let lieu = lieu_dflash(nom, 180.0, 2, &plus);
-        let mut contextes = [8192, 8192, 16384, 16384].into_iter();
+        let mut contextes = [8192, 16384, 16384].into_iter();
         let mut lancer = async || {
             let moteur = lieu.moteur_avec(carte_de(24576.0));
             let contexte = contextes.next().unwrap();
@@ -1199,7 +1196,6 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
             vitesses_lues(&moteur).await;
             moteur
         };
-        lancer().await.arreter().await;
         let moteur = lancer().await;
         if let Some(mots) = mots {
             demander(&moteur, mots).await;
@@ -1214,9 +1210,9 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
             moteur.arreter().await;
         }
         let devines = lieu.devines();
-        assert_eq!(devines[..2], [false, true], "{nom}");
-        assert!(devines[2..].iter().all(|devine| !devine), "{nom} : {devines:?}");
-        // La version suivante de llama.cpp, dans son dossier : mesurée sans, puis avec.
+        assert!(devines[0], "{nom}");
+        assert!(devines[1..].iter().all(|devine| !devine), "{nom} : {devines:?}");
+        // La version suivante de llama.cpp, dans son dossier : elle le reçoit aussitôt.
         let suivante = lieu.dossier.join("suivante");
         std::fs::create_dir(&suivante).unwrap();
         for fichier in std::fs::read_dir(&lieu.dossier)
@@ -1228,22 +1224,20 @@ async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
                 std::fs::copy(&fichier, suivante.join(nom)).unwrap();
             }
         }
-        for attendu in [false, true] {
-            let moteur = lieu.moteur_avec(carte_de(24576.0));
-            let lancement = Lancement {
-                moteur: suivante
-                    .join(lieu.moteur.file_name().unwrap())
-                    .to_string_lossy()
-                    .into_owned(),
-                ..lieu.lancement_entier()
-            };
-            let avant = lieu.devines().len();
-            moteur.demarrer(lancement).await.unwrap();
-            pret(&moteur).await;
-            vitesses_lues(&moteur).await;
-            moteur.arreter().await;
-            assert_eq!(lieu.devines()[avant], attendu, "{nom}");
-        }
+        let moteur = lieu.moteur_avec(carte_de(24576.0));
+        let lancement = Lancement {
+            moteur: suivante
+                .join(lieu.moteur.file_name().unwrap())
+                .to_string_lossy()
+                .into_owned(),
+            ..lieu.lancement_entier()
+        };
+        let avant = lieu.devines().len();
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        vitesses_lues(&moteur).await;
+        moteur.arreter().await;
+        assert!(lieu.devines()[avant], "{nom}");
         plus_rien(&lieu);
     }
 }
@@ -1319,7 +1313,7 @@ async fn le_fichier_dflash_sur_deux_cartes() {
             assert!(moteur.pose().unwrap().entier, "{couches}");
             moteur.arreter().await;
         }
-        assert_eq!(lieu.devines(), [false, pris], "{couches}");
+        assert_eq!(lieu.devines(), [pris; 2], "{couches}");
         plus_rien(&lieu);
     }
 }
@@ -2632,6 +2626,17 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
         context_size: 262_144,
         ..ConfigLlm::default()
     };
+    les_cartes_de(lieu, &config, ouvertures, prise, creation).await
+}
+
+/// Les mêmes, pour un modèle réglé ainsi.
+async fn les_cartes_de(
+    lieu: &Lieu,
+    config: &ConfigLlm,
+    ouvertures: usize,
+    prise: f64,
+    creation: fn(&[String]) -> bool,
+) -> Vec<usize> {
     let deja = lieu.lancements().len();
     let memoire = |totale: f64, libre: f64| Memoire {
         totale: totale * MIO,
@@ -2676,6 +2681,10 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
             Box::pin(async move { Some(donnees) }) as BoxFuture<'static, _>
         }));
         options.parts = Arc::new(Parts::new(Some(lieu.dossier.join("moteur-cartes.json"))));
+        options.sondes = Arc::new(Retenues::new(
+            Arc::new(moodix_engines::llama::choix::Systeme),
+            Some(lieu.dossier.join("moteur-reponses.json")),
+        ));
         let observe = lui.clone();
         options.creation = Some(Arc::new(move || {
             let moteur = observe.get().and_then(Weak::upgrade);
@@ -2684,7 +2693,7 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
         options.journaux = Some(lieu.dossier.join("journaux"));
         let moteur = Moteur::new(options);
         assert!(lui.set(Arc::downgrade(&moteur)).is_ok());
-        moteur.demarrer(Lancement::depuis(&config)).await.unwrap();
+        moteur.demarrer(Lancement::depuis(config)).await.unwrap();
         attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
         vitesses_lues(&moteur).await;
         // Ce que ses réponses ont appris ne change rien avant la prochaine ouverture, même si un autre réglage bouge.
@@ -2694,7 +2703,7 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
         };
         assert_eq!(
             moteur.cartes_qui_suffisent(&bouge, &cartes),
-            moteur.cartes_qui_suffisent(&config, &cartes)
+            moteur.cartes_qui_suffisent(config, &cartes)
         );
         moteur.arreter().await;
     }
@@ -2707,6 +2716,49 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
             .count()
     });
     vues.collect()
+}
+
+/// À un réglage neuf, Moodix estime la place d'un modèle d'après son fichier, parfois de loin ; son moteur la compte pendant
+/// l'ouverture. Ses cartes se choisissent d'après ce compte dès cette fois, pas à la suivante : une seule quand elle suffit,
+/// deux quand il les faut. Son fichier DFLASH sert aussitôt.
+async fn un_reglage_neuf_prend_deja_la_bonne_carte() {
+    // La longueur de ses clés, qui fait l'estimation (de 27 à 51 Go de conversation, ou presque rien) ; ses poids d'après son moteur, en
+    // Mio ; les cartes reçues.
+    for (nom, cle, poids, cartes) in [("neuf-trop", 49_152, 14_000, 1), ("neuf-peu", 1, 26_000, 2)] {
+        let compte = |contexte: u32| json!([format!("CUDA0 {poids} {contexte} 300")]);
+        let mesure = json!({ "mesure": { "f16": compte(750), "q8_0": compte(400) } });
+        let lieu = lieu_dflash(nom, 180.0, 2, &mesure);
+        let modele = entete(
+            &[
+                ("general.architecture", "muse"),
+                ("tokenizer.ggml.model", "gpt2"),
+                ("tokenizer.chat_template", "{{ messages }}"),
+            ],
+            &[
+                ("muse.block_count", 4),
+                ("muse.embedding_length", 2048),
+                ("muse.attention.head_count_kv", 8),
+                ("muse.attention.key_length", cle),
+            ],
+            &[
+                "token_embd.weight",
+                "blk.0.attn_k.weight",
+                "blk.1.attn_k.weight",
+                "blk.2.attn_k.weight",
+                "blk.3.attn_k.weight",
+            ],
+        );
+        std::fs::write(&lieu.modele, modele).unwrap();
+        let config = ConfigLlm {
+            engine_path: lieu.moteur.to_string_lossy().into_owned(),
+            model_path: lieu.modele.to_string_lossy().into_owned(),
+            context_size: 8192,
+            ..ConfigLlm::default()
+        };
+        let recues = les_cartes_de(&lieu, &config, 2, 0.0, JAMAIS).await;
+        assert_eq!((recues, lieu.devines()), (vec![cartes; 2], vec![true; 2]), "{nom}");
+        plus_rien(&lieu);
+    }
 }
 
 /// Une carte seule ou les deux : l'autre façon est essayée une fois, pendant l'usage ordinaire, et la plus rapide reste.

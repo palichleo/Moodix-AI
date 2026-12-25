@@ -400,11 +400,12 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   en plus et seulement quand le modèle reste entier sur ses cartes. Gardé si les réponses de cet ordinateur
   (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise ; dès huit réponses quand il en fait gagner
   20 %. Retiré dès qu'il fait perdre du temps, que le moteur le refuse ou s'arrête. Rien n'en est dit.
-- **Un fichier DFLASH posé à côté d'un modèle** (`gguf/dflash.rs`, 24/12) suit le même réglage et la même règle, avant la tête
-  MTP. Reconnu à son en-tête (même largeur, couches lues que le modèle a), son nom départage. Sa place compte dans le
-  placement ; le modèle n'y perd jamais d'être entier sur la carte. Il fait tomber le moteur : ce llama.cpp ne l'essaie plus, à
-  aucun réglage, même sur « Toujours » (c'est alors dit) ; en pleine réponse, le modèle se rouvre sans lui et la même réponse
-  se refait (`Modeles::tombe_en_devinant`).
+- **Un fichier DFLASH posé à côté d'un modèle** (`gguf/dflash.rs`, 24/12) suit le même réglage, avant la tête MTP. Il est là
+  exprès : en Automatique, il sert dès le premier lancement de chaque réglage (25/12), et se retire s'il devine presque
+  toujours à côté, ou si le modèle a déjà été plus rapide sans lui. Reconnu à son en-tête (même largeur, couches lues que le
+  modèle a), son nom départage. Sa place compte dans le placement ; le modèle n'y perd jamais d'être entier sur la carte. Il
+  fait tomber le moteur : ce llama.cpp ne l'essaie plus, à aucun réglage, même sur « Toujours » (c'est alors dit) ; en pleine
+  réponse, le modèle se rouvre sans lui et la même réponse se refait (`Modeles::tombe_en_devinant`).
 - **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau
   `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
 - Un autre choix pour la génération pendant que son moteur démarre est appliqué une fois le démarrage fini.
@@ -1211,11 +1212,14 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`). À plusieurs places, ses tampons de calcul sont ceux
   d'une seule, au même contexte (`llama/comptes.rs`). Les cartes sont lues au calme : relues tant qu'elles rendent de la place, une
   seconde au plus (`llama/carte.rs`).
-- En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en
-  dernier. Jusqu'à 25 % des experts hors d'une carte seule, elle reste plus rapide que deux : c'est la règle de départ.
-  Entre 12 et 50 %, chaque ordinateur mesure la sienne pendant l'usage ordinaire (`llama/part.rs`, `moteur-cartes.json`) :
-  l'autre façon est essayée une fois, et la plus rapide reste. Une carte qu'un autre programme
-  remplit à l'ouverture n'en est plus (`a_l_ouverture`, `profils::suffisent`) ; la réponse vaut jusqu'à la suivante.
+- En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en dernier.
+  À un réglage neuf (contexte, llama.cpp, modèle), sa place n'est encore qu'estimée d'après son fichier, parfois de loin (une
+  fenêtre glissante n'y compte pas : Glimmer) : une fois comptée par son moteur, pendant l'ouverture, ses cartes sont choisies
+  de nouveau, d'après elle, avant le lancement (`preparation.rs`, 25/12). Jusqu'à 25 % des experts hors d'une carte seule,
+  elle reste plus rapide que deux : c'est la règle de départ. Entre 12 et 50 %, chaque ordinateur mesure la sienne pendant
+  l'usage ordinaire (`llama/part.rs`, `moteur-cartes.json`) : l'autre façon est essayée une fois, et la plus rapide reste. Une
+  carte qu'un autre programme remplit à l'ouverture n'en est plus (`a_l_ouverture`, `profils::suffisent`) ; la réponse vaut
+  jusqu'à la suivante.
 - Sur les cartes qu'il reçoit, un modèle est compté avec toutes, puis sans la moins libre, jusqu'à la meilleure seule ; le
   meilleur compte est gardé (`moe/cartes.rs`), le processeur seul en dernier. Un modèle dense laisse une carte qui n'en
   tiendrait pas une couche. Une carte laissée ne reçoit rien (`CUDA_VISIBLE_DEVICES`), et n'est plus la sienne pour les
