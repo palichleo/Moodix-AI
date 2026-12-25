@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mono, setupMontage } from '../public/montage.mjs';
+import { ranger } from '../public/bobine/bande.mjs';
 import { KINDS } from '../public/prises/rangees.mjs';
 import { vues } from '../public/fenetre/vues.mjs';
 import { FORMATS } from '../public/formats.mjs';
@@ -871,6 +872,46 @@ test('seul ce qui bouge change : un plan tiré ou raccourci ne refait aucun autr
   const again = named();
   f.button('Remplir le cadre').onclick();
   assert.deepEqual([...named()].filter(([id, piece]) => piece !== again.get(id)).map(([id]) => id), [first]);
+});
+
+test('les éléments d’une piste se rangent sans en sortir ce qui y est déjà, et jamais celui qui a les touches', () => {
+  /** Une piste qui note ce qu'on en sort ou y pose. */
+  const piste = noms => {
+    const lane = {
+      children: noms.map(nom => ({ nom })),
+      touches: [],
+      get firstElementChild() {
+        return this.children[0] ?? null;
+      },
+      insertBefore(enfant, avant) {
+        if (this.children.includes(enfant)) enfant.remove();
+        this.children.splice(avant ? this.children.indexOf(avant) : this.children.length, 0, adopter(enfant));
+        this.touches.push(enfant.nom);
+      },
+    };
+    const adopter = enfant =>
+      Object.defineProperties(enfant, {
+        remove: { configurable: true, value: () => (lane.touches.push(enfant.nom), lane.children.splice(lane.children.indexOf(enfant), 1)) },
+        nextElementSibling: { configurable: true, get: () => lane.children[lane.children.indexOf(enfant) + 1] ?? null },
+      });
+    lane.children.forEach(adopter);
+    return lane;
+  };
+  const range = (avant, apres, tenu) => {
+    const lane = piste([...avant]),
+      connus = new Map(lane.children.map(enfant => [enfant.nom, enfant]));
+    ranger(lane, [...apres].map(nom => connus.get(nom) ?? { nom }), connus.get(tenu));
+    assert.equal(lane.children.map(enfant => enfant.nom).join(''), apres);
+    return [...new Set(lane.touches)].join('');
+  };
+  assert.equal(range('abcdef', 'abcdef'), '');
+  // Un plan tiré par-dessus son voisin, dans un sens et dans l'autre : le voisin bouge, le plan tenu reste.
+  assert.equal(range('abcdef', 'acbdef', 'b'), 'c');
+  assert.equal(range('abcdef', 'acbdef', 'c'), 'b');
+  // Un plan emmené au bout : lui seul bouge. Un plan retiré, un autre posé au milieu : eux seuls.
+  assert.equal(range('abcdef', 'acdefb'), 'b');
+  assert.equal(range('abcdef', 'abdxef'), 'cx');
+  for (const apres of ['fedcba', 'bdface', 'xabyc', 'f', '']) range('abcdef', apres, 'd');
 });
 
 test('(0.6.820) the time of the bobine aimed at tells the Studio, a take chosen or flown over does not', async () => {

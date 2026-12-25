@@ -594,9 +594,9 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     ['distribution-model.mjs', "String(record?.prompt ?? '').startsWith(SHEET_PROMPT)"],
     // takeContent: the take is told by its caption on the line before (layoutRecord).
     ['take-content.mjs', 'prompt: record.prompt,'],
-    ['montage.mjs', "if (id !== 'plans' && record?.prompt)"],
+    ['bobine/plan.mjs', "if (id !== 'plans' && record?.prompt)"],
     // (0.6.520) A sound brought from the computer (0.6.517): what stands for its prompt is the name of its file.
-    ['montage.mjs', "(item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')"],
+    ['bobine/bande.mjs', "(item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')"],
     // « Chercher une prise »: the words of its boxes when it has some (layoutOf, the line before).
     ['montage-model.mjs', ': record?.prompt,'],
     // Opened again in the Studio: boxes.adopt, on the next line, puts the caption in the field.

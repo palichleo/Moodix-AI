@@ -69,7 +69,7 @@ Rien d'autre n'ouvre un WebGL, sauf le fond et le plateau 3D. Le fond suit la pa
 ## Les parties de la page
 
 Ce que la page fait elle-même (ouvrir une conversation, envoyer un message, changer de lieu…) est rangé par domaine, une fonction
-par module, 400 lignes au plus : `conversations/`, `chat/fil/`, `chat/saisie/`, `parametres/`, `studio/gestes.mjs`… `app.js` les pose
+par module, 400 lignes au plus : `conversations/`, `chat/fil/`, `chat/saisie/`, `parametres/`, `studio/gestes.mjs`, `bobine/`… `app.js` les pose
 l'une après l'autre, chacune après celles dont elle se sert ; il ne garde que l'état et le branchement.
 
 ```js
