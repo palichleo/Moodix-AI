@@ -52,6 +52,30 @@ async fn desinstaller_garde_les_creations_sauf_case_cochee() {
     assert!(e.modeles.join("modele.gguf").is_file());
 }
 
+/// L'avancée monte sans redescendre et finit entière, que les créations partent ou non.
+#[tokio::test]
+async fn desinstaller_dit_ou_elle_en_est() {
+    for tout in [false, true] {
+        let ici = tempfile::tempdir().unwrap();
+        let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+        fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
+        let dites = std::cell::RefCell::new(Vec::new());
+        desinstaller_en_disant(&disposition, tout, tout, |fait, total| {
+            dites.borrow_mut().push((fait, total))
+        })
+        .unwrap();
+        let dites = dites.into_inner();
+        assert_eq!(dites.first().unwrap().0, 0);
+        let (fait, total) = *dites.last().unwrap();
+        assert_eq!(fait, total);
+        assert!(
+            dites
+                .windows(2)
+                .all(|deux| deux[0].0 <= deux[1].0 && deux[0].1 == deux[1].1)
+        );
+    }
+}
+
 /// Une autre installation a réécrit `dossiers.json` (commun à la machine) depuis : désinstaller celle-ci le laisse.
 #[tokio::test]
 async fn desinstaller_garde_le_dossiers_json_d_une_autre_installation() {

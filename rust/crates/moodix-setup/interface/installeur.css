@@ -1,7 +1,7 @@
 /*
- * L'installeur. Les valeurs, les polices et les composants sont ceux de la page de Moodix (public/), servis tels quels ;
- * ici, seulement les places. La fenêtre fait 860 × 560 (src/fenetre/milieu.rs) : tout y tient, rien ne défile, sauf une
- * liste trop longue dans son bloc.
+ * L'installateur. Les valeurs, les polices et les composants sont ceux de la page de Moodix (public/), servis tels quels ;
+ * ici, la fenêtre et ses places ; dans pieces.css, ce qu'elles contiennent. La fenêtre fait 860 × 560
+ * (src/fenetre/milieu.rs) : tout y tient, rien ne défile, sauf une liste trop longue dans son bloc.
  */
 @layer valeurs, base, composants, lieux;
 @import url('/style/polices.css');
@@ -10,13 +10,12 @@
 @import url('/composants/bouton.css') layer(composants);
 @import url('/composants/champ.css') layer(composants);
 @import url('/composants/interrupteur.css') layer(composants);
-@import url('/composants/panneau.css') layer(composants);
-@import url('/composants/menu.css') layer(composants);
-@import url('/composants/bulle.css') layer(composants);
-@import url('/composants/signe.css') layer(composants);
-@import url('/vivant/vif.css') layer(composants);
+@import url('/pieces.css') layer(lieux);
 
 @layer lieux {
+  :root {
+    --marge: 110px;
+  }
   html,
   body {
     height: 100%;
@@ -26,382 +25,229 @@
     user-select: none;
   }
   #fenetre {
-    display: flex;
-    flex-direction: column;
+    position: relative;
     height: 100vh;
-    box-shadow: inset 0 0 0 1px var(--fil);
+    overflow: hidden;
+    text-align: center;
+  }
+  /* Le tour de la fenêtre, par-dessus la lumière. */
+  #fenetre::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+    pointer-events: none;
   }
   /* (Le « all: revert » de la base rend aussi visible ce que « hidden » cache.) */
   [hidden] {
     display: none;
   }
-  /* ---------- la barre : la version, et l'avancée quand on est ailleurs */
-  #barre {
+  /* La couronne : une seule toile, sous tout le reste (couronne.mjs). */
+  .toile {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* ---------- la barre : la version, réduire, fermer */
+  .barre {
+    position: relative;
+    z-index: 3;
     display: flex;
-    flex: none;
     align-items: center;
+    justify-content: space-between;
     height: var(--barre);
     padding: 0 6px 0 18px;
     color: var(--gris-2);
   }
   #barre-boutons {
     display: flex;
-    flex: none;
     margin-left: auto;
   }
-  #avance {
-    margin-left: 18px;
+  #barre-boutons > button {
+    height: 32px;
     color: var(--gris-1);
-    font-size: var(--t-petit);
-    font-variant-numeric: tabular-nums;
+    transition:
+      opacity 0.4s,
+      color var(--d-couleur);
   }
-  #avance:hover {
+  #barre-boutons > button:hover {
     color: var(--ivoire);
   }
-  /* ---------- le lieu : l'éclipse, puis l'écran */
-  #lieu {
-    position: relative;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: center;
-    min-height: 0;
+  #barre-boutons .icone {
+    width: 16px;
+    height: 16px;
   }
-  #astre {
-    position: relative;
-    flex: none;
-    width: 236px;
-    height: 236px;
-    margin: 4px 0 2px;
-    transition: opacity var(--d-moyen);
-  }
-  #nombre {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font: 400 42px/1 var(--gloock);
-    transition: opacity var(--d-petit);
-  }
-  #nombre:empty {
+  /* Des fichiers s'écrivent : elle s'efface, et revient à la fin. */
+  #barre-boutons > button:disabled {
     opacity: 0;
   }
-  #lieu[data-forme='bloc'] > #astre {
-    display: none;
+  /* ---------- le nombre, au centre du disque (scene.mjs le place et le met à sa taille) */
+  #nombre {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 160px;
+    height: 160px;
+    border-radius: 50%;
+    font: 400 46px/1 var(--gloock);
+    font-variant-numeric: tabular-nums;
   }
-  #lieu.eteint > #astre {
-    opacity: 0.32;
+  #nombre:disabled {
+    pointer-events: none;
   }
-  #ecran {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    min-height: 0;
-    animation: ecran-arrive var(--d-moyen) var(--arrive);
+  #nombre:enabled {
+    font-size: 54px;
   }
-  @keyframes ecran-arrive {
-    from {
-      opacity: 0;
-    }
+  #nombre:enabled:hover {
+    color: #fff;
+    text-shadow: 0 0 24px rgba(238, 232, 222, 0.6);
   }
-  .titre {
-    max-width: 700px;
-    font: 400 30px/1.25 var(--gloock);
-    text-align: center;
-    outline: none !important;
+  /* ---------- ce qui est écrit : une colonne sous la couronne, qui monte et descend avec elle */
+  .colonne {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    padding: 0 var(--marge);
+    transition: translate 0.9s var(--arrive);
   }
-  .titre.grand {
-    font-size: 40px;
+  .colonne > h1 {
+    margin: 0 -80px;
+    font: 400 34px/42px var(--gloock);
+    outline: none;
+  }
+  [data-place='moyenne'] > .colonne:not(.part) > h1 {
+    font-size: 30px;
+  }
+  [data-place='petite'] > .colonne:not(.part) > h1 {
+    font-size: 28px;
   }
   .phrase {
-    max-width: 600px;
-    margin-top: 6px;
+    padding-top: 6px;
     color: var(--gris-1);
-    font-size: var(--t-base);
-    text-align: center;
-    text-wrap: balance;
+    font-variant-numeric: tabular-nums;
+    white-space: pre-line;
   }
-  .phrase.dessous {
-    margin-top: 2px;
+  .phrase.suite {
+    padding-top: 0;
     color: var(--gris-2);
   }
-  .etape {
-    font-variant-numeric: tabular-nums;
+  .phrase > .coupe {
+    display: inline-block;
+    max-width: 100%;
+    font-size: 12.5px;
+    vertical-align: bottom;
+    translate: 0 -1px;
   }
   .gestes {
     display: flex;
-    flex: none;
-    gap: 10px;
-    margin-top: 22px;
+    justify-content: center;
+    gap: 8px;
+    padding-top: 20px;
   }
-  .gestes .bouton.oui {
-    min-width: 150px;
+  .colonne > .rangs {
+    max-height: 150px;
+    margin-top: 18px;
   }
-  /* Le bas de l'écran : ce qui se change, en petit. */
+  .bloc {
+    position: absolute;
+    top: 172px;
+    right: var(--marge);
+    left: var(--marge);
+    text-align: left;
+  }
   .bas {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    width: 100%;
-    margin-top: auto;
-    padding: 0 28px 18px;
-    color: var(--gris-2);
-    font-size: var(--t-petit);
-  }
-  .bas-ligne {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    max-width: 100%;
-    min-height: 34px;
-  }
-  .bas-ligne .mono {
-    color: var(--gris-1);
-  }
-  .bas .bouton {
-    height: 30px;
-    font-size: var(--t-petit);
-  }
-  .bas .bouton.doux::after {
-    bottom: 4px;
+    position: absolute;
+    right: 0;
+    bottom: 20px;
+    left: 0;
   }
   .coin {
     position: absolute;
-    bottom: 18px;
-    left: 18px;
+    bottom: 20px;
+    left: 20px;
   }
-  /* ---------- un bloc : une colonne de lignes, un réglage par ligne */
-  .bloc {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    width: 640px;
-    min-height: 0;
-    padding-top: 14px;
-  }
-  .bloc > .titre {
-    margin-bottom: 14px;
-    text-align: left;
-  }
-  .lignes {
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow: auto;
-    background: var(--noir);
-    box-shadow: inset 0 0 0 1px var(--fil);
-  }
-  .lignes::-webkit-scrollbar {
-    display: none;
-  }
-  .ligne {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    min-height: 47px;
-    padding: 4px 8px 4px 16px;
-  }
-  .ligne + .ligne {
-    border-top: 1px solid var(--fil);
-  }
-  .ligne > .mots {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.35;
-  }
-  .ligne > .mots > .dessous {
-    color: var(--gris-2);
-    font-size: var(--t-petit);
-  }
-  .ligne > .mots > .mono {
-    color: var(--gris-1);
-    line-height: 1.6;
-  }
-  .ligne > .interrupteur {
-    margin-right: 10px;
-  }
-  .ligne.eteinte {
-    opacity: 0.55;
-  }
-  button.ligne[aria-checked='true'] {
-    background: var(--choisi);
-  }
-  button.ligne:hover:not([aria-checked='true']) {
-    background: var(--survol);
-  }
-  .ligne > .signe {
-    margin-left: 2px;
-  }
-  .disque {
-    flex: none;
-    margin-top: 14px;
-    color: var(--gris-2);
-    font-size: var(--t-petit);
-  }
-  .disque > .piste {
-    display: flex;
-    height: 3px;
-    margin-bottom: 8px;
-    background: rgba(238, 232, 222, 0.1);
-  }
-  .disque > .piste > i {
-    background: rgba(238, 232, 222, 0.3);
-  }
-  .disque > .piste > i + i {
-    background: var(--ivoire);
-  }
-  .disque.manque {
-    color: var(--ivoire);
+  .coin > .bouton {
+    margin-left: -10px;
   }
   .pied {
+    position: absolute;
+    right: var(--marge);
+    bottom: 20px;
+    left: var(--marge);
     display: flex;
-    flex: none;
-    align-items: center;
-    gap: 10px;
-    margin-top: auto;
-    padding: 14px 0 22px;
-  }
-  .pied > .bouton.doux:first-child {
-    margin-left: -10px;
-    margin-right: auto;
-  }
-  .intitule {
-    padding: 14px 0 8px;
-    color: var(--gris-1);
-    font-size: var(--t-petit);
-  }
-  /* ---------- ce qui n'a pas pu se faire, pendant que le reste continue */
-  .rates {
-    flex: 0 1 auto;
-    width: 640px;
-    margin-top: 16px;
-  }
-  /* (Deux lignes ou plus : l'éclipse se resserre, rien ne sort de la fenêtre.) */
-  #lieu:has(.rates) > #astre {
-    width: 150px;
-    height: 150px;
-  }
-  #lieu:has(.rates) .vif.eclipse {
-    width: 150px;
-    height: 150px;
-  }
-  #lieu:has(.rates) #nombre {
-    font-size: 27px;
-  }
-  /* ---------- le modèle en ligne */
-  .deux {
-    display: grid;
-    grid-template-columns: 168px 1fr;
-    gap: 22px;
-    min-height: 0;
-  }
-  .services {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .services > button {
-    height: 38px;
-    padding: 0 12px;
-    color: var(--gris-1);
-    font-size: var(--t-bouton);
-  }
-  .services > button:hover {
-    color: var(--ivoire);
-  }
-  .services > button[aria-checked='true'] {
-    background: var(--choisi);
-    color: var(--ivoire);
-  }
-  .service {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-width: 0;
-  }
-  .service > .champs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-  }
-  .service .rangee {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 38px;
-  }
-  .doux-mot {
-    color: var(--gris-2);
-    font-size: var(--t-petit);
-  }
-  .dit-non {
-    color: var(--ivoire);
-    font-size: var(--t-petit);
-  }
-  /* ---------- par-dessus : le détail, la question en quittant */
-  .voile {
-    position: fixed;
-    inset: var(--barre) 0 0;
-    z-index: 10;
-    display: grid;
-    place-items: center;
-    background: rgba(5, 5, 5, 0.82);
-    animation: ecran-arrive var(--d-petit) var(--arrive);
-  }
-  .carton {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 520px;
-    padding: 30px 28px 26px;
-    background: var(--panneau);
-    box-shadow:
-      inset 0 0 0 1px var(--bord),
-      var(--ombre);
-  }
-  .carton.journal {
-    align-items: stretch;
-    width: 720px;
-    height: 430px;
-    padding: 0;
-  }
-  .journal > .tete {
-    display: flex;
-    flex: none;
-    align-items: center;
     justify-content: space-between;
-    padding: 8px 8px 8px 18px;
-    border-bottom: 1px solid var(--fil);
-    font-weight: 500;
   }
-  .journal > .fil {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    justify-content: flex-end;
-    min-height: 0;
-    padding: 14px 18px;
-    overflow: hidden;
-    color: var(--gris-2);
-    user-select: text;
+  .pied > span:first-child > .bouton {
+    margin-left: -12px;
   }
-  .journal > .fil > p {
-    flex: none;
-    line-height: 1.75;
+  /* ---------- venir, partir : de bas en haut, jamais de côté */
+  .vient > * {
+    animation: vient 0.6s var(--arrive) backwards 0.07s;
   }
-  .journal > .fil > p:last-child {
-    color: var(--ivoire);
+  .colonne.vient > :nth-child(2) {
+    animation-delay: 0.11s;
+  }
+  .colonne.vient > :nth-child(n + 3) {
+    animation-delay: 0.15s;
+  }
+  @keyframes vient {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  .part {
+    animation: part 0.16s ease forwards;
+    pointer-events: none;
+  }
+  @keyframes part {
+    to {
+      opacity: 0;
+    }
+  }
+  /* ---------- la bulle : ce qui s'explique (bulles.mjs) */
+  #bulle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 9;
+    width: max-content;
+    max-width: 300px;
+    padding: 8px 12px;
+    border-radius: 2px;
+    background: #1a1918;
+    box-shadow:
+      inset 0 0 0 1px rgba(238, 232, 222, 0.16),
+      0 8px 30px rgba(0, 0, 0, 0.6);
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    opacity: 0;
+    translate: 0 4px;
+    transition:
+      opacity 0.14s,
+      translate 0.3s var(--arrive);
+    pointer-events: none;
+  }
+  #bulle.la {
+    opacity: 1;
+    translate: 0 0;
   }
   @media (prefers-reduced-motion: reduce) {
-    #ecran,
-    .voile {
-      animation-duration: 0.01s;
+    *,
+    ::before,
+    ::after {
+      animation: none !important;
+      transition: none !important;
     }
   }
 }

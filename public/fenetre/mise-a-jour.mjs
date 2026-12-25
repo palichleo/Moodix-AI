@@ -8,6 +8,7 @@
  */
 import { bouton, boutonIcone } from '../composants/bouton.mjs';
 import { noeud } from '../composants/noeud.mjs';
+import * as leVif from '../vivant/vif.mjs';
 
 /** Le pas des questions au serveur, le temps de lire la notification, et le temps qu'elle reste quand rien ne se passe. */
 export const PAS = 500,
@@ -41,7 +42,7 @@ const DABORD = {
 
 /**
  * Ce que le bloc et la barre montrent de `suivi` : { titre, mot, bulle, fait (0 à 1, ou null), gestes }. `installee` : la
- * version qui tourne.
+ * version qui tourne. `couve` : plus rien n'avance, elle attend ou redémarre.
  */
 export function ditDeLaMiseAJour(suivi, installee = '') {
   const titre = `Moodix ${suivi.version || installee}`,
@@ -56,11 +57,11 @@ export function ditDeLaMiseAJour(suivi, installee = '') {
     case 'installation':
       return dit('Installation', { fait: suivi.total ? suivi.fait / suivi.total : 0, gestes: ['annuler'] });
     case 'attend':
-      return dit(DABORD[suivi.attend] ?? DABORD.travail, { fait: 1, gestes: ['annuler'] });
+      return dit(DABORD[suivi.attend] ?? DABORD.travail, { fait: 1, couve: true, gestes: ['annuler'] });
     case 'annonce':
-      return dit('Moodix va redémarrer', { fait: 1, gestes: ['annuler'] });
+      return dit('Moodix va redémarrer', { fait: 1, couve: true, gestes: ['annuler'] });
     case 'redemarrage':
-      return dit('Moodix redémarre', { fait: 1 });
+      return dit('Moodix redémarre', { fait: 1, couve: true });
     case 'echec':
       return dit(suivi.mot, { bulle: suivi.raison ?? '', gestes: suivi.sansReprise ? ['fermer'] : ['reessayer', 'plus-tard'] });
     default:
@@ -137,6 +138,7 @@ export function setupMiseAJour({
   doc = document,
   pause = ms => new Promise(suite => setTimeout(suite, ms)),
   maintenant = () => Date.now(),
+  vivant = leVif,
 }) {
   let suivi = { etat: 'repos', version: '', mot: '' },
     offre = null,
@@ -160,11 +162,12 @@ export function setupMiseAJour({
   function piece(classe) {
     const titre = noeud('p', { classe: 'maj-titre' }),
       mot = noeud('p', { classe: 'maj-mot' }),
-      trait = noeud('i'),
-      piste = noeud('div', { classe: 'maj-piste', role: 'progressbar', 'aria-label': 'Mise à jour de Moodix', 'aria-valuemin': '0', 'aria-valuemax': '100' }, trait),
+      // La couronne de l'installateur, dans une petite case ; dessinée à la première avancée, pas avant.
+      astre = noeud('div', { classe: 'maj-astre', role: 'progressbar', 'aria-label': 'Mise à jour de Moodix', 'aria-valuemin': '0', 'aria-valuemax': '100' }),
       gestes = noeud('div', { classe: 'maj-gestes' }),
-      element = noeud('div', { classe: 'neuf ' + classe }, titre, mot, piste, gestes);
-    let montres = '';
+      element = noeud('div', { classe: 'neuf ' + classe }, titre, mot, astre, gestes);
+    let montres = '',
+      couronne = null;
     return {
       element,
       peindre(dit, etat) {
@@ -173,11 +176,12 @@ export function setupMiseAJour({
         if (mot.textContent !== dit.mot) mot.textContent = dit.mot;
         if (dit.bulle) mot.dataset.tip = dit.bulle;
         else delete mot.dataset.tip;
-        piste.hidden = dit.fait === null;
+        astre.hidden = dit.fait === null;
         if (dit.fait !== null) {
           const fait = Math.min(1, Math.max(0, dit.fait));
-          trait.style.transform = `scaleX(${fait.toFixed(4)})`;
-          piste.setAttribute('aria-valuenow', String(Math.round(fait * 100)));
+          if (!couronne) astre.append((couronne = vivant.vif('eclipse')));
+          vivant.avancer(couronne, dit.couve ? null : fait, { lumiere: dit.couve ? 'attend' : 1 });
+          astre.setAttribute('aria-valuenow', String(Math.round(fait * 100)));
         }
         // Les gestes ne sont refaits que quand ils changent : un bouton visé reste sous la souris et garde le clavier.
         if (montres === dit.gestes.join()) return;

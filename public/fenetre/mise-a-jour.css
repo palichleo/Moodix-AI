@@ -10,25 +10,15 @@
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
-.maj-piste {
-  height: 2px;
-  background: var(--fil);
+/* La couronne de l'installateur : la lumière est l'avancée. */
+.maj-astre {
+  width: 56px;
+  height: 56px;
+  pointer-events: none;
 }
-.maj-piste > i {
-  display: block;
+.maj-astre > .vif {
+  width: 100%;
   height: 100%;
-  background: var(--ivoire);
-  transform: scaleX(0);
-  transform-origin: 0 50%;
-  transition: transform 0.5s linear;
-}
-[data-etat='redemarrage'] > .maj-piste > i {
-  animation: maj-redemarre 1.6s ease-in-out infinite;
-}
-@keyframes maj-redemarre {
-  50% {
-    opacity: 0.3;
-  }
 }
 .maj-gestes {
   display: flex;
@@ -60,8 +50,10 @@
   height: 104px;
   padding: 0 12px 10px;
 }
-.maj-bloc > .maj-piste {
-  margin: 14px 0 6px;
+.maj-bloc > .maj-astre {
+  position: absolute;
+  top: 0;
+  right: 2px;
 }
 .maj-bloc[data-etat='disponible'] > .maj-gestes {
   margin-top: 12px;
@@ -97,16 +89,23 @@
   animation: maj-arrive var(--d-petit) var(--arrive);
 }
 .maj-barre[hidden],
-.maj-piste[hidden],
+.maj-astre[hidden],
 .maj-retour[hidden],
 .maj-barre > .maj-titre {
   display: none;
 }
-.maj-barre > .maj-piste {
-  margin: 8px 0 3px;
+/* Les mots, puis « Annuler » et la couronne, au bout de la même ligne. */
+.maj-barre:has(> .maj-astre:not([hidden])) > .maj-gestes {
+  height: 40px;
 }
-.maj-barre[data-etat='redemarrage'] {
-  padding-bottom: 12px;
+.maj-barre > .maj-astre {
+  float: right;
+  width: 48px;
+  height: 48px;
+  margin: -2px -6px -4px 0;
+}
+.maj-barre[data-etat='redemarrage']:not([hidden]) {
+  display: flow-root;
 }
 .maj-barre[data-etat='echec'] > .maj-gestes {
   margin-top: 8px;
@@ -142,10 +141,12 @@ body[data-view='studio']:not([data-take]) .maj-barre[hidden],
 body[data-reglages][data-view='studio']:not([data-take]) .maj-barre {
   display: none;
 }
-body[data-view='studio']:not([data-take]) .maj-barre > .maj-piste {
+body[data-view='studio']:not([data-take]) .maj-barre > .maj-astre {
   flex: none;
-  width: 140px;
-  margin: 0;
+  order: -1;
+  width: 38px;
+  height: 38px;
+  margin: 0 -8px;
 }
 body[data-view='studio']:not([data-take]) .maj-barre > .maj-gestes {
   margin: 0;

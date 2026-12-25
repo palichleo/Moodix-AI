@@ -73,7 +73,7 @@ const page = nom => readFile(new URL('../public/' + nom, import.meta.url), 'utf8
  */
 function monde({ etats = [], refus = [], revient = true, offre = { available: true, version: '0.7.1', date: '2026-12-21', size: 84 * 1024 ** 2 }, traits = {} } = {}) {
   document.body = new Faux('body');
-  const vu = { appels: [], figes: [], rendus: [], recharges: 0, annonces: [], trouvees: [], releves: [], dits: [] },
+  const vu = { appels: [], figes: [], rendus: [], recharges: 0, annonces: [], trouvees: [], releves: [], dits: [], couronnes: 0, lumieres: [] },
     bloc = new Faux('section');
   let heure = 0,
     relance = false,
@@ -115,6 +115,8 @@ function monde({ etats = [], refus = [], revient = true, offre = { available: tr
       return new Promise(setImmediate);
     },
     maintenant: () => heure,
+    // La couronne (vivant/vif.mjs) : sans écran ici, seulement ce qu'on lui demande.
+    vivant: { vif: forme => (vu.couronnes++, new Faux(forme)), avancer: (_, fait, { lumiere }) => vu.lumieres.push([fait, lumiere]) },
     ...traits,
   });
   const barre = () => document.body.de('maj-barre'),
@@ -168,6 +170,10 @@ test('du clic au retour : la barre suit la vraie avancée, la notification a le 
     [derniere] = vu.releves.at(-1);
   assert.ok(derniere - annonceeA >= LIRE - 1000, `${derniere - annonceeA} ms`);
   assert.deepEqual([vu.annonces, vu.figes], [[true], [true]]);
+  // Une couronne pour le bloc, une pour la barre : elle suit l'avancée, puis couve quand il n'y a plus qu'à attendre.
+  assert.equal(vu.couronnes, 2);
+  assert.ok(vu.lumieres.some(([fait, lumiere]) => fait > 0 && fait < 1 && lumiere === 1));
+  assert.deepEqual(vu.lumieres.at(-1), [null, 'attend']);
   // Ce qui a été écrit pendant que Moodix redémarrait est donné au suivant.
   assert.deepEqual(vu.rendus, [['nouveau', { prompt: 'un brouillon' }]]);
   assert.equal(barre().mots(), 'Moodix 0.7.1 Moodix redémarre');

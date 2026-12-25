@@ -1060,7 +1060,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
 - L'installeur : `rust/outils/linux-installeur.sh` (Docker, sans fenêtre : fabriquer, installer, ouvrir,
   désinstaller) ; sous Windows, `installer-moodix --racine-essai <dossier>` redirige tout, registre compris.
-  `rust/outils/essai-installeur.mjs` conduit le vrai, voilé : chaque écran, un parcours entier, le temps d'ouverture.
+  `rust/outils/essai-installeur.mjs` conduit le vrai, voilé : chaque écran, la souris et le clavier, un parcours entier, le temps d'ouverture.
   `rust/outils/essai-publication.mjs` : de la clé (jetable) à la copie installée qui se met à jour.
 - Ce que l'installeur sait d'une fois sur l'autre : `installation-en-cours.json` (le programme, coupé), puis
   `installation-suite.json` (ce qui reste à télécharger) dans l'installation ; `en-cours.json` (où une première

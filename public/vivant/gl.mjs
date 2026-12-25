@@ -1,6 +1,6 @@
 /**
- * Ce que les deux dessins de la carte graphique partagent (vif.mjs, essence.mjs) : les couleurs du métal, le bruit, et
- * un seul triangle qui couvre la toile.
+ * Ce que les dessins de la carte graphique partagent (vif.mjs, eclipse.mjs, essence.mjs) : les couleurs du métal, le
+ * bruit, et un seul triangle qui couvre la toile.
  */
 // Titane anodisé, essence sur l'eau : bleus, violets, magentas, verts d'eau, des creux presque noirs. Ni or, ni ambre.
 const COULEURS = [
@@ -51,7 +51,7 @@ export function rampe() {
   return donnees;
 }
 
-/** Le bruit commun aux deux dessins. */
+/** Le bruit commun aux dessins. */
 export const BRUIT = `vec3 h(vec3 p){p=vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6)));return -1.+2.*fract(sin(p)*43758.5453);}
 float n(vec3 p){vec3 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
 return mix(mix(mix(dot(h(i),f),dot(h(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(h(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(h(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
@@ -59,8 +59,8 @@ mix(mix(dot(h(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h(i+vec3(1,0,1)),f-vec3(1,0,1)),
 float b(vec3 p){return n(p)*.62+n(p*2.03+7.1)*.27;}`;
 
 /**
- * Prépare `toile` : le dessin `fragment`, son triangle, la rampe. `suite` reçoit { gl, u } (u : l'adresse de chaque
- * valeur de `noms`), ou null quand la carte graphique ne le peut pas : à l'appelant de montrer son image fixe.
+ * Prépare `toile` : le dessin `fragment`, son triangle, la rampe. `suite` reçoit { gl, programme, u } (u : l'adresse de
+ * chaque valeur de `noms`), ou null quand la carte graphique ne le peut pas : à l'appelant de montrer son image fixe.
  *
  * La première fois sur un ordinateur, la carte met un quart de seconde ou plus à traduire un dessin (elle le garde
  * ensuite). La page ne l'attend pas : elle demande plus tard si c'est fini. `suite` vient tout de suite quand le
@@ -75,6 +75,13 @@ export function preparer(toile, fragment, noms, options, suite, vue = globalThis
     // Refusé : comme s'il n'existait pas.
   }
   if (!gl || gl.isContextLost()) return void suite(null);
+  ajouter(gl, fragment, noms, prete => suite(prete && garnir(prete)), vue);
+}
+/**
+ * Un dessin de plus dans un contexte déjà préparé, avec le même triangle et la même rampe : il se choisit par
+ * `gl.useProgram(programme)`. `suite` comme dans `preparer`.
+ */
+export function ajouter(gl, fragment, noms, suite, vue = globalThis) {
   const morceau = (genre, source) => {
     const objet = gl.createShader(genre);
     gl.shaderSource(objet, source);
@@ -84,24 +91,31 @@ export function preparer(toile, fragment, noms, options, suite, vue = globalThis
   const programme = gl.createProgram();
   gl.attachShader(programme, morceau(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
   gl.attachShader(programme, morceau(gl.FRAGMENT_SHADER, fragment));
+  gl.bindAttribLocation(programme, 0, 'a');
   gl.linkProgram(programme);
   const fini = gl.getExtension('KHR_parallel_shader_compile')?.COMPLETION_STATUS_KHR;
   // Chaque question attend la carte si elle travaille encore : on la pose peu, de moins en moins souvent.
   const demander = delai => vue.setTimeout(() => (gl.isContextLost() || gl.getProgramParameter(programme, fini) ? conclure() : demander(delai * 2)), delai);
-  const conclure = () => suite(!gl.isContextLost() && gl.getProgramParameter(programme, gl.LINK_STATUS) ? finir(gl, programme, noms) : null);
+  const conclure = () =>
+    suite(
+      !gl.isContextLost() && gl.getProgramParameter(programme, gl.LINK_STATUS)
+        ? { gl, programme, u: Object.fromEntries(noms.map(nom => [nom, gl.getUniformLocation(programme, nom)])) }
+        : null,
+    );
   if (fini) demander(100);
   else conclure();
 }
-function finir(gl, programme, noms) {
+/** Le triangle et la rampe, une fois par contexte. */
+function garnir(prete) {
+  const { gl, programme } = prete;
   gl.useProgram(programme);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const a = gl.getAttribLocation(programme, 'a');
-  gl.enableVertexAttribArray(a);
-  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rampe());
   for (const bord of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, bord, gl.CLAMP_TO_EDGE);
   for (const filtre of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filtre, gl.LINEAR);
-  return { gl, u: Object.fromEntries(noms.map(nom => [nom, gl.getUniformLocation(programme, nom)])) };
+  return prete;
 }

@@ -248,8 +248,21 @@ fn autour(dossier: &Path, garde: &Path) -> Vec<PathBuf> {
     entrees.flatten().flat_map(|e| autour(&e.path(), garde)).collect()
 }
 
+/// Ce que l'installeur a mis dans le dossier du programme, sans lui-même.
+const PIECES_DU_PROGRAMME: usize = 9;
+
 /// Désinstalle. `donnees`, `modeles` : les deux cases, décochées par défaut.
 pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> Result<Desinstallation, Probleme> {
+    desinstaller_en_disant(disposition, donnees, modeles, |_, _| {})
+}
+
+/// La même, qui dit où elle en est : `avancee(ce qui est parti, ce qui doit partir)`, un dossier ou un fichier à la fois.
+pub fn desinstaller_en_disant(
+    disposition: &Disposition,
+    donnees: bool,
+    modeles: bool,
+    avancee: impl Fn(u64, u64),
+) -> Result<Desinstallation, Probleme> {
     let installation = disposition
         .installation()
         .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
@@ -262,6 +275,25 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         restes: integration::retirer(&installation.integration, &installation.programme),
         ..Desinstallation::default()
     };
+    // Les modèles d'abord (ils peuvent être dans les données, et l'inverse) : seulement cochés, et créés par l'installeur.
+    let modeles_partent = match (modeles && installation.modeles_crees, donnees) {
+        (false, _) => Vec::new(),
+        (true, true) => vec![installation.modeles.clone()],
+        (true, false) => autour(&installation.modeles, &installation.donnees),
+    };
+    let a_faire = modeles_partent.len()
+        + if donnees {
+            moodix_core::chemins::ENTREES_DES_DONNEES.len()
+        } else {
+            0
+        }
+        + PIECES_DU_PROGRAMME;
+    let faits = std::cell::Cell::new(0);
+    let avancer = || {
+        faits.set((faits.get() + 1).min(a_faire));
+        avancee(faits.get() as u64, a_faire as u64);
+    };
+    avancee(0, a_faire as u64);
     let retirer = |chemin: &Path, fait: &mut Desinstallation| match sur::effacer_dossier(chemin).and_then(|_| {
         if chemin.is_file() {
             sur::retirer_fichier(chemin)
@@ -272,20 +304,14 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         Ok(()) => fait.retires.push(chemin.to_path_buf()),
         Err(erreur) => fait.restes.push(format!("{} : {erreur}", chemin.display())),
     };
-    // Les modèles d'abord (ils peuvent être dans les données, et l'inverse) : seulement cochés, et créés par l'installeur.
-    if modeles && installation.modeles_crees {
-        let partent = if donnees {
-            vec![installation.modeles.clone()]
-        } else {
-            autour(&installation.modeles, &installation.donnees)
-        };
-        for chemin in partent {
-            retirer(&chemin, &mut fait);
-        }
+    for chemin in modeles_partent {
+        retirer(&chemin, &mut fait);
+        avancer();
     }
     if donnees {
         let garder_modeles = installation.modeles.starts_with(&installation.donnees) && installation.modeles.exists();
         for nom in moodix_core::chemins::ENTREES_DES_DONNEES {
+            avancer();
             let chemin = installation.donnees.join(nom);
             if garder_modeles && installation.modeles.starts_with(&chemin) {
                 continue;
@@ -310,7 +336,7 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
     }
     // Le programme : la racine si l'installeur l'a créée (toujours un dossier « Moodix » à lui), sinon ce qu'il y a mis.
     let racine = &disposition.racine;
-    for chemin in [
+    let pieces: [PathBuf; PIECES_DU_PROGRAMME] = [
         disposition.versions(),
         racine.join(disposition::ACTUELLE),
         racine.join(disposition::INSTALLATION),
@@ -321,10 +347,12 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         paquet::avec_suffixe(&disposition.lanceur(), ".ancien"),
         paquet::avec_suffixe(&disposition.installeur(), ".ancien"),
         racine.join("lanceur.log"),
-    ] {
+    ];
+    for chemin in pieces {
         if fs::symlink_metadata(&chemin).is_ok() {
             retirer(&chemin, &mut fait);
         }
+        avancer();
     }
     // L'installeur qui tourne ne s'efface pas lui-même sous Windows : il est effacé par sa copie (voir le programme).
     if fs::symlink_metadata(disposition.installeur()).is_ok() {

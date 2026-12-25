@@ -1,56 +1,36 @@
-/** Les petites pièces des écrans de l'installeur, faites avec les composants de la page de Moodix. */
+/** Les petites pièces des écrans de l'installateur, faites avec les composants de la page de Moodix. */
 import { bouton } from '/composants/bouton.mjs';
-import { noeud } from '/composants/noeud.mjs';
-import { wholeWhenCut } from '/help-tips.mjs';
+import { icone, noeud } from '/composants/noeud.mjs';
 
-/** Le titre d'un écran : il prend le clavier en arrivant, pour qu'un lecteur d'écran le dise. */
-export const titre = (texte, grand = false) => noeud('h1', { classe: grand ? 'titre grand' : 'titre', texte, tabindex: -1 });
-export const phrase = (texte, classe = '') => noeud('p', { classe: ['phrase', classe].filter(Boolean).join(' '), texte });
-
-/** Un texte coupé par « … », entier dans sa bulle. */
-export function coupe(texte, classe = '') {
-  const element = noeud('span', { classe: `coupe ${classe}`.trim(), texte });
-  wholeWhenCut(element);
+export const oui = (texte, action, options = {}) => bouton({ mot: texte, sorte: 'oui', action, ...options });
+export const noir = (texte, action, options = {}) => bouton({ mot: texte, action, ...options });
+export const doux = (texte, action, options = {}) => bouton({ mot: texte, sorte: 'doux', action, ...options });
+/** « Localiser », « Modifier » : le même mot plusieurs fois à l'écran ; `quoi` le dit en entier à voix haute. */
+export function nomme(element, quoi) {
+  element.setAttribute('aria-label', `${element.textContent} : ${quoi}`);
   return element;
 }
 
-/** Une ligne : son nom, ce qu'elle dit dessous (`chemin` : en mono), et ce qui la change. */
-export function ligne({ nom, dessous = '', chemin = '', avant = null, eteinte = false }, ...bouts) {
-  return noeud(
-    'div',
-    { classe: eteinte ? 'ligne eteinte' : 'ligne' },
-    avant,
-    noeud('span', { classe: 'mots' }, noeud('span', { texte: nom }), chemin && coupe(chemin, 'mono'), dessous && coupe(dessous, 'dessous')),
-    ...bouts,
-  );
-}
+/** Une phrase qui s'explique : un fin pointillé dessous, et sa bulle, à la souris comme au clavier. */
+export const explique = (texte, bulle) => noeud('span', { classe: 'explique', texte, tabindex: 0, data: { tip: bulle } });
+/** Un texte coupé par « … », entier dans sa bulle (bulles.mjs). */
+export const coupe = (texte, classe = '') => noeud('span', { classe: `coupe ${classe}`.trim(), texte });
+export const chemin = texte => coupe(texte, 'mono');
 
-export const mot = (texte, action, options = {}) => bouton({ mot: texte, sorte: 'doux', action, ...options });
-export const signe = nom => noeud('span', { classe: `signe ${nom}`, 'aria-hidden': 'true' });
-
-/** Par-dessus tout, jusqu'à ce qu'on réponde. Rend de quoi le fermer. */
-export function carton({ nom, classe = '', echap }, ...enfants) {
-  const boite = noeud('div', { classe: `carton ${classe}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-label': nom }, ...enfants),
-    voile = noeud('div', { classe: 'neuf voile' }, boite),
-    avant = document.activeElement,
-    dessous = document.getElementById('lieu');
-  const fermer = () => {
-    voile.remove();
-    dessous.inert = false;
-    avant?.focus?.({ preventScroll: true });
-  };
-  voile.onkeydown = evenement => {
-    if (evenement.key !== 'Escape') return;
-    evenement.preventDefault();
-    (echap ?? fermer)();
-  };
-  dessous.inert = true;
-  document.body.append(voile);
-  boite.querySelector('button')?.focus({ preventScroll: true });
-  return { voile, fermer };
+/** Un bloc de rangs. */
+export const rangs = (...enfants) => noeud('div', { classe: 'rangs' }, ...enfants);
+/** Un rang : son nom, ce qu'il dit dessous (un texte ou un élément), et ce qui le change. */
+export function rang({ nom, dessous = '', classe = '' }, ...bouts) {
+  return noeud('div', { classe: `rang ${classe}`.trim() }, mots(nom, dessous), ...bouts);
 }
+export const mots = (nom, dessous = '', traits = {}) =>
+  noeud(traits.onclick ? 'button' : 'div', { classe: 'mots', ...traits }, noeud('b', { classe: 'coupe', texte: nom }), typeof dessous === 'string' ? dessous && coupe(dessous) : dessous);
 
-export function fermerLesCartons() {
-  for (const voile of document.querySelectorAll('.voile')) voile.remove();
-  document.getElementById('lieu').inert = false;
-}
+/** Une ligne centrée, en petit. */
+export const ligne = (...enfants) => noeud('p', { classe: 'ligne' }, ...enfants);
+export const note = (texte, vive = false) => noeud('p', { classe: vive ? 'note vive' : 'note', texte });
+/** Ce qui se fait ailleurs, le temps d'une réponse. */
+export const attente = () => noeud('i', { classe: 'attente', 'aria-hidden': 'true' });
+/** Un petit carré : choisi, ou pas encore. */
+export const carre = (plein = false) => noeud('i', { classe: plein ? 'carre plein' : 'carre', 'aria-hidden': 'true' });
+export { icone, noeud };

@@ -1,7 +1,8 @@
-/** La découpe de la barre : ses tracés, son ressort, et qui est ouvert (public/fenetre/decoupe.mjs). */
+/** La découpe de la barre : ses tracés, son ressort, et qui est ouvert (public/fenetre/decoupe*.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FORME, avancer, formes, mesures, ouQuoi, traces } from '../public/fenetre/decoupe.mjs';
+import { ouQuoi } from '../public/fenetre/decoupe.mjs';
+import { FORME, avancer, formes, mesures, traces } from '../public/fenetre/decoupe-forme.mjs';
 
 const ONGLET = { de: 139, a: 349 },
   ROUE = { de: 26, a: 60 };

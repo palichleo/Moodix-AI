@@ -68,8 +68,8 @@ test('ce qui vit : un seul contexte WebGL pour tous les signes, arrêté quand p
   vue.passer(60);
   assert.equal(vue.contextes, 1);
   assert.ok(vue.dessins > 0);
-  // Deux passes par image (la commune, la prise en cours), 30 images par seconde au plus.
-  assert.ok(vue.traces >= 40 && vue.traces <= 62, String(vue.traces));
+  // Trois passes par image (la commune, la prise en cours, l'éclipse), 30 images par seconde au plus.
+  assert.ok(vue.traces >= 60 && vue.traces <= 93, String(vue.traces));
   // Hors de l'écran ou retirés de la page : tout s'arrête, et repart avec le premier qui revient.
   for (const toile of toiles) vue.voir(toile, false);
   vue.passer(2);

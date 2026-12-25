@@ -1,15 +1,31 @@
 // Le vrai parcours, bouton par bouton (`essai-installeur.mjs parcours`) : ce que quelqu'un vit, sur de vrais fichiers,
 // dans une racine dont le nom a des accents, des espaces et des signes. Rien ne se télécharge (`--sans-moteurs`), aucune
-// fenêtre ne se voit : la version « plus récente » porte un faux Moodix, que « Ouvrir » lance et qui s'arrête aussitôt.
+// fenêtre ne se voit : la version « plus récente » porte un faux Moodix (FAUX, joué par une copie de Node), que « Ouvrir »
+// lance. Il répond comme un Moodix qui marche : sans cela, la version d'avant reviendrait, et ouvrirait sa vraie fenêtre.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { PRETE, lancer } from './essai-installeur.mjs';
 
 const attendre = ms => new Promise(suite => setTimeout(suite, ms));
 const lire = fichier => JSON.parse(readFileSync(fichier, 'utf8'));
+
+/** Un Moodix juste assez vrai pour être gardé : il dit sa version et le jeton de la mise à jour, puis s'arrête seul. */
+const FAUX = version => `import { createServer } from 'node:http';
+if (/moodix\\.exe$/i.test(process.execPath)) {
+  const ou = process.argv.indexOf('--port');
+  if (ou < 0) process.exit(0);
+  createServer((_, reponse) => {
+    reponse.setHeader('Content-Type', 'application/json');
+    reponse.end(JSON.stringify({ version: '${version}', updateNonce: process.env.MOODIX_MAJ_JETON }));
+  }).listen(Number(process.argv[ou + 1]), '127.0.0.1');
+  setTimeout(() => process.exit(0), 2500);
+  await new Promise(() => {});
+}
+`;
 
 /** Où est vraiment la fenêtre de ce processus, et ce que son écran laisse libre (la barre des tâches retirée). */
 function place(pid) {
@@ -61,7 +77,7 @@ export async function parcours(programme, paquet, captures) {
   };
   const debut = performance.now(),
     dit = quoi => console.log('✓', quoi, `(${Math.round((performance.now() - debut) / 1000)} s)`);
-  const titre = vue => vue.evaluer(`document.querySelector('.titre').textContent`);
+  const titre = vue => vue.evaluer(`document.querySelector('#colonne > h1').textContent`);
   let serveur = null;
   try {
     // ---------- au milieu, sur chaque écran
@@ -79,9 +95,11 @@ export async function parcours(programme, paquet, captures) {
     // ---------- une première installation, dans un dossier choisi, coupée net
     let vue = await ouvrir();
     await ecran(vue, 'accueil');
-    await vue.presser('Changer');
+    await vue.presser('Modifier');
+    await ecran(vue, 'dossiers');
     writeFileSync(choix, dirname(maison));
-    await vue.evaluer(`[...document.querySelectorAll('.ligne button')].find(b => b.textContent === 'Changer').click()`);
+    // Le premier des trois : le programme.
+    await vue.presser('Localiser');
     await vue.jusqu_a(`installeur.etat.lieux.programme.endsWith('disque é\\\\Moodix')`);
     await photo(vue, '1-dossiers');
     await vue.presser('Installer');
@@ -105,7 +123,7 @@ export async function parcours(programme, paquet, captures) {
     await vue.presser('Reprendre');
     await vue.jusqu_a('installeur.etat.parcours?.elements.length > 0');
     await vue.evaluer(`document.querySelector('[aria-label="Fermer"]').click()`);
-    const demande = await vue.jusqu_a(`Boolean(document.querySelector('.carton')) || installeur.etat.ecran === 'fin'`).then(() => vue.evaluer(`Boolean(document.querySelector('.carton'))`));
+    const demande = await vue.jusqu_a(`['quitter', 'fin'].includes(installeur.etat.ecran)`).then(() => vue.evaluer(`installeur.etat.ecran === 'quitter'`));
     if (demande) {
       await photo(vue, '4-quitter');
       await vue.presser('Reprendre plus tard');
@@ -117,7 +135,19 @@ export async function parcours(programme, paquet, captures) {
       vue = await ouvrir();
       if (await vue.evaluer(`installeur.etat.ecran === 'accueil'`)) await vue.presser('Reprendre');
     }
-    await vue.jusqu_a(`['fin', 'deja'].includes(installeur.etat.ecran)`, 60_000);
+    // Le modèle de chat, choisi pendant que ça s'installe, ou juste après : un fichier à soi, dit ensuite en bas.
+    const modele = join(bac, 'Mon modèle Q4_K_M.gguf');
+    // (Un vrai en-tête, sans rien dedans : version 3, aucun tenseur, aucune valeur.)
+    writeFileSync(modele, Buffer.concat([Buffer.from('GGUF'), Buffer.from([3, 0, 0, 0]), Buffer.alloc(16)]));
+    writeFileSync(choix, modele);
+    await vue.jusqu_a(`['fin', 'installation'].includes(installeur.etat.ecran)`, 60_000);
+    await vue.presser('Sur cet ordinateur');
+    await vue.presser('Localiser');
+    await vue.jusqu_a(`installeur.etat.local.fichier?.nom === 'Mon modèle Q4_K_M.gguf'`);
+    await photo(vue, '4b-modele');
+    await vue.presser('Choisir ce modèle');
+    await vue.jusqu_a(`document.getElementById('bas').textContent.includes('Mon modèle Q4_K_M.gguf')`);
+    await ecran(vue, 'fin', 60_000);
     await photo(vue, '5-fin');
     const version = lire(join(maison, 'actuelle.json')).version;
     assert.ok(existsSync(join(maison, 'versions', version, 'moodix.exe')) && existsSync(join(maison, 'Moodix.exe')));
@@ -147,7 +177,9 @@ export async function parcours(programme, paquet, captures) {
     execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Copy-Item -LiteralPath $env:DE -Destination $env:VERS -Recurse'], { env: { ...process.env, DE: join(maison, 'versions', version), VERS: etage }, windowsHide: true });
     rmSync(join(etage, 'manifeste.json'));
     const outil = nom => join(dirname(programme), nom);
-    copyFileSync(outil('moodix-publier.exe'), join(etage, 'moodix.exe'));
+    copyFileSync(process.execPath, join(etage, 'moodix.exe'));
+    writeFileSync(join(bac, 'faux.mjs'), FAUX(neuve));
+    env.NODE_OPTIONS = `--import=${pathToFileURL(join(bac, 'faux.mjs')).href}`;
     copyFileSync(outil('moodix-lanceur.exe'), join(etage, 'outils', 'moodix-lanceur.exe'));
     const paquetNeuf = join(bac, `moodix-${neuve}-windows-x86_64.zip`);
     execFileSync(outil('moodix-publier.exe'), ['paquet', '--dossier', etage, '--version', neuve, '--vers', paquetNeuf], { windowsHide: true, stdio: 'ignore' });
@@ -163,6 +195,8 @@ export async function parcours(programme, paquet, captures) {
     await photo(vue, '8-mettre-a-jour');
     await vue.presser('Mettre à jour');
     await ecran(vue, 'resultat', 90_000);
+    // (Plus aucun vrai Moodix à rouvrir, quoi qu'il arrive : sa fenêtre se verrait.)
+    copyFileSync(process.execPath, join(maison, 'versions', version, 'moodix.exe'));
     await photo(vue, '9-a-jour');
     assert.notEqual(serveur.exitCode, null, 'Moodix a été fermé');
     assert.equal(serveur.exitCode, 0, 'fermé proprement');
@@ -172,6 +206,13 @@ export async function parcours(programme, paquet, captures) {
       assert.ok(i < 100, 'Moodix rouvert, l’installeur s’en va');
       await attendre(100);
     }
+    // La version neuve a répondu : elle est gardée, et le faux Moodix s'est arrêté.
+    for (let i = 0; !existsSync(join(donnees, 'update-status.json')) || lire(join(donnees, 'update-status.json')).state !== 'done'; i++) {
+      assert.ok(i < 300, 'la version neuve est vue marcher');
+      await attendre(100);
+    }
+    await attendre(3500);
+    assert.deepEqual(lire(join(maison, 'actuelle.json')), { version: neuve, precedente: version });
     dit(`mise à jour : ${version} → ${neuve}, Moodix fermé puis rouvert tout seul, sa base copiée`);
 
     // ---------- un installeur plus ancien ne change rien
@@ -201,8 +242,11 @@ export async function parcours(programme, paquet, captures) {
     // ---------- tout retirer
     vue = await ouvrir(['--desinstaller']);
     await ecran(vue, 'desinstaller');
+    await vue.jusqu_a('Boolean(installeur.etat.depart.desinstaller.tailleDonnees)');
     await vue.evaluer(`document.querySelectorAll('.interrupteur').forEach(b => b.click())`);
-    await vue.presser('Désinstaller');
+    // Ce qui part pour de bon est dit, et le bouton dit combien.
+    assert.match(await vue.evaluer(`document.querySelector('.note').textContent`), /pour de bon/);
+    await vue.presser(await vue.evaluer(`document.querySelector('#pied > :last-child button').textContent`));
     await ecran(vue, 'resultat', 60_000);
     await vue.fermer();
     assert.ok(!existsSync(maison));

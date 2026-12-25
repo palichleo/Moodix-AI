@@ -162,62 +162,6 @@ export function lune({ c, l, h, t, p, calme, toile, peint, brouillon }) {
   c.drawImage(carres, 0, 0, l, h);
 }
 
-/** La mise à jour : la couronne de métal liquide d'une éclipse se referme à mesure qu'elle avance. */
-export function eclipse({ c, l, h, t, graine, p, peint, brouillon }) {
-  const x = l / 2,
-    y = h / 2,
-    r = l * 0.3,
-    haut = -Math.PI / 2,
-    { toile, d } = brouillon(l, h);
-  d.globalCompositeOperation = 'source-over';
-  d.clearRect(0, 0, l, h);
-  d.fillStyle = '#4a3df0';
-  d.fillRect(0, 0, l, h);
-  d.globalAlpha = 0.82;
-  peint(x - r * 1.7, y - r * 1.7, r * 3.4, r * 3.4, 90 + 60 * Math.sin(t * 0.13), 40, 330, 330, d);
-  d.globalAlpha = 1;
-  d.globalCompositeOperation = 'destination-in';
-  d.fillStyle = degrade(d, [x, y, r * 0.96, x, y, r * 1.62], [
-    [0, '#000'],
-    [0.16, 'rgba(0,0,0,.9)'],
-    [0.5, 'rgba(0,0,0,.24)'],
-    [1, 'rgba(0,0,0,0)'],
-  ]);
-  d.fillRect(0, 0, l, h);
-  if (p < 0.999) {
-    const g = d.createConicGradient(haut, x, y);
-    g.addColorStop(0, '#000');
-    g.addColorStop(Math.max(0, p - 0.02), '#000');
-    g.addColorStop(Math.min(1, p + 0.05), 'rgba(0,0,0,0)');
-    g.addColorStop(Math.max(0.97, Math.min(1, p + 0.05)), 'rgba(0,0,0,0)');
-    g.addColorStop(1, p > 0.02 ? '#000' : 'rgba(0,0,0,0)');
-    d.fillStyle = g;
-    d.fillRect(0, 0, l, h);
-  }
-  c.save();
-  rond(c, x, y, r * 1.5, t * 0.55, graine, 0.55);
-  c.clip();
-  c.drawImage(toile, 0, 0);
-  c.globalCompositeOperation = 'lighter';
-  c.globalAlpha = 0.55;
-  c.drawImage(toile, 0, 0);
-  c.restore();
-  c.beginPath();
-  c.arc(x, y, r, 0, TOUR);
-  c.fillStyle = '#060606';
-  c.fill();
-  c.strokeStyle = 'rgba(238,232,222,.20)';
-  c.lineWidth = l / 236;
-  c.stroke();
-  if (p > 0.01) {
-    c.beginPath();
-    c.arc(x, y, r, haut, haut + TOUR * Math.min(1, p));
-    c.strokeStyle = 'rgba(238,232,222,.92)';
-    c.lineWidth = (1.6 * l) / 236;
-    c.stroke();
-  }
-}
-
 /**
  * Une prise en cours, sans WebGL : la matière fixe, ouverte par le milieu à mesure que l'image vient. (Avec WebGL, la
  * même ouverture est dans le dessin de la carte : vif.mjs.)

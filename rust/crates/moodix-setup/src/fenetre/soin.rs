@@ -144,7 +144,7 @@ pub(super) fn desinstaller(etat: &Arc<Etat>, donnees: bool, modeles: bool) {
     seul(etat, move |etat| {
         let e = garde(&etat.emplacements).clone();
         let disposition = Disposition::depuis_dossier(&e.programme);
-        match entretien::desinstaller(&disposition, donnees, modeles) {
+        match entretien::desinstaller_en_disant(&disposition, donnees, modeles, suivre(etat)) {
             Ok(fait) => {
                 if let Some(original) = &etat.options.depuis_copie {
                     entretien::effacer_l_installeur(original);

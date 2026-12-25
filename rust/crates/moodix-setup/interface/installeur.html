@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Installer Moodix</title>
+  <link rel="icon" href="data:,">
   <link rel="preload" href="/fonts/Gloock-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/Jost-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/installeur.css">
@@ -11,21 +12,22 @@
   <svg width="0" height="0" aria-hidden="true" style="position:absolute">
     <symbol id="k-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M6.5 17.5l11-11"/></symbol>
     <symbol id="k-min" viewBox="0 0 24 24"><path d="M5.5 12h13"/></symbol>
-    <symbol id="k-chev" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
-    <symbol id="k-dossier" viewBox="0 0 24 24"><path d="M3.5 6h6l2 2.5h9V19h-17Z"/></symbol>
-    <symbol id="k-nuage" viewBox="0 0 24 24"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.3 5.3 0 0 1 10.3-.8A4.4 4.4 0 0 1 16.8 18.5Z"/></symbol>
-    <symbol id="k-ordi" viewBox="0 0 24 24"><path d="M4 5h16v11H4ZM8.5 19.5h7M12 16v3.5"/></symbol>
+    <symbol id="k-dossier" viewBox="0 0 24 24"><path d="M3.5 18.5v-13h6l2 2.5h9v10.5z"/></symbol>
+    <symbol id="k-nuage" viewBox="0 0 24 24"><path d="M7 18.5a4 4 0 0 1-.5-8 6 6 0 0 1 11.6 1.3A3.4 3.4 0 0 1 17.5 18.5z"/></symbol>
+    <symbol id="k-ordi" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="1"/><path d="M9 20h6M12 16v4"/></symbol>
   </svg>
   <div id="fenetre" class="neuf">
-    <header id="barre">
+    <canvas id="couronne" class="toile" aria-hidden="true"></canvas>
+    <header class="barre">
       <span id="version" class="mono"></span>
-      <button id="avance" type="button" hidden></button>
       <span id="barre-boutons"></span>
     </header>
-    <main id="lieu">
-      <div id="astre"><span id="nombre" aria-hidden="true"></span></div>
-      <section id="ecran"></section>
-    </main>
+    <button id="nombre" type="button" disabled></button>
+    <main id="colonne" class="colonne"></main>
+    <div id="bloc" class="bloc"></div>
+    <div id="bas" class="bas"></div>
+    <div id="coin" class="coin"></div>
+    <div id="pied" class="pied"></div>
   </div>
   <script type="module" src="/installeur.mjs"></script>
 </body>

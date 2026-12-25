@@ -1,21 +1,23 @@
-/** Les mots de l'installeur. On dit « vous », et peu. */
+/** Les mots de l'installateur. On dit « vous », et peu. Un nom en « Bulle » : ce qui se lit au survol. */
 export const T = {
   // L'accueil.
-  phrase: 'Des images, des vidéos et des sons, créés sur votre ordinateur.',
+  sansCreation: 'Vos images et vos vidéos se créeront en ligne.',
   /** `detail` : pourquoi rien ne se crée ici (« Demande une carte NVIDIA », « Pas encore sur Mac »). */
-  sansCreation: detail => {
-    const enLigne = 'os images et vos vidéos se créeront en ligne.',
-      manque = detail.match(/^Demande une? (.+)$/)?.[1];
-    return manque ? `Sans ${manque}, v${enLigne}` : `V${enLigne}`;
+  sansCreationBulle: detail => {
+    const faut = detail.match(/^Demande (.+)$/)?.[1];
+    return faut ? `Pour les créer sur cet ordinateur, il faut ${faut}.` : `Moodix ne les crée ${detail.charAt(0).toLowerCase() + detail.slice(1)}.`;
   },
   toujoursLa: 'Vos conversations et vos créations sont toujours là.',
   installer: 'Installer',
-  changer: 'Changer',
-  changerDossier: 'Changer de dossier',
+  modifier: 'Modifier',
+  localiser: 'Localiser',
+  modifierDossier: 'Modifier le dossier',
   coupee: 'L’installation n’est pas finie',
-  coupeeDetail: 'Elle reprendra là où elle s’est arrêtée.',
   reprendre: 'Reprendre',
-  reprise: (c, p) => `${liste([c && pluriel(c, 'conversation'), p && pluriel(p, 'prise')].filter(Boolean)) || 'Les réglages'} de votre ancien Moodix ${c + p === 1 ? 'sera reprise' : c + p ? 'seront reprises' : 'seront repris'}.`,
+  reprendreBulle: 'Elle reprendra là où elle s’est arrêtée',
+  reprise: (c, p) =>
+    `${liste([c && pluriel(c, 'conversation'), p && pluriel(p, 'prise')].filter(Boolean)) || 'Les réglages'} ${c + p === 1 ? 'sera reprise' : c + p ? 'seront reprises' : 'seront repris'}`,
+  repriseBulle: 'De votre ancien Moodix, sans y toucher',
   nePasReprendre: 'Ne pas reprendre',
   // Les dossiers.
   ou: 'Où installer Moodix',
@@ -23,16 +25,17 @@ export const T = {
   donnees: 'Conversations et créations',
   modeles: 'Modèles',
   dictee: 'Dictée',
-  dicteeDetail: 'Parler à Moodix au lieu d’écrire · 2,7 Go',
+  dicteeDetail: '2,7 Go',
   raccourci: 'Raccourci sur le Bureau',
   ancien: 'Ancien Moodix',
-  ancienAucun: 'Reprendre ses conversations et ses prises, sans y toucher',
+  ancienBulle: 'Pour reprendre ses conversations et ses prises, sans y toucher',
   ancienLecture: 'Lecture…',
-  choisirDossier: 'Choisir son dossier',
   creation: 'Images et vidéos sur cet ordinateur',
   place: (besoin, libre, disque) => `Moodix prend ${besoin} · ${libre} libres sur le disque ${disque.replace(':', '')}`,
-  manque: (combien, disque) => `Il manque ${combien} sur le disque ${disque.replace(':', '')}. Libérez de la place, ou changez de dossier.`,
-  refuse: dossier => `Windows ne laisse pas écrire dans ${dossier}. Choisissez un autre dossier.`,
+  manque: (combien, disque) => `Il manque ${combien} sur le disque ${disque.replace(':', '')}.`,
+  manqueQuoiFaire: 'Libérez de la place, ou changez de dossier.',
+  refuse: dossier => `Windows ne laisse pas écrire dans ${dossier}.`,
+  refuseQuoiFaire: 'Choisissez un autre dossier.',
   retour: 'Retour',
   // L'installation.
   installation: 'Installation de Moodix',
@@ -56,7 +59,7 @@ export const T = {
     'modele-chat': 'votre modèle de chat',
   },
   sur: (fait, total) => `${fait} sur ${total}`,
-  avance: p => `Installation ${p} %`,
+  revenir: 'Revenir à l’installation',
   details: 'Détails',
   fermer: 'Fermer',
   reessayer: 'Réessayer',
@@ -65,38 +68,43 @@ export const T = {
   ici: 'Sur cet ordinateur',
   enLigne: 'En ligne',
   modeleEnLigne: 'en ligne',
-  sansModele: 'Moodix aura besoin d’un modèle de chat pour vous répondre.',
+  sansModele: 'Il lui faut un modèle de chat pour vous répondre',
   // La fin.
   installe: 'Moodix est installé',
-  ilManque: quoi => `Il manque encore ${quoi}.`,
-  relancer: 'Relancez cet installeur quand vous voudrez : il finira.',
-  sansRaccourci: dossier => `Le raccourci n’a pas pu se créer. Moodix est dans ${dossier}.`,
+  reessayerBulle: 'Ou relancez cet installateur quand vous voudrez, il finira',
+  sansRaccourci: 'Le raccourci n’a pas pu se créer. Moodix est ici :',
   ouvrir: 'Ouvrir Moodix',
   // Quitter au milieu.
   arreter: 'Arrêter l’installation ?',
-  arreterDetail: 'Ce qui est déjà téléchargé est gardé.',
   continuerInstallation: 'Continuer',
   plusTard: 'Reprendre plus tard',
+  plusTardBulle: 'Ce qui est déjà téléchargé est gardé',
   toutRetirer: 'Tout retirer',
-  retrait: 'Moodix se retire…',
+  toutRetirerBulle: 'Ce que vous aviez avant reste',
+  retrait: 'Moodix se retire',
+  arret: 'L’installation s’arrête',
+  arretDetail: 'Ce qui est déjà téléchargé est gardé.',
   // Le modèle de chat.
   localTitre: 'Un modèle sur cet ordinateur',
-  fichier: 'Fichier GGUF',
-  aucunFichier: 'Aucun fichier choisi',
-  choisir: 'Choisir',
+  fichier: 'Un fichier GGUF à vous',
   projecteur: 'Projecteur de vision',
-  projecteurDetail: 'Facultatif, pour qu’il voie les images',
+  facultatif: 'Facultatif',
+  projecteurBulle: 'Pour qu’il voie les images',
   retirer: 'Retirer',
-  telecharger: carte => (carte ? `Ou un modèle à télécharger, pour votre carte de ${carte}` : 'Ou un modèle à télécharger'),
-  voitImages: 'Voit les images',
-  licence: nom => `Licence ${nom}`,
+  conseille: carte => (carte ? `Conseillé pour votre carte de ${carte.replace(',0 ', ' ')}` : 'Conseillé pour cet ordinateur'),
+  lent: 'Lent, sans carte graphique adaptée',
+  /** `c` : le modèle conseillé. */
+  conseilBulle: c =>
+    [c.lenteur && 'La première réponse peut prendre plusieurs minutes.', c.vision && 'Il voit les images.', `${[c.detail, c.licence && `licence ${c.licence}`].filter(Boolean).join(', ')}.`]
+      .filter(Boolean)
+      .join(' '),
   valider: 'Choisir ce modèle',
   faitesUnChoix: 'Choisissez un fichier d’abord.',
   enLigneTitre: 'Un modèle en ligne',
   services: { chatgpt: 'ChatGPT', claude: 'Claude', openrouter: 'OpenRouter', autre: 'Autre service' },
-  sous: { chatgpt: 'Avec votre abonnement, sans clé.', claude: 'Avec une clé de la Console Anthropic.', openrouter: 'Avec votre compte OpenRouter.', autre: '' },
+  sous: { chatgpt: 'Avec votre abonnement', claude: 'Avec une clé de la Console Anthropic', openrouter: 'Avec votre compte OpenRouter', autre: '' },
   dest: { chatgpt: 'Vos messages partiront chez OpenAI.', claude: 'Vos messages partiront chez Anthropic.', openrouter: 'Vos messages partiront chez OpenRouter, puis chez le fournisseur du modèle.' },
-  destAutre: nom => `Vos messages partiront chez ${nom}.`,
+  destAutre: nom => `Vos messages partiront chez ${nom || 'ce service'}.`,
   destIci: 'Vos messages restent sur cet ordinateur.',
   raisons: { chatgpt: 'Connectez-vous d’abord.', claude: 'Donnez une clé valide d’abord.', openrouter: 'Connectez-vous d’abord.', autre: 'Donnez l’adresse et le nom du modèle d’abord.' },
   seConnecter: 'Se connecter',
@@ -106,19 +114,21 @@ export const T = {
   connecte: compte => (compte ? `Connecté : ${compte}` : 'Connecté'),
   deconnecter: 'Se déconnecter',
   cle: 'Clé',
-  cleFacultative: 'Facultative pour un serveur sur cet ordinateur',
+  cleFacultative: 'Clé, facultative',
+  cleAcceptee: 'Clé acceptée',
   cleVerifiee: 'Vérification…',
   cleRefusee: 'Cette clé est refusée.',
   console: 'Ouvrir la Console',
   service: 'Service',
+  /** Avant que la fenêtre ne les ait dits. */
+  autres: { openai: 'OpenAI', mistral: 'Mistral', groq: 'Groq', ollama: 'Ollama', lmstudio: 'LM Studio', custom: 'Autre' },
   nomModele: 'Nom exact du modèle',
   adresse: 'Adresse',
   voit: 'Il voit les images',
   // Déjà installé.
   nomme: version => (version ? `Moodix ${version}` : 'Moodix'),
-  remplace: version => `Vous avez la version ${version}. Tout ce que vous avez fait reste.`,
   deja: 'Cette version est déjà installée.',
-  plusRecente: porte => `Cet installeur est plus ancien (${porte}) : il ne change rien.`,
+  plusRecente: 'Cet installateur est plus ancien, il ne change rien.',
   majCoupee: 'La mise à jour n’est pas finie',
   majCoupeeDetail: 'Moodix marche toujours, dans sa version d’avant.',
   resteDetail: quoi => `Il reste ${quoi}.`,
@@ -130,34 +140,37 @@ export const T = {
   verification: 'Vérification des fichiers',
   seFerme: 'Moodix se ferme. Tout est gardé.',
   occupe: 'Une création ou une réponse est en cours',
-  occupeDetail: 'La suite se fera toute seule dès qu’elle sera finie.',
+  occupeDetail: 'La suite se fera toute seule.',
   muet: 'Moodix ne répond pas',
-  muetDetail: 'Fermez-le : la suite se fera toute seule.',
+  muetDetail: 'Fermez-le, la suite se fera toute seule.',
   aJour: version => `Moodix ${version} est installé`,
   seRouvre: 'Moodix se rouvre.',
   repare: 'Moodix est réparé',
   repareRien: 'Tous ses fichiers étaient bons.',
-  repareRemis: n => `${pluriel(n, 'fichier')} ${n > 1 ? 'remis' : 'remis'} en place.`,
+  repareRemis: n => `${pluriel(n, 'fichier')} remis en place.`,
   // Désinstaller.
   desinstallerTitre: 'Désinstaller Moodix',
   toutReste: 'Vos conversations, vos créations et vos modèles restent.',
   perdu: quoi => `Supprimés pour de bon : ${quoi.toLowerCase()}.`,
+  /** `combien` : « 12,4 Go », ou rien tant que les tailles ne sont pas lues. */
+  desinstallerEt: combien => `Désinstaller et supprimer${combien ? ` ${combien}` : ''}`,
   aussiDonnees: 'Supprimer aussi mes conversations et mes créations',
   aussiModeles: 'Supprimer aussi mes modèles',
-  modelesAVous: 'Un dossier à vous : Moodix n’y touche pas.',
+  modelesAVous: 'Ce dossier est à vous, Moodix n’y touche pas',
   desinstallation: 'Désinstallation',
   desinstalle: 'Moodix est désinstallé',
-  gardees: dossier => `Ce que vous avez fait est gardé dans ${dossier}.`,
+  gardees: 'Ce que vous avez fait est gardé dans',
   restes: n => `${pluriel(n, 'fichier')} n’${n > 1 ? 'ont' : 'a'} pas pu être retiré${n > 1 ? 's' : ''}.`,
   // Un échec : ce qui s'est passé, puis ce qui est gardé.
   echecs: {
     installer: ['Moodix n’a pas pu s’installer', 'Rien de ce que vous aviez n’a changé.'],
-    'mettre-a-jour': ['La mise à jour n’a pas pu se faire', 'Moodix marche toujours, dans sa version d’avant. Rien n’est perdu.'],
+    'mettre-a-jour': ['La mise à jour n’a pas pu se faire', 'Moodix marche toujours, dans sa version d’avant.'],
     reparer: ['Moodix n’a pas pu être réparé', 'Vos conversations et vos créations sont intactes.'],
     desinstaller: ['Moodix n’a pas pu être désinstallé', 'Vos conversations et vos créations sont intactes.'],
     ouvrir: ['Moodix ne s’ouvre pas', 'Vos conversations et vos créations sont intactes.'],
-    moteur: ['Ce fichier ne convient pas', ''],
   },
+  /** Une raison longue (moodix-core/textes/fr.toml), dite en peu de mots : les boutons disent déjà quoi faire. */
+  raison: texte => RAISONS.find(([longue]) => longue.test(texte))?.[1] ?? texte,
   // Linux.
   webkitTitre: 'Il manque WebKitGTK',
   webkitDetail: 'Moodix en a besoin pour ouvrir sa fenêtre. Lancez cette commande dans un terminal, puis réessayez.',
@@ -165,6 +178,12 @@ export const T = {
   copie: 'Copié',
   reduire: 'Réduire',
 };
+
+export const RAISONS = [
+  [/^Ce fichier n’est pas llama-server/, 'Ce fichier n’est pas un llama-server.'],
+  [/^Windows a refusé d’écrire un fichier de Moodix/, 'Un antivirus ou un programme ouvert tient sans doute un de ses fichiers.'],
+  [/^Un fichier de Moodix a disparu/, 'Un de ses fichiers a disparu, sans doute retiré par un antivirus.\nAutorisez Moodix dans l’antivirus, puis réparez-le.'],
+];
 
 const FINE = '\u202f';
 /** « 3 108 prises », « 1 prise ». */

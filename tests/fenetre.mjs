@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { FORME } from '../public/fenetre/decoupe.mjs';
+import { FORME } from '../public/fenetre/decoupe-forme.mjs';
 import { dragFor, setupWindowBar } from '../public/fenetre/fenetre.mjs';
 
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');

@@ -367,13 +367,14 @@ fn ouvrir(options: Options) -> Result<(), String> {
         modele_en_attente: Mutex::new(None),
         saisie: Mutex::new(None),
     });
+    let mut reduite = false;
     boucle.run(move |evenement, _, controle| {
         // Tenu jusqu'à la fin : un seul installeur ouvert.
         let _ = &verrou;
         *controle = ControlFlow::Wait;
         #[allow(
             clippy::wildcard_enum_match_arm,
-            reason = "tao a beaucoup d'événements, et en ajoute : trois seulement servent ici"
+            reason = "tao a beaucoup d'événements, et en ajoute : quatre seulement servent ici"
         )]
         match evenement {
             Event::UserEvent(Message::Envoyer(valeur)) => {
@@ -398,6 +399,14 @@ fn ouvrir(options: Options) -> Result<(), String> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => fermer(&etat, controle),
+            // La vue web ne sait pas que la fenêtre est réduite : cachée avec elle, sa page ne dessine plus rien.
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } if reduite != fenetre.is_minimized() => {
+                reduite = !reduite;
+                let _ = vue.set_visible(!reduite);
+            }
             _ => {}
         }
     })
@@ -659,6 +668,8 @@ fn depart(etat: &Arc<Etat>) {
             "type": "tailles",
             "tailleDonnees": taille_en_mots(avant.taille_donnees),
             "tailleModeles": taille_en_mots(avant.taille_modeles),
+            "octetsDonnees": avant.taille_donnees,
+            "octetsModeles": avant.taille_modeles,
         }));
     }
     let pour = etat.clone();

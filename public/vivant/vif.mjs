@@ -5,13 +5,15 @@
  *
  *   const signe = vif('goutte');                     // un <canvas>, à poser où l'on veut ; sa taille vient du style
  *   const prise = vif('metal', { p: 0.2 });          // une prise en cours ; `avancer(prise, 0.4)` quand elle avance
+ *   const astre = vif('eclipse');                    // entière ; `avancer(astre, 0.4)`, `avancer(astre, null, { lumiere: 0 })`
  *
  * Rien à arrêter ni à défaire : une toile retirée de la page, cachée ou hors de l'écran n'est plus dessinée, et quand
  * il n'en reste aucune, ou que la fenêtre est cachée, tout s'arrête. Avec « moins d'animations », ou sans WebGL : une
  * belle image fixe, redessinée seulement quand une avancée change. La même en attendant que la nappe soit prête ;
  * `preparerLeVif` la prépare d'avance, une fois la page ouverte (fond.mjs).
  */
-import { BRUIT, preparer } from './gl.mjs';
+import * as astre from './eclipse.mjs';
+import { BRUIT, ajouter, preparer } from './gl.mjs';
 import * as dessins from './formes.mjs';
 
 const LARGE = 640,
@@ -35,9 +37,9 @@ vec3 c=texture2D(C,vec2(fract(k),.5)).rgb;c*=c;float o=clamp(.70+1.2*b(vec3(v*1.
 c*=.38+.92*o*o;c=mix(c*(P<-.5?1.35:1.05),vec3(.78,.88,1.),rim*.45);
 gl_FragColor=vec4(en(c)*a,a);}`;
 
-const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, eclipse: dessins.eclipse, voix: dessins.voix, lune: dessins.lune, metal: null })),
+const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, voix: dessins.voix, lune: dessins.lune, metal: null, eclipse: null })),
   // Combien de fois par seconde une forme rattrape son avancée : la voix répond tout de suite.
-  VITESSE = { eclipse: 3.6, voix: 16, lune: 60 };
+  VITESSE = { voix: 16, lune: 60 };
 
 /** Le moteur : un seul par page (`vif`, plus bas) ; les essais font le leur. */
 export function creerMoteur(vue = globalThis) {
@@ -46,8 +48,9 @@ export function creerMoteur(vue = globalThis) {
     // Chaque toile : sa forme, sa graine, son avancée voulue et montrée.
     etats = new WeakMap(),
     visibles = new Set();
-  let nappe = null, // { toile, gl, u }
+  let nappe = null, // { toile, gl, programme, u }, et `eclipse`, son second dessin, à la première éclipse
     image = null, // la matière fixe
+    couronne = null, // celle de l'éclipse, fixe
     demandee = false,
     essaye = false,
     demande = 0,
@@ -95,7 +98,8 @@ export function creerMoteur(vue = globalThis) {
     chargee.src = IMAGE;
   }
   function passe(l, h, t, p, zoom, graine) {
-    const { gl, u } = nappe;
+    const { gl, programme, u } = nappe;
+    gl.useProgram(programme);
     gl.viewport(0, 0, l, h);
     gl.uniform2f(u.R, l, h);
     gl.uniform1f(u.T, t);
@@ -106,7 +110,53 @@ export function creerMoteur(vue = globalThis) {
   }
   const bouge = () => !calme.matches && Boolean(nappe);
 
+  /** L'éclipse a son propre dessin et son propre état (eclipse.mjs) : au milieu de sa case, plus fine que l'écran. */
+  function dessinerEclipse(toile, e, etat, dt) {
+    const large = toile.clientWidth,
+      haut = toile.clientHeight;
+    if (large < 2 || haut < 2) return;
+    const fin = Math.min(3, LARGE / large, HAUT / haut, Math.max(2, vue.devicePixelRatio || 1)),
+      l = Math.round(large * fin),
+      h = Math.round(haut * fin);
+    if (toile.width !== l || toile.height !== h) {
+      toile.width = l;
+      toile.height = h;
+    }
+    if (nappe && nappe.eclipse === undefined) {
+      const celle = nappe;
+      celle.eclipse = null;
+      ajouter(celle.gl, astre.ENTIERE.fragment, astre.ENTIERE.valeurs, prete => ((celle.eclipse = prete ?? false), reveiller()), vue);
+    }
+    const c = (etat.c ??= toile.getContext('2d')),
+      dessin = nappe?.eclipse;
+    astre.placer(e, large / 2, haut / 2, haut * astre.DISQUE, { net: true });
+    if (dessin && bouge()) astre.pas(e, dt);
+    // (Pendant que la carte se prépare : l'anneau seul, et la lumière monte ensuite.)
+    else if (calme.matches || !nappe || dessin === false) astre.poser(e);
+    c.clearRect(0, 0, l, h);
+    if (dessin) {
+      dessin.gl.clear(dessin.gl.COLOR_BUFFER_BIT);
+      astre.tracer(dessin, e, fin, h);
+      return c.drawImage(nappe.toile, 0, HAUT - h, l, h, 0, 0, l, h);
+    }
+    if (!couronne && e.b > 0) {
+      couronne = new vue.Image();
+      couronne.onload = () => ((couronne.prete = true), reveiller());
+      couronne.src = astre.IMAGE;
+    }
+    astre.peindre(c, e, fin, couronne?.prete ? couronne : null, (large, haut) => brouillon(etat, large, haut));
+  }
+  function brouillon(etat, large, haut) {
+    const b = (etat.brouillon ??= page.createElement('canvas'));
+    if (b.width !== large || b.height !== haut) {
+      b.width = large;
+      b.height = haut;
+    }
+    return { toile: b, d: b.getContext('2d') };
+  }
+
   function dessinerUne(toile, etat, dt, px) {
+    if (etat.astre) return dessinerEclipse(toile, etat.astre, etat, dt);
     const l = Math.round(toile.clientWidth * px),
       h = Math.round(toile.clientHeight * px);
     if (l < 2 || h < 2) return;
@@ -138,29 +188,22 @@ export function creerMoteur(vue = globalThis) {
     const ex = matiere.width / LARGE,
       ey = matiere.height / HAUT;
     m.peint = (x, y, large, haut, sx, sy, sl, sh, ou = c) => ou.drawImage(matiere, sx * ex, sy * ey, sl * ex, sh * ey, x, y, large, haut);
-    m.brouillon = (large, haut) => {
-      const b = (etat.brouillon ??= page.createElement('canvas'));
-      if (b.width !== large || b.height !== haut) {
-        b.width = large;
-        b.height = haut;
-      }
-      return { toile: b, d: b.getContext('2d') };
-    };
+    m.brouillon = (large, haut) => brouillon(etat, large, haut);
     formes.get(etat.forme)?.(m);
   }
   function dessiner(dt) {
     if (!essaye) ouvrir();
     if (!nappe && !image) return void chargerImage();
     const px = Math.min(2, vue.devicePixelRatio || 1),
-      metal = [],
+      seules = [],
       autres = [];
     for (const toile of visibles) {
       const etat = etats.get(toile);
-      if (etat) (etat.forme === 'metal' ? metal : autres).push([toile, etat]);
+      if (etat) (formes.get(etat.forme) ? autres : seules).push([toile, etat]);
     }
-    // La matière commune une fois pour tous les signes ; puis chaque prise en cours, qui a la sienne.
+    // La matière commune une fois pour tous les signes ; puis chaque prise en cours, chaque éclipse, qui a la sienne.
     if (autres.length && nappe) passe(LARGE, HAUT, temps, -1, 1.5, 3.1);
-    for (const [toile, etat] of [...autres, ...metal]) dessinerUne(toile, etat, dt, px);
+    for (const [toile, etat] of [...autres, ...seules]) dessinerUne(toile, etat, dt, px);
   }
   function tour(heure) {
     demande = 0;
@@ -202,17 +245,26 @@ export function creerMoteur(vue = globalThis) {
       const toile = page.createElement('canvas');
       toile.className = `vif ${forme}${classe ? ' ' + classe : ''}`;
       toile.setAttribute('aria-hidden', 'true');
-      etats.set(toile, { forme, graine: ++compte * 1.7, but: p, p });
+      const etat = { forme, graine: ++compte * 1.7, but: p, p };
+      if (forme === 'eclipse') etat.astre = astre.eclipse({ loin: astre.LOIN.case });
+      etats.set(toile, etat);
       regard.observe(toile);
       taille?.observe(toile);
       return toile;
     },
-    /** L'avancée d'une prise en cours ou de l'éclipse, de 0 à 1 : elle y glisse. `net` : tout de suite. */
-    avancer(toile, p, { net = false } = {}) {
+    /**
+     * L'avancée d'une prise en cours ou de l'éclipse, de 0 à 1 : elle y glisse. `net` : tout de suite. L'éclipse : null, elle
+     * est entière ; `lumiere` (eclipse.mjs, `eclairer`) : 1, 'attend' ou 0.
+     */
+    avancer(toile, p, { net = false, lumiere } = {}) {
       const etat = etats.get(toile);
       if (!etat) return;
       etat.but = Math.min(1, Math.max(0, Number(p) || 0));
       if (net) etat.p = etat.but;
+      if (etat.astre) {
+        astre.avancer(etat.astre, p, { net });
+        if (lumiere !== undefined) astre.eclairer(etat.astre, lumiere);
+      }
       if (visibles.has(toile)) reveiller();
     },
     /** Pour les essais et la mesure : ce qui tourne maintenant. */
