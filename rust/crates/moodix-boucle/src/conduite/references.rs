@@ -3,7 +3,6 @@
 use serde_json::{Map, Value, json};
 
 use super::Conduite;
-use crate::evenement::EvenementTour;
 use crate::tour::{Effet, EtatTour};
 use moodix_core::Probleme;
 use moodix_store::etapes::Genre;
@@ -16,10 +15,7 @@ impl Conduite {
         ids: &[String],
         note: Option<&str>,
     ) -> Result<(), Probleme> {
-        self.publier(EvenementTour::Note {
-            note: "Consultation des références…".into(),
-        });
-        self.vivant.etape_de_l_appel(Genre::Lit, "", appel);
+        self.vivant.etape_de_l_appel(Genre::Lit, "Références du projet", appel);
         self.ecrire(EtatTour::Effet, Some(&Effet::References { appel: appel.into() }), false)
             .await?;
         let mut choisies = Vec::new();
@@ -114,9 +110,7 @@ impl Conduite {
                 }
             })
             .collect();
-        let nommees = noms.join(", ");
-        self.vivant.etape_finie(Some(&nommees));
-        self.changer(|d| d.note = format!("Références consultées · {nommees}"));
+        self.vivant.etape_finie(Some(&noms.join(", ")));
         Ok(())
     }
 }

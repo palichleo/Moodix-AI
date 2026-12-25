@@ -574,13 +574,15 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     // Rien à regarder tant que le projet n'a ni prise ni référence.
     let a_regarder =
         capable || !contexte.prises.is_empty() || !contexte.creations.is_empty() || !contexte.references.is_empty();
-    if contexte.vision && lectures_permises && a_regarder {
-        definitions.push(outil_references(contexte.formulation));
-        definitions.push(if capable {
-            outil_sortie_capable()
-        } else {
-            outil_sortie(contexte.creations)
-        });
+    if lectures_permises && a_regarder {
+        definitions.push(outil_references(contexte.formulation, contexte.vision));
+        if contexte.vision {
+            definitions.push(if capable {
+                outil_sortie_capable()
+            } else {
+                outil_sortie(contexte.creations)
+            });
+        }
     }
     if let Some(objet) = charge.as_object_mut() {
         objet.insert("messages".into(), Value::Array(messages));

@@ -1292,6 +1292,7 @@ impl Conduite {
             sortie.demande,
             Some(
                 crate::passage::Demande::Ressources { .. }
+                    | crate::passage::Demande::ListeDesReferences { .. }
                     | crate::passage::Demande::Sortie(_)
                     | crate::passage::Demande::Sorties { .. }
                     | crate::passage::Demande::Invalide { .. }

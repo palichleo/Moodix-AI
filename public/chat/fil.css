@@ -217,7 +217,7 @@ dialog.agrandie > img {
   margin-top: 24px;
 }
 /* Ce qui lui est arrivé, ce qu'elle a laissé : en gris, plus petit. */
-:is(.message-note, .message-step, .message-waiting, .pending-message, .text-block, .note-du-fil) {
+:is(.message-note, .message-step, .message-waiting, .text-block, .note-du-fil) {
   color: var(--gris-1);
   font-size: var(--t-base);
 }

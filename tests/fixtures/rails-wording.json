@@ -2010,13 +2010,12 @@
    "type": "function",
    "function": {
     "name": "local_read_resource",
-    "description": "Look at references of the project (an image, or a few frames of a video without its sound), by their numbers. Use it when what a reference shows matters to your answer or to a prompt; several at once when they are compared. Nothing is generated.",
+    "description": "Look at references of the project (an image, or a few frames of a video without its sound), by their numbers. Use it when what a reference shows matters to your answer or to a prompt; several at once when they are compared. Without numbers, it lists the references of the project: only when the user speaks of a file they added that is not in this conversation. Nothing is generated.",
     "parameters": {
      "type": "object",
      "properties": {
       "refs": {
        "type": "array",
-       "minItems": 1,
        "maxItems": 8,
        "uniqueItems": true,
        "items": {
@@ -2026,9 +2025,6 @@
        "description": "Numbers of the references to look at (#ref2 is 2). Never the number of a take: « la prise 2 » is looked at with local_read_output."
       }
      },
-     "required": [
-      "refs"
-     ],
      "additionalProperties": false
     }
    }
@@ -2096,7 +2092,7 @@
     }
    }
   },
-  "resourceCatalog": "Références du projet, {\"ref\": n} dans les outils (la note de l’utilisateur n’est pas ce qu’elles montrent) : 1 (image renard.png, note de l’utilisateur : Un renard roux) ; 2 (vidéo neige.mp4).",
+  "resourceCatalog": "Références du projet, {\"ref\": n} dans les outils (la note de l’utilisateur n’est pas ce qu’elles montrent) : 1 (image renard.png, note de l’utilisateur : Un renard roux).",
   "cardBrief": "Nothing is generated yet. Under your next words a card shows this proposal to the user (its length, its format, its prompt) with « Créer » and « Refuser »: they decide there. Write to them now, without any tool, in their language: two to four plain sentences that say what happens in the clip from its first moment to its last, then ask whether it suits them. Never say the video is ready, made or sent: it does not exist yet. No headings, no lists, no bold, no tool or argument names.",
   "thin": "Nothing was generated: the prompt is too thin for a generator that knows nothing of this conversation. Write it again in full, as the description of the prompt argument asks: what is seen, with its concrete look, the place and the light; what happens, beat by beat; the camera; the look of the picture; and for a video the sound. Take the details from the images when some are shown. Keep everything that was agreed with the user, then make the same call again.",
   "suite": "Nothing was generated: the user did not ask for a longer clip. extend_video adds new footage after a clip: its result is that clip followed by the new part. To change a take or to make it again, call create_video with the whole new prompt and the same images, in the same roles as for that take. If the user does want this clip to go on, make this same extend_video call again.",

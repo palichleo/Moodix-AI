@@ -46,6 +46,9 @@ pub struct Consignes {
     pub lecture_prises_capable: String,
     pub lecture_references: String,
     pub lecture_prises: String,
+    /// Ce que dit l’outil à un modèle qui ne voit pas les images : il ne fait que nommer les références.
+    pub liste_des_references: String,
+    pub note_de_la_liste: String,
     pub references_capable_avant: String,
     pub references_capable_apres: String,
 }

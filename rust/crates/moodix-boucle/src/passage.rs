@@ -63,6 +63,8 @@ pub enum Demande {
         workflow: String,
         note: Option<String>,
     },
+    /// Quelles références a le projet : `liste`, le résultat que le modèle lit.
+    ListeDesReferences { appel: Value, liste: Value },
     /// Des remarques sur des prises, ou une question entre deux : la page demande, la réponse est le résultat.
     SurPrises { appel: Value, json: Value },
     /// Un avis à poser sur des prises.
@@ -93,6 +95,7 @@ impl Demande {
             Demande::Invalide { appel, .. }
             | Demande::Sorties { appel, .. }
             | Demande::Ressources { appel, .. }
+            | Demande::ListeDesReferences { appel, .. }
             | Demande::SurPrises { appel, .. }
             | Demande::Avis { appel, .. }
             | Demande::Film { appel, .. }
@@ -115,6 +118,7 @@ impl Demande {
             | Demande::Sortie(_)
             | Demande::Sorties { .. }
             | Demande::Ressources { .. }
+            | Demande::ListeDesReferences { .. }
             | Demande::SurPrises { .. }
             | Demande::Avis { .. }
             | Demande::Film { .. }
@@ -186,6 +190,7 @@ impl Demande {
                 }
                 Value::Object(objet)
             }
+            Demande::ListeDesReferences { appel, .. } => json!({"kind": "references", "call": appel}),
             Demande::Relance { appel, message } => json!({"kind": "retry", "call": appel, "message": message}),
             Demande::Agent { appels, .. } => json!({"kind": "agent", "calls": appels}),
             Demande::SurPrises { json, .. }
@@ -850,6 +855,15 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
                     }))))
                 }
             }
+        }
+        Some(Outil::LectureReference) if !lu.vue.vision || references::demande_la_liste(&appel.arguments) => {
+            let mut sans_numero = appel.clone();
+            sans_numero.arguments = "{}".into();
+            let catalogue = moodix_store::references::catalogue(lu.base, &projet).await?;
+            Ok(Some(Demande::ListeDesReferences {
+                appel: appel_natif(&sans_numero)?,
+                liste: references::liste_du_projet(&catalogue),
+            }))
         }
         Some(Outil::LectureReference) => {
             let catalogue = references_vues(lu.base, &projet).await?;

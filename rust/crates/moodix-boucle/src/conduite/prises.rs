@@ -136,9 +136,6 @@ impl Conduite {
             self.changer(|d| d.compteurs.lectures_coupees = true);
             return Ok(());
         }
-        self.publier(EvenementTour::Note {
-            note: "Consultation de la sortie…".into(),
-        });
         let ici = conversation
             .as_ref()
             .and_then(Value::as_str)
@@ -146,7 +143,7 @@ impl Conduite {
             .to_string();
         let sienne = ici.clone();
         let effet = Effet::Lecture { appel: appel.into() };
-        self.vivant.etape_de_l_appel(Genre::Lit, "", appel);
+        self.vivant.etape_de_l_appel(Genre::Lit, "Prise", appel);
         self.ecrire(EtatTour::Effet, Some(&effet), false).await?;
         let arguments = json!({"run_id": run_id, "output_index": index});
         let lue = self.lire_avec_copie(ici, arguments, true).await;
@@ -182,12 +179,9 @@ impl Conduite {
                     self.messages
                         .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));
                 }
-                let note = if lue.images.is_empty() {
-                    "Copie visuelle indisponible."
-                } else {
-                    "Sortie consultée."
-                };
-                self.changer(|d| d.note = note.into());
+                if lue.images.is_empty() {
+                    self.changer(|d| d.note = "Copie visuelle indisponible.".into());
+                }
             }
             Err(probleme) => {
                 self.resultat(appel, json!({"status": "error", "message": probleme.texte()}));
@@ -255,9 +249,6 @@ impl Conduite {
             self.changer(|d| d.compteurs.lectures_coupees = true);
             return Ok(());
         }
-        self.publier(EvenementTour::Note {
-            note: "Consultation des prises…".into(),
-        });
         let nommees = numeros
             .iter()
             .map(|n| format!("PRISE {n}"))
@@ -345,13 +336,10 @@ impl Conduite {
             self.messages
                 .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));
         }
-        let note = if vues.is_empty() {
-            "Copies visuelles indisponibles.".to_string()
-        } else {
-            format!("Prises consultées · {nommees}")
-        };
+        if vues.is_empty() {
+            self.changer(|d| d.note = "Copies visuelles indisponibles.".into());
+        }
         self.vivant.etape_finie(None);
-        self.changer(|d| d.note = note);
         Ok(())
     }
 }

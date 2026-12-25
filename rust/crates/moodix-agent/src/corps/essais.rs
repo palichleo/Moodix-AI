@@ -33,7 +33,7 @@ fn les_parametres_de_chaque_appel_partent_en_objet() {
 /// Ce qu'il reste à lire est dit par le refus de la boucle, jamais par l'outil : ses mots changeraient à chaque lecture.
 #[test]
 fn les_outils_de_lecture_disent_les_memes_mots_quoi_qu_il_y_ait_a_lire() {
-    let references = crate::references::outil_references(Formulation::Rails);
+    let references = crate::references::outil_references(Formulation::Rails, true);
     assert_eq!(
         references["function"]["parameters"]["properties"]["refs"]["maxItems"],
         json!(8)

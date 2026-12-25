@@ -422,8 +422,6 @@ export async function tourParLeServeur(t) {
           ui.missingFile(view, request, t.history, talkId);
           complete = true;
         }
-        if (request.kind === 'resource')
-          view.body.replaceChildren(ui.node('span', 'pending-message', 'Ressource · ' + request.workflowName));
         poser();
         if (request.kind === 'remarks' || request.kind === 'choice') await question.poser({ id, view, request, talkId });
         return;

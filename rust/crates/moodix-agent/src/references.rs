@@ -20,10 +20,15 @@ pub fn montres(articles: &[Article]) -> Vec<Value> {
         .collect()
 }
 
-/// `resourceCatalogPrompt` : la liste des références dite au modèle, ou '' ; rangée par le store
-/// (`catalogue_montre`, `shownCatalog`) quand elle dépasse ce que le modèle lit.
+/// Les références que le dernier message nomme (`citees`), dites au modèle à la fin de ce message, ou ''. Les autres ne le
+/// sont pas : lues à chaque message, il en parlait à un simple « Salut » (25/12). Il les trouve par `liste_du_projet`.
 pub fn texte_du_catalogue(catalogue: &[Article], citees: &[i64], formulation: Formulation) -> String {
-    let montre = montres(&moodix_store::references::catalogue_montre(catalogue, citees, BUDGET));
+    let nommees: Vec<Article> = catalogue
+        .iter()
+        .filter(|article| citees.contains(&article.numero()))
+        .cloned()
+        .collect();
+    let montre = montres(&nommees);
     if montre.is_empty() {
         return String::new();
     }
@@ -47,7 +52,14 @@ pub fn texte_du_catalogue(catalogue: &[Article], citees: &[i64], formulation: Fo
             dites.join(" ; ")
         );
     }
-    let sans_ids: Vec<Value> = montre
+    let donnees = crate::json::ecrire(&Value::Array(sans_identifiants(&montre)));
+    let c = consignes();
+    format!("{}{donnees}{}", c.references_capable_avant, c.references_capable_apres)
+}
+
+/// Une référence se nomme au modèle par son numéro (`label`), jamais par son identifiant.
+fn sans_identifiants(montre: &[Value]) -> Vec<Value> {
+    montre
         .iter()
         .map(|item| {
             let mut objet = item.as_object().cloned().unwrap_or_default();
@@ -55,14 +67,44 @@ pub fn texte_du_catalogue(catalogue: &[Article], citees: &[i64], formulation: Fo
             objet.shift_remove("reference");
             Value::Object(objet)
         })
-        .collect();
-    let donnees = crate::json::ecrire(&Value::Array(sans_ids));
-    let c = consignes();
-    format!("{}{donnees}{}", c.references_capable_avant, c.references_capable_apres)
+        .collect()
 }
 
-/// La lecture des références par leurs numéros (`capableResourceTool`) : la même à chaque demande.
-pub fn outil_references(formulation: Formulation) -> Value {
+/// L'outil appelé sans numéro : le modèle demande quelles références a le projet.
+pub fn demande_la_liste(arguments: &str) -> bool {
+    let vide = |valeur: &Value| valeur.is_null() || valeur.as_array().is_some_and(Vec::is_empty);
+    match crate::json::lire(arguments) {
+        Some(Value::Object(objet)) => objet
+            .iter()
+            .all(|(cle, valeur)| ["refs", "resource_id", "resource_ids"].contains(&cle.as_str()) && vide(valeur)),
+        None => arguments.trim().is_empty(),
+        Some(_) => false,
+    }
+}
+
+/// Toutes les références du projet, rangées par le store (`catalogue_montre`) quand elles dépassent ce que le modèle lit.
+pub fn liste_du_projet(catalogue: &[Article]) -> Value {
+    let montre = montres(&moodix_store::references::catalogue_montre(catalogue, &[], BUDGET));
+    json!({
+        "status": "listed",
+        "references": sans_identifiants(&montre),
+        "note": consignes().note_de_la_liste,
+    })
+}
+
+/// La lecture des références par leurs numéros (`capableResourceTool`), ou leur liste sans numéro : la même à chaque demande.
+/// Un modèle qui ne voit pas les images (`vision`) n'a que la liste.
+pub fn outil_references(formulation: Formulation, vision: bool) -> Value {
+    if !vision {
+        return json!({
+            "type": "function",
+            "function": {
+                "name": "local_read_resource",
+                "description": consignes().liste_des_references,
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": false},
+            },
+        });
+    }
     let numeros = match formulation {
         Formulation::Capable => "Numbers of the references to look at (#ref2 is 2).",
         Formulation::Rails => {
@@ -79,14 +121,12 @@ pub fn outil_references(formulation: Formulation) -> Value {
                 "properties": {
                     "refs": {
                         "type": "array",
-                        "minItems": 1,
                         "maxItems": 8,
                         "uniqueItems": true,
                         "items": {"type": "integer", "minimum": 1},
                         "description": numeros,
                     },
                 },
-                "required": ["refs"],
                 "additionalProperties": false,
             },
         },

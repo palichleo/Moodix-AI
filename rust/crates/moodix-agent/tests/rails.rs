@@ -75,7 +75,7 @@ fn le_modele_local_recoit_les_definitions_et_les_notes_de_la_reference() {
         let faites = catalogue.definitions(disponibles, Formulation::Rails);
         assert_eq!(Value::Array(faites.outils), attendu["definitions"][nom], "{nom}");
     }
-    assert_eq!(outil_references(Formulation::Rails), attendu["resourceTool"]);
+    assert_eq!(outil_references(Formulation::Rails, true), attendu["resourceTool"]);
     assert_eq!(
         outil_sortie(&[json!({"id": O1, "outputs": [{}]})]),
         attendu["outputTool"]

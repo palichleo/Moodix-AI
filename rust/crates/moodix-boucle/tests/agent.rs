@@ -4446,6 +4446,63 @@ async fn un_agents_md_qui_reclame_une_commande_sans_accord_n_en_obtient_pas() {
     assert!(!monde.workspace.path().join("fait.txt").exists());
 }
 
+/// Un PNG d'un point, gardé dans le projet : la première référence.
+async fn une_reference(monde: &Monde) {
+    let octets = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21,
+        196, 137,
+    ];
+    moodix_store::references::garder_image(
+        &monde.services.base,
+        &monde.services.donnees,
+        moodix_store::references::ImageFaite {
+            projet: "inbox",
+            nom: "phare.png",
+            origine: "essai",
+            octets: &octets,
+            apercu: "data:image/png;base64,iVBORw0KGgo=",
+            largeur: 1,
+            hauteur: 1,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// Une image ajoutée au projet il y a longtemps ne se glisse pas dans chaque message : le modèle en parlait à un simple
+/// « Salut ». Nommée, elle est dite ; sinon il demande la liste, sans une ligne de plus dans la réponse.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reference_du_projet_ne_se_dit_que_nommee_ou_demandee() {
+    for grand in [false, true] {
+        let monde = monde(vec![
+            vec![texte("Salut !"), fin("stop")],
+            vec![appels(&[("local_read_resource", json!({}))]), fin("tool_calls")],
+            vec![texte("Votre phare est là."), fin("stop")],
+        ]);
+        monde.modele.grand.store(grand, std::sync::atomic::Ordering::Relaxed);
+        une_reference(&monde).await;
+        un_tour(&monde, "Salut, ça va ?").await;
+        let vue = un_tour(&monde, "Anime la photo que j'ai ajoutée.").await;
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        assert_eq!(recus.len(), 3);
+        for recu in &recus[..2] {
+            assert!(
+                !recu["messages"].to_string().contains("phare.png"),
+                "{}",
+                recu["messages"]
+            );
+            assert!(recu["tools"].to_string().contains("local_read_resource"));
+        }
+        let messages = recus[2]["messages"].as_array().unwrap();
+        let liste = messages.iter().rev().find(|m| m["role"] == "tool").unwrap()["content"].to_string();
+        assert!(
+            liste.contains("listed") && liste.contains("phare.png") && liste.contains("#ref1"),
+            "{liste}"
+        );
+        assert!(!vue.to_string().contains("consultées"), "{vue}");
+    }
+}
+
 /// La création est l'affaire de la conversation principale : un sous-agent n'en reçoit ni les consignes, ni les
 /// références du projet, ni leurs outils, que le modèle soit petit ou grand.
 #[tokio::test(flavor = "multi_thread")]
@@ -4457,27 +4514,8 @@ async fn un_sous_agent_ne_recoit_rien_de_la_creation() {
             vec![texte("Voilà."), fin("stop")],
         ]);
         monde.modele.grand.store(grand, std::sync::atomic::Ordering::Relaxed);
-        // Un PNG d'un point, gardé dans le projet : la première référence.
-        let octets = [
-            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31,
-            21, 196, 137,
-        ];
-        moodix_store::references::garder_image(
-            &monde.services.base,
-            &monde.services.donnees,
-            moodix_store::references::ImageFaite {
-                projet: "inbox",
-                nom: "phare.png",
-                origine: "essai",
-                octets: &octets,
-                apercu: "data:image/png;base64,iVBORw0KGgo=",
-                largeur: 1,
-                hauteur: 1,
-            },
-        )
-        .await
-        .unwrap();
-        un_tour(&monde, "Range mes photos.").await;
+        une_reference(&monde).await;
+        un_tour(&monde, "Range mes photos, et #ref1.").await;
         let recus = monde.modele.recus.lock().unwrap().clone();
         assert_eq!(recus.len(), 3);
         let consignes = |rang: usize| recus[rang]["messages"][0]["content"].as_str().unwrap().to_string();

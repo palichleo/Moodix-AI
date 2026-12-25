@@ -115,6 +115,13 @@ impl Conduite {
                 self.lire_des_references(&id, &ids, note.as_deref()).await?;
                 self.vue_suivante(EtatTour::Outil).await?;
             }
+            Demande::ListeDesReferences { liste, .. } => {
+                self.vivant.etape_de_l_appel(Genre::Lit, "Références du projet", &id);
+                self.changer(|d| d.compteurs.iterations += 1);
+                self.resultat(&id, liste);
+                self.vivant.etape_finie(None);
+                self.vue_suivante(EtatTour::Outil).await?;
+            }
             Demande::Relance { message, .. } => {
                 // Renvoyée avant toute création avec ce qu'il faut améliorer : le modèle refait son appel.
                 self.resultat_texte(&id, moodix_agent::creation::rien_de_cree(&message));
