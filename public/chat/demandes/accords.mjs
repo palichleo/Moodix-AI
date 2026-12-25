@@ -14,7 +14,7 @@ import { estUnRangement, phraseDuRangement, rangementDit } from './rangement.mjs
 
 const RETENU = 'retenu pour ce projet, dans toutes ses conversations';
 /** Ce que « toujours » retient, en entier : le site, le dossier. */
-const retenuDit = (sur = '') => (sur ? `${sur} : ${RETENU}` : RETENU[0].toUpperCase() + RETENU.slice(1));
+const retenuDit = (sur = '') => (sur ? `${visible(sur)} : ${RETENU}` : RETENU[0].toUpperCase() + RETENU.slice(1));
 
 /** Qui demande : le nom du sous-agent, sinon '' (Moodix lui-même). */
 export const quiDemande = demande => (typeof demande?.qui === 'string' ? demande.qui.trim() : '');
@@ -100,7 +100,7 @@ function raisonDite(demande) {
 }
 /** La phrase sous la demande : qui la fait, quand c'est un sous-agent, et pourquoi. */
 export function phraseDe(demande) {
-  const qui = quiDemande(demande);
+  const qui = visible(quiDemande(demande));
   // Coupé avec Moodix, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là. (En fond, il demande lui-même, et dit
   // combien de réponses il a faites.)
   if (qui && demande.kind === 'continuer' && !demande.reponses) return `Le sous-agent « ${qui} » attendait votre accord quand Moodix s’est fermé.`;
@@ -130,13 +130,13 @@ export function toujoursDit(demande) {
     case 'lecture-dossier':
       if (demande.raison === 'se-lance') return 'Toujours autoriser ce fichier';
       // (Son nom seul : le chemin est au-dessus, et entier dans la bulle.)
-      return demande.dossier ? `Toujours autoriser dans « ${demande.dossier.split(/[\\/]/).filter(Boolean).at(-1)} »` : '';
+      return demande.dossier ? `Toujours autoriser dans « ${visible(demande.dossier.split(/[\\/]/).filter(Boolean).at(-1))} »` : '';
     default:
       return demande.toujours ? 'Toujours autoriser hors du Workspace' : '';
   }
 }
 
-const nomDe = demande => [quiDemande(demande), titreDe(demande)].filter(Boolean).join(' : ');
+const nomDe = demande => [visible(quiDemande(demande)), titreDe(demande)].filter(Boolean).join(' : ');
 /** Une autorisation ; `choisir(choix, avant)` fait le geste d'un bouton. */
 function blocDeLAccord(demande, { choisir, choisirUnDossier }) {
   const toujours = toujoursDit(demande);

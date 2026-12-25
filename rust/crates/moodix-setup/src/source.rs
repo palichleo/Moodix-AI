@@ -160,7 +160,7 @@ pub async fn lire_petit(adresse: &str, taille_max: usize) -> Result<Vec<u8>, Pro
             .avec("nom", adresse)
             .cause(erreur)
     };
-    let reponse = client.get(adresse).send().await.map_err(reseau)?;
+    let mut reponse = client.get(adresse).send().await.map_err(reseau)?;
     if !reponse.status().is_success() {
         return Err(Probleme::new(Code::TelechargementSourceRepond)
             .avec("nom", adresse)
@@ -169,11 +169,14 @@ pub async fn lire_petit(adresse: &str, taille_max: usize) -> Result<Vec<u8>, Pro
     if reponse.content_length().is_some_and(|n| n > taille_max as u64) {
         return Err(Probleme::new(Code::TelechargementTropGros).avec("nom", adresse));
     }
-    let octets = reponse.bytes().await.map_err(reseau)?;
-    if octets.len() > taille_max {
-        return Err(Probleme::new(Code::TelechargementTropGros).avec("nom", adresse));
+    let mut octets = Vec::new();
+    while let Some(morceau) = reponse.chunk().await.map_err(reseau)? {
+        if octets.len() + morceau.len() > taille_max {
+            return Err(Probleme::new(Code::TelechargementTropGros).avec("nom", adresse));
+        }
+        octets.extend_from_slice(&morceau);
     }
-    Ok(octets.to_vec())
+    Ok(octets)
 }
 
 /// Le manifeste vérifié d'un canal, lu à ses adresses (celles de GitHub, ou d'autres pour les essais).
@@ -261,6 +264,30 @@ pub fn manifeste(source: &SourcePaquet) -> Result<Manifeste, Probleme> {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Une réponse qui ne dit pas sa taille et ne finit pas : lue jusqu'à la taille permise, puis lâchée.
+    #[test]
+    fn un_petit_fichier_qui_ne_finit_pas_ne_remplit_pas_la_memoire() {
+        const BEAUCOUP: usize = 64 << 20;
+        let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let adresse = format!("http://{}/canal.json", ecoute.local_addr().unwrap());
+        let serveur = std::thread::spawn(move || {
+            let (mut flux, _) = ecoute.accept().unwrap();
+            let _ = flux.read(&mut [0u8; 4096]);
+            let _ = flux.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+            let mut envoyes = 0;
+            while envoyes < BEAUCOUP && flux.write_all(&[b' '; 65536]).is_ok() {
+                envoyes += 65536;
+            }
+            envoyes
+        });
+        let lu = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(lire_petit(&adresse, canal::TAILLE_MAX));
+        assert_eq!(lu.unwrap_err().code, Code::TelechargementTropGros);
+        let envoyes = serveur.join().unwrap();
+        assert!(envoyes < BEAUCOUP, "{envoyes} octets reçus");
+    }
 
     #[tokio::test]
     async fn une_coupure_se_reprend_seule_jamais_un_refus() {

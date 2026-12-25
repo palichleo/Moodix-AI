@@ -742,7 +742,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change jamais.
   Une fois montrée, son fichier est suivi : après un outil qui a pu écrire, une commande ou une remise, ce qu'il est devenu est une
   version de plus (`moodix_boucle::maquettes`, origine `ecrite`), et l'événement `maquettes` du fil dit aux pages de relire. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
-  (`sandbox allow-scripts`, rien du réseau) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
+  (`sandbox allow-scripts`, rien du réseau ; `Connection-Allowlist: ()` arrête ce qu'elle laissait passer, 25/12) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
   la ligne de chaque balise et le script `sonde.js`.
   Les fichiers qu'elle nomme à côté d'elle (24/12, `apercu::voisins`) sont gardés avec sa version, une fois par contenu, et mis dans la
   page même à l'ouverture (`apercu::integrer`) : la politique ne change pas. Rien n'est lu hors de son dossier, liens suivis ; hors du
@@ -782,7 +782,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - Un projet dont une conversation attend l'utilisateur ne se supprime pas (`Boucle::pas_fini_dans`), comme elle ne se déplace pas :
   la commande acceptée ensuite partirait dans le dossier du projet d'avant.
 - Écrire là où un autre programme lance de lui-même ce qu'il trouve (`moodix_outils::lances`, `Lieu::SeLance` : `.git`,
-  `.husky`, `.vscode`, `.idea`, les fichiers de démarrage du terminal et de la session) se demande, dans le Workspace compris,
+  `.husky`, `.vscode`, `.idea`, les fichiers de démarrage du terminal et de la session, les dossiers de ses commandes), ou dans le
+  programme de Moodix, ses moteurs et sa base (`Dossiers::de_moodix`, 25/12), se demande, dans le Workspace compris,
   quel que soit le dossier déjà accordé ; « Toujours autoriser » ne vaut que pour ce fichier. La liste ne tient que ce qu'un
   travail ordinaire ne touche presque jamais ; les commandes git gardent la règle des commandes.
 - Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, 22/12) : la ligne est lue comme l'interprète la

@@ -87,7 +87,7 @@ impl Ecrire {
         let demande = |chemin: &Chemin| Demande {
             outil: self.spec.nom.clone(),
             genre: Genre::Ecriture,
-            detail: saisie.path.clone(),
+            detail: self.workspace.dit(&saisie.path, chemin),
             chemin: chemin.absolu.clone(),
             lieu: chemin.lieu,
             lecture_seule: false,

@@ -12,6 +12,7 @@
 //! Qu'une famille prenne un format, c'est elle qui le dit (`reads` de son composant), pas le fichier ; ce qui
 //! distingue ses fichiers des autres aussi (`fingerprint`, sinon `signature`).
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -127,12 +128,17 @@ type Tenseurs = Map<String, Value>;
 /// Les tenseurs lus, dans l'ordre du fichier.
 type Liste = Vec<(String, Tenseur)>;
 
-fn tenseurs_vers_liste(tenseurs: &[(String, Tenseur)]) -> Vec<(String, Tenseur)> {
-    let mut liste: Vec<(String, Tenseur)> = Vec::new();
+/// Un même nom deux fois : le dernier, à la place du premier.
+fn tenseurs_vers_liste(tenseurs: Vec<(String, Tenseur)>) -> Liste {
+    let mut liste: Liste = Vec::new();
+    let mut rangs: HashMap<String, usize> = HashMap::new();
     for (nom, tenseur) in tenseurs {
-        match liste.iter_mut().find(|(sien, _)| sien == nom) {
-            Some((_, place)) => *place = tenseur.clone(),
-            None => liste.push((nom.clone(), tenseur.clone())),
+        match rangs.get(&nom) {
+            Some(rang) => liste[*rang].1 = tenseur,
+            None => {
+                rangs.insert(nom.clone(), liste.len());
+                liste.push((nom, tenseur));
+            }
         }
     }
     liste
@@ -192,7 +198,7 @@ fn safetensors(fichier: &mut File) -> Result<(Liste, Map<String, Value>), Refus>
                 genre: genre.to_string(),
                 forme: forme.clone(),
                 octets: (a - de) as u64,
-                debut: 8 + longueur + de as u64,
+                debut: (8 + longueur).saturating_add(de as u64),
             },
         ));
     }
@@ -310,9 +316,13 @@ fn tenseurs_gguf(octets: &[u8]) -> Result<Vec<(String, Tenseur)>, Lecture> {
         let genre_numero = curseur.u32().map_err(entete)?;
         curseur.avancer(8).map_err(entete)?;
         let genre = nom_du_type(genre_numero);
-        let valeurs: u128 = forme.iter().map(|&taille| u128::from(taille)).product();
+        let valeurs = forme
+            .iter()
+            .fold(1u128, |total, &taille| total.saturating_mul(u128::from(taille)));
         let octets = match bloc(&genre) {
-            Some((valeurs_par_bloc, octets_par_bloc)) => valeurs.div_ceil(valeurs_par_bloc) * octets_par_bloc,
+            Some((valeurs_par_bloc, octets_par_bloc)) => {
+                valeurs.div_ceil(valeurs_par_bloc).saturating_mul(octets_par_bloc)
+            }
             None => valeurs,
         };
         tenseurs.push((
@@ -340,14 +350,16 @@ fn nom_du_type(numero: u32) -> String {
 /// Les octets de chaque type dans un fichier, la plus grande part d'abord.
 fn parts(tenseurs: &[(String, Tenseur)], ecarte: impl Fn(&str) -> bool) -> Vec<(String, u64)> {
     let mut tenues: Vec<(String, u64)> = Vec::new();
+    let mut rangs: HashMap<&str, usize> = HashMap::new();
     for (nom, tenseur) in tenseurs {
         if ecarte(nom) {
             continue;
         }
-        match tenues.iter_mut().find(|(genre, _)| *genre == tenseur.genre) {
-            Some((_, octets)) => *octets += tenseur.octets,
-            None => tenues.push((tenseur.genre.clone(), tenseur.octets)),
-        }
+        let rang = *rangs.entry(&tenseur.genre).or_insert_with(|| {
+            tenues.push((tenseur.genre.clone(), 0));
+            tenues.len() - 1
+        });
+        tenues[rang].1 = tenues[rang].1.saturating_add(tenseur.octets);
     }
     // Tri stable : à parts égales, l'ordre du fichier.
     tenues.sort_by_key(|(_, octets)| std::cmp::Reverse(*octets));
@@ -377,7 +389,7 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
         )
     };
     if lus == 4 && &magie == b"GGUF" {
-        let tenseurs = tenseurs_vers_liste(&gguf(&mut fichier)?);
+        let tenseurs = tenseurs_vers_liste(gguf(&mut fichier)?);
         let parts = parts(&tenseurs, |_| false);
         let principal = parts.first().map(|(genre, _)| genre.as_str()).unwrap_or_default();
         let court = principal
@@ -400,14 +412,15 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
         return Ok(Value::Object(objet));
     }
     let (tenseurs, metadonnees) = safetensors(&mut fichier)?;
-    let tenseurs = tenseurs_vers_liste(&tenseurs);
+    let tenseurs = tenseurs_vers_liste(tenseurs);
     if tenseurs.is_empty() {
         return Err(refus("Safetensors header contains no tensors"));
     }
     // La note d'un poids quantifié n'est pas un poids.
     let parts = parts(&tenseurs, |nom| nom.ends_with(".comfy_quant"));
     let principal = parts.first().map(|(genre, _)| genre.clone()).unwrap_or_default();
-    let tenseur = |nom: &str| tenseurs.iter().find(|(sien, _)| sien == nom).map(|(_, t)| t);
+    let par_nom: HashMap<&str, &Tenseur> = tenseurs.iter().map(|(nom, t)| (nom.as_str(), t)).collect();
+    let tenseur = |nom: &str| par_nom.get(nom).copied();
     let nom_note = |poids: &str| format!("{}comfy_quant", &poids[..poids.len() - "weight".len()]);
     // Comment les poids sont quantifiés : la note du plus gros poids du type qui tient le plus d'octets.
     let mut notes: Vec<&(String, Tenseur)> = tenseurs
@@ -455,7 +468,7 @@ pub fn octets_convertis(chemin: &Path) -> Option<u64> {
     if lire_tout(&mut fichier, &mut magie).ok()? < 4 || &magie != b"GGUF" {
         return None;
     }
-    let tenseurs = tenseurs_vers_liste(&gguf(&mut fichier).ok()?);
+    let tenseurs = tenseurs_vers_liste(gguf(&mut fichier).ok()?);
     let octets = tenseurs.iter().map(|(nom, tenseur)| {
         let forme: Vec<u64> = tenseur
             .forme

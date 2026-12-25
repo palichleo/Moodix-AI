@@ -430,7 +430,7 @@ pub fn plan(source: &mut dyn Source) -> io::Result<Option<Plan>> {
                 } else if entiere == 0 {
                     entiere = taille - a;
                 }
-                if entiere < propre || a + entiere > taille {
+                if entiere < propre || entiere > taille - a {
                     return Ok(None);
                 }
                 let mut trouve = morceau(type_, a, entiere);

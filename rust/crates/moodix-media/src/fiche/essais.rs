@@ -408,3 +408,49 @@ fn un_objet_3d_porte_sa_fiche_dans_extras() {
     let trouve = plan(&mut apres.as_slice()).unwrap().unwrap();
     assert_eq!(trouve.gltf.unwrap()["extras"]["autre"], json!(1));
 }
+
+/// Une boîte qui se dit plus longue que ce qu'un ordinateur compte : le fichier est laissé tel quel.
+#[test]
+fn une_boite_de_taille_impossible_n_est_pas_lue() {
+    for taille in [u64::MAX, u64::MAX - 20, 1 << 63] {
+        let mut octets = mp4();
+        octets.extend_from_slice(&1u32.to_be_bytes());
+        octets.extend_from_slice(b"uuid");
+        octets.extend_from_slice(&taille.to_be_bytes());
+        octets.extend_from_slice(BOITE);
+        assert!(plan(&mut octets.as_slice()).unwrap().is_none(), "{taille}");
+    }
+}
+
+/// Des fichiers abîmés au hasard, toujours le même : une fiche ou rien, jamais une panique.
+#[test]
+fn un_fichier_abime_au_hasard_ne_fait_rien_tomber() {
+    let fiche = json!({"moodix": 1, "id": "a", "prompt": "été"});
+    let mut film = mp4();
+    film.extend(boite_mp4(&fiche));
+    let mut son = wav();
+    son.extend(morceau_wav(&fiche));
+    let mut graine = 0x9E37_79B9_7F4A_7C15u64;
+    let mut tirer = |sous: usize| {
+        graine ^= graine << 13;
+        graine ^= graine >> 7;
+        graine ^= graine << 17;
+        (graine % sous.max(1) as u64) as usize
+    };
+    for modele in [png(true), film, son] {
+        for variante in 0..4000 {
+            let mut octets = modele.clone();
+            if variante % 3 == 0 {
+                octets.truncate(tirer(modele.len()));
+            } else {
+                // Un octet au hasard, ou quatre qui font un très grand nombre.
+                let (place, large) = (tirer(octets.len() - 4), variante % 3 == 1);
+                let neuf = if large { [0xff; 4] } else { [tirer(256) as u8; 4] };
+                let combien = if large { 4 } else { 1 };
+                octets[place..place + combien].copy_from_slice(&neuf[..combien]);
+            }
+            let _ = lire_octets(&octets);
+            let _ = crate::ondes::niveaux(&octets, 64);
+        }
+    }
+}

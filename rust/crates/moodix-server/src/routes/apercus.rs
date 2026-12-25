@@ -40,6 +40,10 @@ mod gestes;
 pub const POLITIQUE: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; \
 style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; \
 form-action 'none'; base-uri 'none'; webrtc 'block'; frame-ancestors 'self'";
+/// Aucune connexion, vers rien. La politique de contenu n'arrête ni une page préparée d'avance (`<link rel=prerender>` demandait
+/// son adresse entière), ni un appel vidéo ouvert dans un cadre de la maquette (mesuré le 25/12, Edge 159) : le modèle écrit ses
+/// maquettes, elles s'ouvrent seules, et une adresse peut porter ce qu'il a lu. Un navigateur qui ne le connaît pas l'ignore.
+const SANS_CONNEXION: &str = "()";
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -111,6 +115,7 @@ fn enfermee(html: String) -> Response {
         (header::CONTENT_TYPE, "text/html; charset=utf-8"),
         (header::CONTENT_SECURITY_POLICY, POLITIQUE),
         (HeaderName::from_static("x-dns-prefetch-control"), "off"),
+        (HeaderName::from_static("connection-allowlist"), SANS_CONNEXION),
     ] {
         siens.insert(nom, HeaderValue::from_static(valeur));
     }

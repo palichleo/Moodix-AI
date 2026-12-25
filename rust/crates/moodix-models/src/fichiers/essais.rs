@@ -848,3 +848,139 @@ fn les_formes_des_tenseurs_sont_lues_sur_demande_dans_l_ordre_de_pytorch() {
     let spec = composant_des_versions(&familles["ltx25"]).unwrap().1;
     assert_eq!(prise(spec, &lu), json!({ "how": "convert" }));
 }
+
+/// Des tailles et des places qu'aucun ordinateur ne compte : refusées ou bornées, jamais une panique.
+#[test]
+fn des_nombres_enormes_ne_font_rien_deborder() {
+    let dossier = Dossier::new();
+    let grand = crate::gguf::lecteur::ENTIER_SUR;
+    let lu = dossier
+        .lire(&gguf(
+            3,
+            &[],
+            &[("a.weight", vec![grand; 8], 8), ("b.weight", vec![grand; 8], 8)],
+        ))
+        .unwrap();
+    assert_eq!(lu["kinds"], json!([["Q8_0", u64::MAX]]));
+    let lu = dossier.lire(&safetensors(
+        &[],
+        None,
+        Some(r#"{"a.weight":{"dtype":"I8","shape":[1],"data_offsets":[1e300,1e301]},"a.comfy_quant":{"dtype":"U8","shape":[9],"data_offsets":[1e300,1e300]}}"#),
+    ));
+    assert_eq!(lu.unwrap()["tensors"], json!(2));
+}
+
+/// Un en-tête de quelques mégaoctets peut nommer un million de tenseurs : le lire ne doit pas prendre des heures, et la
+/// bibliothèque attend.
+#[test]
+fn un_tres_grand_nombre_de_tenseurs_se_lit_sans_attendre() {
+    let dossier = Dossier::new();
+    let noms: Vec<String> = (0..100_000).map(|rang| format!("t{rang:06}.weight")).collect();
+    let tenseurs: Vec<_> = noms
+        .iter()
+        .enumerate()
+        .map(|(rang, nom)| (nom.as_str(), vec![1], 1000 + rang as u32))
+        .collect();
+    let mut entete = Map::new();
+    for nom in &noms {
+        let note = nom.replace("weight", "comfy_quant");
+        entete.insert(
+            nom.clone(),
+            json!({"dtype": "I8", "shape": [1], "data_offsets": [0, 1]}),
+        );
+        entete.insert(note, json!({"dtype": "U8", "shape": [1], "data_offsets": [0, 1]}));
+    }
+    let entete = Value::Object(entete).to_string();
+    for octets in [gguf(3, &[], &tenseurs), safetensors(&[], None, Some(&entete))] {
+        let debut = std::time::Instant::now();
+        assert!(dossier.lire(&octets).unwrap()["tensors"].as_u64().unwrap() >= 100_000);
+        let duree = debut.elapsed();
+        assert!(duree < std::time::Duration::from_secs(20), "{duree:?}");
+    }
+}
+
+/// Des fichiers de modèle abîmés au hasard, toujours le même : chaque lecteur rend quelque chose ou refuse, sans panique.
+#[test]
+fn un_fichier_de_modele_abime_au_hasard_ne_fait_rien_tomber() {
+    use crate::gguf::{self as lecteurs, dflash, mtp, nature};
+    let dossier = Dossier::new();
+    let paires = [
+        ("general.architecture", 8, texte("llama")),
+        ("general.alignment", 4, u32(32)),
+        ("llama.block_count", 4, u32(2)),
+        ("llama.embedding_length", 4, u32(64)),
+        ("llama.context_length", 10, u64(4096)),
+        (
+            "llama.attention.head_count",
+            9,
+            [u32(4), u64(2), u32(8), u32(8)].concat(),
+        ),
+        (
+            "tokenizer.ggml.tokens",
+            9,
+            [u32(8), u64(2), texte("a"), texte("b")].concat(),
+        ),
+        ("tokenizer.chat_template", 8, texte("{{ messages }}")),
+    ];
+    let modeles = [
+        gguf(
+            3,
+            &paires,
+            &[
+                ("token_embd.weight", vec![64, 32], 1),
+                ("blk.0.attn_k.weight", vec![64, 64], 8),
+            ],
+        ),
+        safetensors(
+            &[
+                ("a.weight", "I8", json!([4, 4]), zeros(16)),
+                ("a.comfy_quant", "U8", json!([2]), note(&json!({"format": "x"}))),
+            ],
+            Some(json!({"format": "pt"})),
+            None,
+        ),
+    ];
+    // Un hasard qui se répète (xorshift).
+    let mut graine = 0x9E37_79B9_7F4A_7C15u64;
+    let mut tirer = |sous: usize| {
+        graine ^= graine << 13;
+        graine ^= graine >> 7;
+        graine ^= graine << 17;
+        (graine % sous.max(1) as u64) as usize
+    };
+    let chemin = dossier.0.path().join("abime.gguf");
+    let mut lus = 0;
+    for modele in &modeles {
+        for variante in 0..1500 {
+            let mut octets = modele.clone();
+            match variante % 3 {
+                0 => octets.truncate(tirer(modele.len())),
+                1 => {
+                    for _ in 0..=tirer(4) {
+                        let place = tirer(octets.len());
+                        octets[place] = tirer(256) as u8;
+                    }
+                }
+                // Un nombre de huit octets à la limite de ce qui se compte.
+                _ => {
+                    let place = tirer(octets.len() - 8);
+                    let limites = [u64::MAX, 1 << 63, (1 << 53) - 1, u64::from(u32::MAX), 0];
+                    octets[place..place + 8].copy_from_slice(&limites[tirer(limites.len())].to_le_bytes());
+                }
+            }
+            fs::write(&chemin, &octets).unwrap();
+            lus += usize::from(decrire(&chemin, true).is_ok());
+            octets_convertis(&chemin);
+            lecteurs::defaut(&chemin);
+            lecteurs::entete(&chemin, lecteurs::LIMITE_ENTETE);
+            nature::fiche(&chemin);
+            dflash::octets(&chemin, 8192, 2);
+            if let Some(disposition) = lecteurs::disposition(&chemin, lecteurs::LIMITE_DISPOSITION) {
+                mtp::octets(&disposition, 8192);
+                mtp::remplacement(&disposition);
+                crate::moe::parties(&disposition);
+            }
+        }
+    }
+    assert!(lus > 100, "{lus}");
+}

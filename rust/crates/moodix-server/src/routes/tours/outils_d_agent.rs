@@ -103,7 +103,8 @@ pub(super) async fn boite(
         // Un fichier que cette conversation a lu, changé depuis par un autre, se relit avant de s'écrire.
         workspace: workspace
             .avec_empreintes(etat.empreintes.de(conversation))
-            .avec_secrets(&etat.dossiers.secrets()),
+            .avec_secrets(&etat.dossiers.secrets())
+            .avec_moodix(&etat.dossiers.de_moodix()),
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
             octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),

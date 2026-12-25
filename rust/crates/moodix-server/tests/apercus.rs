@@ -153,6 +153,8 @@ async fn une_version_s_ouvre_enfermee_et_la_politique_de_la_page_ne_bouge_pas() 
     );
     assert_eq!(ouverte.entete("content-type"), Some("text/html; charset=utf-8"));
     assert_eq!(ouverte.entete("x-dns-prefetch-control"), Some("off"));
+    // Sans lui, une maquette joignait un site par une page préparée d'avance ou par un appel vidéo (mesuré, Edge 159).
+    assert_eq!(ouverte.entete("connection-allowlist"), Some("()"));
     assert_eq!(ouverte.entete("cache-control"), Some("no-store"));
     assert!(ouverte.corps.starts_with("<!doctype html><script>"));
     assert!(ouverte.corps.ends_with("<h1 data-moodix-ligne=\"2\">Accueil</h1>"));
@@ -164,6 +166,7 @@ async fn une_version_s_ouvre_enfermee_et_la_politique_de_la_page_ne_bouge_pas() 
 
     let vide = demander(&lance, "GET /apercu/vide", &[], "").await;
     assert_eq!(vide.entete("content-security-policy"), Some(POLITIQUE_D_UNE_MAQUETTE));
+    assert_eq!(vide.entete("connection-allowlist"), Some("()"));
     assert_eq!(vide.corps, "<!doctype html><title></title>");
 
     // Le reste de Moodix garde la sienne, maquette ouverte ou refusée.

@@ -19,25 +19,51 @@ const LANCENT: &[&str] = &[
     // L'éditeur ou l'agent qui ouvre le dossier : ses tâches, ses crochets, les programmes que ses réglages nomment.
     ".vscode",
     ".idea",
+    ".vs",
+    "roaming/code/user",
+    "roaming/cursor/user",
     ".claude/settings.json",
     ".claude/settings.local.json",
+    ".claude/hooks",
+    ".cursor/hooks.json",
+    ".cursor/mcp.json",
+    ".gemini/settings.json",
+    ".codex/config.toml",
+    ".codex/hooks.json",
     // Le terminal qui s'ouvre, et `ssh`.
     ".bashrc",
     ".bash_profile",
     ".bash_login",
+    ".bash_logout",
+    ".bash_aliases",
     ".profile",
     ".zshenv",
     ".zprofile",
     ".zshrc",
     ".zlogin",
+    ".zlogout",
     ".config/fish",
     "microsoft.powershell_profile.ps1",
+    "microsoft.powershellise_profile.ps1",
+    "microsoft.vscode_profile.ps1",
     "windowspowershell/profile.ps1",
     "powershell/profile.ps1",
+    // (Ses modules aussi se chargent d'eux-mêmes.)
+    "documents/windowspowershell",
+    "documents/powershell",
+    "microsoft.windowsterminal_8wekyb3d8bbwe",
     ".ssh",
+    // Là où le terminal trouve ses commandes : un fichier y prend le nom de l'une d'elles.
+    "roaming/npm",
+    ".local/bin",
+    ".cargo/bin",
     // La session qui s'ouvre : Windows, Linux, Mac.
     "start menu/programs/startup",
     ".config/autostart",
+    ".config/systemd",
+    ".local/share/systemd",
+    ".xprofile",
+    ".xsessionrc",
     "library/launchagents",
 ];
 
@@ -97,6 +123,18 @@ mod essais {
             "maison/.ssh/config",
             "maison/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
             "maison/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/a.bat",
+            "maison/Documents/WindowsPowerShell/Microsoft.VSCode_profile.ps1",
+            "maison/Documents/PowerShell/Modules/a/a.psm1",
+            "maison/.bash_aliases",
+            "maison/.config/systemd/user/a.service",
+            "maison/AppData/Roaming/Code/User/settings.json",
+            "maison/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
+            "maison/AppData/Roaming/npm/npm.cmd",
+            "maison/.local/bin/a",
+            "projet/.cursor/hooks.json",
+            "projet/.gemini/settings.json",
+            "projet/.codex/config.toml",
+            "projet/.claude/hooks/a.py",
         ] {
             assert!(se_lance(Path::new(lance), None), "{lance}");
         }
@@ -111,6 +149,11 @@ mod essais {
             "projet/Startup/a.cs",
             "projet/src/profile.ps1",
             "projet/.config/autre.json",
+            "projet/.cursor/rules/a.mdc",
+            "projet/PowerShell/Modules/a.psm1",
+            "projet/npm/a.cmd",
+            "projet/code/user/settings.json",
+            "maison/Documents/lettre.md",
         ] {
             assert!(!se_lance(Path::new(ordinaire), None), "{ordinaire}");
         }

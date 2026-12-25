@@ -33,6 +33,11 @@ impl Accord for Detourne {
 /// L'appel fait pendant que `travail/d` devient un lien vers `ailleurs/<vers>` : ce que le modèle lit, et où chaque demande
 /// situait son geste.
 async fn detourner(monde: &Monde, vers: &str, outil: &str, arguments: Value) -> (String, Vec<Lieu>) {
+    let (dit, demandes) = demandes_d_un_detour(monde, vers, outil, arguments).await;
+    (dit, demandes.iter().map(|une| une.lieu).collect())
+}
+
+async fn demandes_d_un_detour(monde: &Monde, vers: &str, outil: &str, arguments: Value) -> (String, Vec<Demande>) {
     let accord = Detourne {
         d: monde.a("d"),
         vers: monde.ailleurs(vers),
@@ -52,8 +57,35 @@ async fn detourner(monde: &Monde, vers: &str, outil: &str, arguments: Value) -> 
         .appeler(outil, &arguments.to_string(), &contexte)
         .await
         .unwrap();
-    let lieux = accord.demandes.lock().unwrap().iter().map(|une| une.lieu).collect();
-    (sortie.rendu.en_texte(), lieux)
+    let demandes = std::mem::take(&mut *accord.demandes.lock().unwrap());
+    (sortie.rendu.en_texte(), demandes)
+}
+
+/// La question nomme l'endroit où le geste se fera, pas le lien qui y mène ; reposée après un détour, elle ne redit pas la première.
+#[tokio::test]
+async fn la_demande_dit_ou_mene_un_lien() {
+    for (outil, arguments) in [
+        ("write", json!({"path": "d/a.txt", "content": "neuf"})),
+        (
+            "edit",
+            json!({"path": "d/a.txt", "oldString": "un", "newString": "neuf"}),
+        ),
+        ("read", json!({"path": "d/a.txt"})),
+        ("shell", json!({"command": "echo x > neuf.txt", "workdir": "d"})),
+    ] {
+        let monde = Monde::new(&[]);
+        for dossier in ["vu", "prive"] {
+            fs::create_dir(monde.ailleurs(dossier)).unwrap();
+            fs::write(monde.ailleurs(dossier).join("a.txt"), "un").unwrap();
+        }
+        joindre(&monde.ailleurs("vu"), &monde.a("d"));
+        let (_, demandes) = demandes_d_un_detour(&monde, "prive", outil, arguments).await;
+        let dits: Vec<&str> = demandes.iter().map(|une| une.detail.as_str()).collect();
+        assert!(
+            dits.len() == 2 && dits[0].contains("/ailleurs/vu") && dits[1].contains("/ailleurs/prive"),
+            "{outil} : {dits:?}"
+        );
+    }
 }
 
 #[tokio::test]

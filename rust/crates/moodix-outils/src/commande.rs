@@ -119,11 +119,11 @@ impl Lancer {
 
     /// Ce que la demande montre, et ce que « Toujours autoriser » retient : la commande exacte, avec le dossier où elle se
     /// lance quand ce n'est pas celui du projet. « npm test » ici n'est pas « npm test » dans un autre dossier.
-    fn dite(&self, commande: &str, dossier: &Path) -> String {
-        if dossier == self.workspace.depart() {
+    fn dite(&self, commande: &str, chemin: &Chemin) -> String {
+        if chemin.reel == self.workspace.depart() {
             return commande.to_owned();
         }
-        let dossier = self.workspace.afficher(dossier);
+        let dossier = self.workspace.dit(&self.workspace.afficher(&chemin.absolu), chemin);
         if self.interprete.est_powershell() {
             format!("cd '{}'; {commande}", dossier.replace('\'', "''"))
         } else {
@@ -165,7 +165,7 @@ impl Lancer {
             Demande {
                 outil: self.spec.nom.clone(),
                 genre: Genre::Commande,
-                detail: self.dite(&saisie.command, dossier),
+                detail: self.dite(&saisie.command, chemin),
                 lieu: chemin.lieu,
                 chemin: dossier.clone(),
                 lecture_seule,

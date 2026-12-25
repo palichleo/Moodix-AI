@@ -190,7 +190,7 @@ impl Contexte<'_> {
         }
         let demande = |chemin: &Chemin| {
             let (absolu, lieu) = (chemin.absolu.clone(), chemin.lieu);
-            Demande::lecture(outil, Genre::Lecture, detail.to_owned(), absolu, lieu)
+            Demande::lecture(outil, Genre::Lecture, workspace.dit(detail, chemin), absolu, lieu)
         };
         self.obtenir_a(workspace, chemin, demande).await.map(drop)
     }

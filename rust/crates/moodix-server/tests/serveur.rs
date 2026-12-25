@@ -403,6 +403,79 @@ async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
     arreter(lance).await;
 }
 
+/// Chaque adresse que le code donne à une route, celles à venir comprises.
+fn adresses_des_routes() -> Vec<String> {
+    fn lire(dossier: &std::path::Path, trouvees: &mut Vec<String>) {
+        for entree in std::fs::read_dir(dossier).unwrap().flatten() {
+            let chemin = entree.path();
+            if chemin.is_dir() {
+                lire(&chemin, trouvees);
+            } else if chemin.extension().is_some_and(|fin| fin == "rs") {
+                let code = std::fs::read_to_string(&chemin).unwrap();
+                let suites = code.split(".route(").skip(1);
+                let adresses = suites.filter_map(|suite| suite.trim_start().strip_prefix('"')?.split('"').next());
+                trouvees.extend(adresses.map(str::to_owned));
+            }
+        }
+    }
+    let mut trouvees = Vec::new();
+    lire(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut trouvees,
+    );
+    trouvees.sort();
+    trouvees.dedup();
+    trouvees
+}
+
+/// Une page d'Internet ouverte dans le navigateur peut envoyer des demandes à cet ordinateur : sans la clé, aucune route ne fait
+/// ni ne rend rien ; d'un autre site ou sous un autre nom, la clé elle-même n'est pas donnée.
+#[tokio::test]
+async fn aucune_route_ne_repond_sans_sa_cle_ni_a_un_autre_site() {
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+    page(public.path());
+    let lance = lancer_sur(donnees.path(), public.path()).await;
+    let routes = adresses_des_routes();
+    let des_medias = routes.iter().filter(|route| !route.starts_with("/api/")).count();
+    assert!(routes.len() > 200 && des_medias > 10, "{} {des_medias}", routes.len());
+    let json = ("Content-Type", "application/json");
+    for route in &routes {
+        for methode in ["GET", "POST"] {
+            let ligne = format!("{methode} {}", concret(route));
+            let corps = if methode == "POST" { "{}" } else { "" };
+            let sans = statut_et_debut(&lance, &ligne, &[json], corps).await;
+            assert!(
+                !sans.1.contains(&lance.etat.jeton) || ligne == "GET /api/bootstrap",
+                "{ligne}"
+            );
+            match (route.starts_with("/api/"), ligne.as_str()) {
+                (_, "GET /api/bootstrap" | "GET /apercu/vide") => assert_eq!(sans.0, 200, "{ligne}"),
+                (true, _) => assert_eq!(sans.0, 401, "{ligne}"),
+                (false, _) => assert!([401, 404, 405].contains(&sans.0), "{ligne} : {}", sans.0),
+            }
+            let ailleurs = format!("http://127.0.0.1:{}", lance.adresse.port().wrapping_add(1));
+            for etranger in [
+                ("Origin", "https://exemple.test"),
+                ("Origin", "null"),
+                ("Origin", ailleurs.as_str()),
+                ("Sec-Fetch-Site", "cross-site"),
+            ] {
+                let refusee = statut_et_debut(&lance, &ligne, &[json, etranger], corps).await;
+                assert_eq!(refusee.0, 403, "{ligne} {etranger:?}");
+                assert!(!refusee.1.contains(&lance.etat.jeton));
+            }
+        }
+    }
+    // Un nom du dehors qui mène à cet ordinateur.
+    for hote in ["exemple.test", "127.0.0.1.exemple.test", "127.0.0.1", ""] {
+        let nom = format!("{hote}:{}", lance.adresse.port());
+        let refusee = demander(&lance, "GET /api/bootstrap", &[("Host", nom.as_str())], "").await;
+        let voulu = if hote == "127.0.0.1" { 200 } else { 403 };
+        assert_eq!(refusee.statut, voulu, "{nom}");
+    }
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn une_seule_instance_par_dossier_de_donnees() {
     let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());

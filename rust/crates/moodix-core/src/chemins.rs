@@ -67,6 +67,35 @@ impl Dossiers {
     pub fn secrets(&self) -> [PathBuf; 2] {
         [self.donnees.join(crate::coffre::FICHIER), self.secret_medias()]
     }
+
+    /// Ce que les outils du modèle n'écrivent jamais sans demander : le programme de Moodix, s'il est installé, ses moteurs,
+    /// et la base, qui tient les accords donnés. (Les travaux du modèle sont dans les données, eux aussi.)
+    pub fn de_moodix(&self) -> Vec<PathBuf> {
+        let programme = env::current_exe().ok();
+        self.de_moodix_avec(programme.as_deref().and_then(installation_du_programme).as_deref())
+    }
+
+    /// `installation` : `installation.json` de ce programme.
+    fn de_moodix_avec(&self, installation: Option<&Path>) -> Vec<PathBuf> {
+        let siens = [
+            "runtime",
+            "engines",
+            "runner-config.json",
+            "mises-a-jour",
+            "moodix.sqlite",
+            "moodix.sqlite-wal",
+        ];
+        let siens = siens.iter().map(|nom| self.donnees.join(nom));
+        let du_programme = ["versions", "actuelle.json", "installation.json"];
+        let racine = installation.and_then(Path::parent);
+        siens
+            .chain(
+                racine
+                    .into_iter()
+                    .flat_map(|racine| du_programme.map(|nom| racine.join(nom))),
+            )
+            .collect()
+    }
 }
 
 /// Ce que l'installeur écrit du choix de l'utilisateur (`installation.json`, `dossiers.json` : les mêmes champs).
@@ -267,6 +296,26 @@ mod essais {
         assert_eq!(dossiers.sorties, PathBuf::from("/d").join("output"));
         assert_eq!(dossiers.modeles, PathBuf::from("/d").join("models"));
         assert_eq!(dossiers.base(), PathBuf::from("/d").join("moodix.sqlite"));
+    }
+
+    #[test]
+    fn ce_qui_est_de_moodix_tient_ses_moteurs_sa_base_et_son_programme_jamais_les_travaux() {
+        let dossiers = Dossiers::depuis(PathBuf::from("/m/Conversations"), None, PathBuf::from("/p"));
+        let siens = dossiers.de_moodix_avec(Some(Path::new("/m/installation.json")));
+        let tient = |chemin: &str| siens.iter().any(|sien| Path::new(chemin).starts_with(sien));
+        for sien in [
+            "/m/versions/1/runner/a.py",
+            "/m/actuelle.json",
+            "/m/Conversations/runtime/a.py",
+            "/m/Conversations/engines/llama.cpp",
+            "/m/Conversations/moodix.sqlite",
+        ] {
+            assert!(tient(sien), "{sien}");
+        }
+        for libre in ["/m/Conversations/travaux/a.py", "/m/Conversations/output/a.png"] {
+            assert!(!tient(libre), "{libre}");
+        }
+        assert_eq!(dossiers.de_moodix_avec(None).len(), 6);
     }
 
     #[test]

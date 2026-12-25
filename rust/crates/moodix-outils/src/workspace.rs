@@ -32,8 +32,8 @@ pub enum Lieu {
     SansWorkspace,
     /// Sur un serveur du réseau qui n'est pas celui du Workspace : rien n'y est lu, pas même s'il existe, avant l'accord.
     Reseau,
-    /// Où que ce soit, là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `lances`). D'une
-    /// écriture seulement.
+    /// Où que ce soit, là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `lances`), ou dans ce que
+    /// Moodix lance lui-même. D'une écriture seulement.
     SeLance,
 }
 
@@ -68,6 +68,8 @@ pub struct Workspace {
     pub(crate) empreintes: Arc<Empreintes>,
     /// Les fichiers qu'aucun outil n'ouvre, quel que soit l'accord : les clés de Moodix.
     secrets: Vec<PathBuf>,
+    /// Ce que Moodix lance lui-même, ou lit pour savoir ce qui est permis : écrire là se demande toujours (`SeLance`).
+    de_moodix: Vec<PathBuf>,
 }
 
 /// Sous Windows, un chemin réel commence par `\\?\`, que ni le modèle ni une commande n'attendent.
@@ -222,6 +224,7 @@ impl Workspace {
             rangement: None,
             empreintes: Arc::default(),
             secrets: Vec::new(),
+            de_moodix: Vec::new(),
         })
     }
 
@@ -233,6 +236,7 @@ impl Workspace {
             rangement: None,
             empreintes: Arc::default(),
             secrets: Vec::new(),
+            de_moodix: Vec::new(),
         })
     }
 
@@ -263,6 +267,15 @@ impl Workspace {
     /// Avec les fichiers qu'aucun outil n'ouvre.
     pub fn avec_secrets(mut self, secrets: &[PathBuf]) -> Self {
         self.secrets = secrets.to_vec();
+        self
+    }
+
+    /// Avec les fichiers et les dossiers du programme de Moodix.
+    pub fn avec_moodix(mut self, siens: &[PathBuf]) -> Self {
+        self.de_moodix = siens
+            .iter()
+            .flat_map(|sien| [sien.clone(), plus_proche_reel(sien)])
+            .collect();
         self
     }
 
@@ -359,9 +372,10 @@ impl Workspace {
         self.a_ecrire(absolu.to_owned()).lieu
     }
 
-    /// Un autre programme lancerait-il de lui-même ce qui serait écrit là ?
+    /// Un autre programme, ou Moodix, lancerait-il de lui-même ce qui serait écrit là ?
     pub(crate) fn se_lance(&self, chemin: &Path) -> bool {
-        se_lance(chemin, self.racine.as_deref())
+        let de_moodix = |sien: &PathBuf| parties(chemin).starts_with(&parties(sien));
+        se_lance(chemin, self.racine.as_deref()) || self.de_moodix.iter().any(de_moodix)
     }
 
     /// `chemin`, regardé de nouveau juste avant le geste : rien s'il mène toujours là où il a été jugé, sinon où il mène
@@ -419,6 +433,15 @@ impl Workspace {
         }
         self.refuser_un_secret(&absolu, saisi)?;
         Ok(absolu)
+    }
+
+    /// Comment une demande d'accord nomme `chemin` : tel que le modèle l'a écrit, ou l'endroit où il mène quand un lien l'y conduit.
+    pub(crate) fn dit(&self, saisi: &str, chemin: &Chemin) -> String {
+        if meme_endroit(&chemin.absolu, &chemin.reel) {
+            saisi.to_owned()
+        } else {
+            self.afficher(&chemin.reel)
+        }
     }
 
     /// Comment le modèle lit un chemin : relatif dans le Workspace, entier ailleurs ; des `/` partout.

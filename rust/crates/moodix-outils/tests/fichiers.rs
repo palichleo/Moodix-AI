@@ -713,6 +713,50 @@ async fn ecrire_ce_qui_se_lance_tout_seul_se_demande_dans_le_workspace_aussi() {
     assert_eq!(d.lire(".git/config"), "[core]\n");
 }
 
+/// Le dossier choisi contient celui où Moodix est installé : le modèle n'y change pas le programme sans que vous le voyiez.
+#[tokio::test]
+async fn ecrire_dans_le_programme_de_moodix_se_demande_dans_le_workspace_aussi() {
+    let d = Dossier::new(&[("Moodix/versions/1/runner/a.py", b"un\n"), ("neuf/a.py", b"x\n")]);
+    let siens = ["Moodix/versions", "Moodix/actuelle.json"].map(|sien| d.travail().join(sien));
+    let b = outils_d_agent(Options {
+        creation: true,
+        workspace: Workspace::dossier(&d.travail()).unwrap().avec_moodix(&siens),
+        limites: Limites {
+            octets: 64 * 1024,
+            dossier: None,
+        },
+        images: None,
+        interprete: None,
+        web: None,
+        recherche: None,
+    });
+    for (outil, arguments) in [
+        (
+            "edit",
+            json!({"path":"Moodix/versions/1/runner/a.py","oldString":"un","newString":"deux"}),
+        ),
+        ("write", json!({"path":"moodix/VERSIONS/1/runner/b.py","content":"x"})),
+        ("write", json!({"path":"Moodix/actuelle.json","content":"{}"})),
+        ("move", json!({"moves":[{"from":"neuf","to":"Moodix/versions/2"}]})),
+    ] {
+        // (Ailleurs que sous Windows, d'autres majuscules sont un autre dossier.)
+        if cfg!(windows) || !arguments.to_string().contains("VERSIONS") {
+            let dit = appeler(&b, outil, arguments).await.unwrap_err();
+            assert!(dit.starts_with("the user did not allow this"), "{outil} : {dit}");
+        }
+    }
+    assert_eq!(d.lire("Moodix/versions/1/runner/a.py"), "un\n");
+    // Lire, et écrire à côté (les travaux du modèle, des créations) : libre.
+    appeler(&b, "read", json!({"path":"Moodix/versions/1/runner/a.py"}))
+        .await
+        .unwrap();
+    for chemin in ["Moodix/Conversations/travaux/a.py", "Moodix/versions.txt"] {
+        appeler(&b, "write", json!({"path":chemin,"content":"x"}))
+            .await
+            .unwrap();
+    }
+}
+
 /// Une adresse qui ne répond jamais : la question se pose sans avoir rien joint.
 #[cfg(windows)]
 #[tokio::test]

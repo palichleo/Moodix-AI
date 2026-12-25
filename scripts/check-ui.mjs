@@ -16,6 +16,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { createSocket } from 'node:dgram';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -1854,6 +1855,32 @@ try {
         return bonne;
       },
       { allowed: /absente|svg\+xml/ },
+    );
+    // (Brave ne prépare aucune page d'avance ; la fenêtre de Moodix, si.)
+    const venus = [],
+      parHttp = createServer((demande, reponse) => (venus.push(demande.url), reponse.end())).on('connection', () => venus.push('connexion')),
+      parUdp = createSocket('udp4').on('message', () => venus.push('appel vidéo'));
+    await run(
+      'Maquette qui cherche à sortir : rien ne part, ni page préparée d’avance ni appel vidéo',
+      async () => {
+        await new Promise(ok => parHttp.listen(0, '127.0.0.1', ok));
+        await new Promise(ok => parUdp.bind(0, '127.0.0.1', ok));
+        const site = 'http://127.0.0.1:' + parHttp.address().port,
+          appel = `const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${parUdp.address().port}' }] }); p.createDataChannel('a'); p.createOffer().then(o => p.setLocalDescription(o));`;
+        await writeFile(
+          join(dossier, 'sortir.html'),
+          `<!doctype html><link rel="preconnect" href="${site}"><link rel="prerender" href="${site}/avance"><h1>Sortir</h1><iframe srcdoc="<script>${appel}</script>"></iframe><script>setTimeout(() => (document.title = 'fini'), 400);</script>`,
+        );
+        vue = await development('essai/apercu', { conversationId: randomUUID(), dossier, appel: { path: 'sortir.html', size: '800x600' } });
+      },
+      async () => {
+        await pause(300);
+        parHttp.close();
+        parUdp.close();
+        if (venus.length) problems.push([step, 'sorti', venus.join(', ')]);
+        return vue.apercu.etat === 'affichee' && venus.length === 0;
+      },
+      { allowed: /127\.0\.0\.1|Content Security Policy|Connection|RTC/ },
     );
     await run(
       'Maquette qui tourne sans fin : arrêtée, la page vit',

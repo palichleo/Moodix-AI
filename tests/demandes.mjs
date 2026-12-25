@@ -43,6 +43,17 @@ function monter(t, { repondre, montree, notice, choisirUnDossier } = {}) {
 test('un signe caché ou qui retourne les lettres se lit dans la demande', () => {
   assert.deepEqual(objetDe({ ...COMMANDE, detail: 'rm \u202etxt.a\u202c \u001b[8mb\tc' }).lignes, ['rm ‹U+202E›txt.a‹U+202C› ‹U+001B›[8mb\tc']);
   assert.deepEqual(ecritDe({ ecrit: { texte: '+ a\u2066b\n+ été 👩‍💻', reste: 0 } }).lignes, ['+ a‹U+2066›b', '+ été 👩‍💻']);
+  // Ceux qui ne prennent aucune place : collés à un mot, écrits en étiquettes, à la place d'un saut de ligne.
+  assert.deepEqual(objetDe({ ...COMMANDE, detail: 'npm\u200b test\u2060 \ufeffa\u00ad\u3164' }).lignes, ['npm‹U+200B› test‹U+2060› ‹U+FEFF›a‹U+00AD›‹U+3164›']);
+  assert.deepEqual(ecritDe({ ecrit: { texte: '+ a\u{e0061}\u{e0062}\u2028b\ufe01', reste: 0 } }).lignes, ['+ a‹U+E0061›‹U+E0062›‹U+2028›b‹U+FE01›']);
+  // Un émoji garde ce qui le compose.
+  const emojis = '❤\ufe0f 1\ufe0f\u20e3 👩🏽\u200d💻 🏳\ufe0f\u200d🌈';
+  assert.deepEqual(objetDe({ ...COMMANDE, detail: `${emojis} a\u200db` }).lignes, [`${emojis} a‹U+200D›b`]);
+});
+
+test('le nom d’un sous-agent et celui d’un dossier se lisent aussi tels quels', () => {
+  assert.equal(phraseDe({ ...COMMANDE, qui: 'a\u202eb\u200b' }), 'Demandé par « a‹U+202E›b‹U+200B› ». Peut modifier des fichiers.');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'C:\\a\u202eb' }), 'Toujours autoriser dans « a‹U+202E›b »');
 });
 
 test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le demande', () => {
