@@ -158,9 +158,14 @@ pub(crate) async fn faire_les_copies(etat: &Etat, conversation: &str, id: &str) 
     }
     let ecrite = historique(etat).await;
     let session = etat.session.clone();
+    let (conversation, id) = (conversation.to_string(), id.to_string());
     let _ = etat
         .base
-        .faire(move |connexion| prises::mettre(connexion, &session, &Value::Object(gardee), ecrite))
+        .faire(move |connexion| {
+            // Effacée pendant que ses copies se faisaient : elle ne revient pas.
+            prises::obtenir(connexion, &session, &conversation, &id, false)?;
+            prises::mettre(connexion, &session, &Value::Object(gardee), ecrite)
+        })
         .await;
     images
 }
@@ -701,5 +706,87 @@ pub(crate) async fn ecrire_la_scene(
         Ok(scene::Ecrit::Prompt(ecrits)) => Ok(ecrits),
         Ok(scene::Ecrit::Garde(pourquoi)) => Err(pourquoi),
         Err(_) => Err("erreur de la demande".into()),
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::{ChoixCoffre, Options, lancer};
+    use moodix_core::chemins::Dossiers;
+    use moodix_essais::attendre_que;
+
+    const CONV: &str = "11111111-2222-4333-8444-555555555555";
+    const VIDEO: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+    /// La prise effacée pour de bon pendant que ses copies se font : elle ne revient pas dans la base.
+    #[tokio::test]
+    async fn une_prise_effacee_pendant_ses_copies_ne_revient_pas() {
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+        std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let lance = lancer(Options {
+            port: 0,
+            dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+            coffre: ChoixCoffre::Memoire,
+            controle: Default::default(),
+        })
+        .await
+        .unwrap();
+        let etat = &lance.etat;
+        if let Some(ffmpeg) = moodix_media::ffmpeg::Ffmpeg::trouver(&donnees.path().join("nulle-part")).await {
+            let video = etat.dossiers.sorties.join("video");
+            std::fs::create_dir_all(&video).unwrap();
+            let mut arguments = moodix_media::ffmpeg::debut();
+            arguments.extend(moodix_media::ffmpeg::args([
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=640x360:rate=24:duration=20",
+                "-pix_fmt",
+                "yuv420p",
+            ]));
+            arguments.push(moodix_media::ffmpeg::fichier(&video.join("clip.mp4")));
+            moodix_media::ffmpeg::lancer(
+                &ffmpeg.ffmpeg,
+                &arguments,
+                Default::default(),
+                &Annulation::new(),
+                |_| {},
+            )
+            .await
+            .unwrap();
+            let prise = json!({
+                "mediaType": "video", "id": VIDEO, "conversationId": CONV, "workflowId": "ltx-2-5",
+                "workflowName": "LTX 2.5", "prompt": "un renard", "parameters": {}, "provider": "native",
+                "createdAt": "2026-12-01T10:00:00.000Z",
+                "outputs": [{ "source": { "filename": "clip.mp4", "subfolder": "video", "type": "output" } }],
+            });
+            prises::mettre(&mut etat.base.tenir(), &etat.session, &prise, true).unwrap();
+            let effacement = async {
+                attendre_que("la planche commencée", async || {
+                    let commencee = std::fs::read_dir(etat.dossiers.donnees.join("tmp"))
+                        .into_iter()
+                        .flatten()
+                        .any(|entree| entree.unwrap().file_name().to_string_lossy().starts_with("planche-"));
+                    if commencee { Ok(()) } else { Err("pas encore") }
+                })
+                .await;
+                etat.base
+                    .tenir()
+                    .execute_batch("DELETE FROM sorties; DELETE FROM creations;")
+                    .unwrap();
+            };
+            tokio::join!(faire_les_copies(etat, CONV, VIDEO), effacement);
+            let revenues: i64 = etat
+                .base
+                .tenir()
+                .query_row("SELECT COUNT(*) FROM creations", [], |ligne| ligne.get(0))
+                .unwrap();
+            assert_eq!(revenues, 0);
+        } else {
+            eprintln!("pas de FFmpeg sur cette machine : l'effacement pendant les copies n'est pas essayé");
+        }
+        lance.etat.arret.annuler();
+        lance.fini.await.unwrap();
     }
 }

@@ -1552,6 +1552,21 @@ async fn sortie_native(etat: &Etat, conversation: &str, creation: &str, rang: Op
     Ok(())
 }
 
+/// Une vignette vient d'être écrite : sa prise effacée entre-temps, elle part aussi (« Sortie introuvable. »). Effacée
+/// après, l'effacement la trouve.
+async fn garder_si_la(etat: &Etat, conversation: &str, creation: &str, rang: Option<usize>) -> Result<(), Probleme> {
+    let encore = sortie_native(etat, conversation, creation, rang).await;
+    if encore.is_err() {
+        let donnees = etat.dossiers.donnees.clone();
+        let rang = rang.and_then(|rang| u32::try_from(rang).ok()).unwrap_or(u32::MAX);
+        let oubli = vignettes::Oubli::Sortie(conversation.to_string(), creation.to_string(), rang);
+        etat.base
+            .faire(move |connexion| vignettes::oublier_dans(connexion, &donnees, &oubli))
+            .await?;
+    }
+    encore
+}
+
 /// La vignette qu'une page a faite d'une prise (`X-Run-Id`, `X-Output-Index`), ou de la couverture d'une
 /// conversation (`X-Preview: 1` : le serveur sait quelle création elle montre). `X-Replace` : refaite, celle gardée
 /// étant noire ; `X-Colors` : ses couleurs, gardées si elles se lisent.
@@ -1596,6 +1611,7 @@ async fn vignette_recue(State(etat): State<Etat>, requete: Request) -> Resultat 
     {
         vignettes::peindre(&etat.base, &cle, &json!(couleurs)).await?;
     }
+    garder_si_la(&etat, &conversation, &creation, rang.parse().ok()).await?;
     let version = vignettes::version(&etat.base, &cle).await?;
     let lieu = format!("{conversation}/{creation}/{}", rang.parse::<u64>().unwrap_or(0));
     let adresse = format!(
@@ -1635,6 +1651,7 @@ async fn couleurs_recues(State(etat): State<Etat>, requete: Request) -> Resultat
     sortie_native(&etat, &conversation, &creation, Some(rang)).await?;
     let cle = vignettes::cle(&conversation, &creation, &rang.to_string())?;
     vignettes::peindre(&etat.base, &cle, &couleurs).await?;
+    garder_si_la(&etat, &conversation, &creation, Some(rang)).await?;
     Ok(json(StatusCode::CREATED, &json!({})))
 }
 

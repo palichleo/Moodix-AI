@@ -1202,7 +1202,6 @@ codes! {
     MaquettePartImage => "maquette-part-image", 400;
     ImageDebutInvalide => "image-debut-invalide", 400;
     IcloraRetenu => "iclora-retenu", 400;
-    IcloraRefuse => "iclora-refuse", 409;
     // L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
     ArrangeIllisible => "arrange-illisible", 502;
     ArrangePasDePlan => "arrange-pas-de-plan", 502;

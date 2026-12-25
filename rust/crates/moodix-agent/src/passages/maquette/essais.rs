@@ -293,7 +293,7 @@ async fn ce_qui_manque_au_cube_le_lora_le_modele_de_profondeur_chacun_avec_ou_le
     assert_eq!(fiche_ic_de_taille(taille, fiches).unwrap()["name"], "Layout to Render");
     assert_eq!(fiche_ic_de_taille(1, fiches), None);
     assert_eq!(
-        Probleme::new(Code::IcloraRefuse)
+        Probleme::new(Code::IcLoraPasUnStyle)
             .avec("nom", "Layout to Render")
             .texte(),
         "« Layout to Render » guide une vidéo par le relief de son image : retirez-le de vos LoRA."

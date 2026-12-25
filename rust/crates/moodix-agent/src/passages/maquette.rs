@@ -64,7 +64,7 @@ pub fn fiche_layout(manifestes: &Map<String, Value>) -> Result<Option<Value>, Pr
 }
 
 /// Un IC-LoRA que LTX 2.5 connaît par sa fiche, trouvé par sa taille parmi les fichiers des dossiers des LoRA : pas
-/// un style. Grisé dans la liste du Studio, refusé s'il vient quand même (`IcloraRetenu`, `IcloraRefuse`).
+/// un style. Grisé dans la liste du Studio, refusé s'il vient quand même (`IcloraRetenu`, `IcLoraPasUnStyle`).
 pub fn fiche_ic_de_taille(taille: u64, fiches: &[Value]) -> Option<&Value> {
     fiches
         .iter()

@@ -64,7 +64,30 @@ fn sortie_d_adresse(
     Ok(cle)
 }
 
-/// La fiche d'une prise et le fichier de sa sortie `rang`, si c'est une prise du moteur de ces genres.
+/// Le genre d'une prise et la source de sa sortie, encore là, si c'est une prise du moteur de ces genres.
+fn source_de_sortie(
+    fiche: &serde_json::Map<String, Value>,
+    sortie: &str,
+    genres: &[&str],
+) -> Result<(String, moodix_store::medias::Source), Probleme> {
+    let genre = fiche
+        .get("mediaType")
+        .and_then(Value::as_str)
+        .unwrap_or("image")
+        .to_owned();
+    let source = sortie
+        .parse::<usize>()
+        .ok()
+        .and_then(|rang| fiche.get("outputs")?.get(rang)?.get("source"))
+        .and_then(moodix_store::medias::Source::depuis);
+    let du_moteur = fiche.get("provider").and_then(Value::as_str) == Some("native");
+    source
+        .filter(|_| du_moteur && genres.contains(&genre.as_str()))
+        .map(|source| (genre, source))
+        .ok_or_else(|| Probleme::new(Code::PriseSansFilm))
+}
+
+/// Le genre d'une prise et le fichier de sa sortie, si c'est une prise du moteur de ces genres.
 async fn fichier_de_prise(
     etat: &Etat,
     (conversation, creation, sortie): &(String, String, String),
@@ -76,23 +99,7 @@ async fn fichier_de_prise(
         .base
         .faire(move |connexion| moodix_store::prises::obtenir(connexion, &session, &conversation, &creation, false))
         .await?;
-    let genre = fiche
-        .get("mediaType")
-        .and_then(Value::as_str)
-        .unwrap_or("image")
-        .to_owned();
-    let source = sortie
-        .parse::<usize>()
-        .ok()
-        .and_then(|rang| fiche.get("outputs")?.get(rang)?.get("source"))
-        .and_then(moodix_store::medias::Source::depuis);
-    let (Some(source), true, true) = (
-        source,
-        fiche.get("provider").and_then(Value::as_str) == Some("native"),
-        genres.contains(&genre.as_str()),
-    ) else {
-        return Err(Probleme::new(Code::PriseSansFilm));
-    };
+    let (genre, source) = source_de_sortie(&fiche, sortie, genres)?;
     let (chemin, _) = moodix_store::medias::fichier_genere(&etat.dossiers.sorties, &source)?;
     Ok((genre, chemin))
 }
@@ -117,12 +124,26 @@ async fn film_de_prise(
         .films
         .film(&cle, |annulation| {
             let etat = etat.clone();
-            let adresse = adresse.clone();
+            let (adresse, cle) = (adresse.clone(), cle.clone());
             async move {
-                let (genre, chemin) = fichier_de_prise(&etat, &adresse, &["video", "audio"]).await?;
+                const GENRES: [&str; 2] = ["video", "audio"];
+                let (genre, chemin) = fichier_de_prise(&etat, &adresse, &GENRES).await?;
                 let ffmpeg = etat.ffmpeg.obtenir().await?;
                 let travail = etat.dossiers.donnees.join("tmp").join("films");
-                moodix_media::film::lire_film(&ffmpeg, &chemin, genre == "video", &travail, &annulation).await
+                let film =
+                    moodix_media::film::lire_film(&ffmpeg, &chemin, genre == "video", &travail, &annulation).await?;
+                // Cherchée de nouveau et rangée d'un seul tenant de la base, que l'effacement prend aussi : effacée pendant
+                // qu'on la lisait, rien n'est gardé.
+                let (session, films) = (etat.session.clone(), etat.films.clone());
+                let (conversation, creation, sortie) = adresse;
+                etat.base
+                    .faire(move |connexion| {
+                        let fiche =
+                            moodix_store::prises::obtenir(connexion, &session, &conversation, &creation, false)?;
+                        source_de_sortie(&fiche, &sortie, &GENRES)?;
+                        films.garder(&cle, &film)
+                    })
+                    .await
             }
         })
         .await?;

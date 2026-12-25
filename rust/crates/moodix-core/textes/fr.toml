@@ -940,7 +940,6 @@
 "maquette-part-image" = "Le relief part d’une image."
 "image-debut-invalide" = "Image de début invalide."
 "iclora-retenu" = "« {nom} » guide une vidéo par le relief de son image : ce n’est pas un style."
-"iclora-refuse" = "« {nom} » guide une vidéo par le relief de son image : retirez-le de vos LoRA."
 # L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
 "arrange-illisible" = "Moodix AI n’a pas rendu de plan lisible."
 "arrange-pas-de-plan" = "Moodix AI n’a pas rendu de plan lisible. Réessayez, ou dites-le autrement."

@@ -249,6 +249,37 @@ mod essais {
         );
     }
 
+    /// « Layout to Render » choisi comme un style (un réglage gardé d'avant) : refusé avant le moteur, avec la phrase de
+    /// l'ancien serveur. Reconnu à sa taille, comme `execution.rs` le fait.
+    #[test]
+    fn un_ic_lora_choisi_comme_un_style_est_refuse() {
+        let familles =
+            moodix_models::familles::lire(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner/families"))
+                .unwrap();
+        let dossier = tempfile::tempdir().unwrap();
+        std::fs::write(dossier.path().join("relief.safetensors"), [0u8; 42]).unwrap();
+        std::fs::write(dossier.path().join("aquarelle.safetensors"), [0u8; 7]).unwrap();
+        let dossiers = [dossier.path().to_path_buf()];
+        let est_ic_lora = |taille: u64| (taille == 42).then(|| "Layout to Render".to_string());
+        let pour = |nom: &str| {
+            let travail = json!({ "pipeline": "ltx25", "styles": [{ "name": nom, "strength": 1 }] });
+            travail_du_moteur(
+                travail.as_object().unwrap().clone(),
+                &familles,
+                &dossiers,
+                None,
+                &est_ic_lora,
+            )
+        };
+        assert_eq!(pour("aquarelle.safetensors").unwrap()["loras"][0]["id"], "style-0");
+        let refus = pour("relief.safetensors").unwrap_err();
+        assert_eq!((refus.code, refus.statut), (Code::IcLoraPasUnStyle, 409));
+        assert_eq!(
+            refus.texte(),
+            "« Layout to Render » guide une vidéo par le relief de son image : retirez-le de vos LoRA."
+        );
+    }
+
     #[test]
     fn un_lora_reste_dans_son_dossier() {
         let dossier = tempfile::tempdir().unwrap();

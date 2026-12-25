@@ -220,6 +220,144 @@ fn prise(id: &str, genre: &str, dossier: &str, nom: &str) -> Value {
     })
 }
 
+/// La conversation des prises d'essai, gardée, et ces prises dans la base.
+async fn garder_les_prises(lance: &Lance, prises: &[Value]) {
+    let corps = serde_json::json!({ "id": CONV, "messages": [{ "role": "user", "content": "un renard" }] });
+    assert_eq!(poster(lance, "/api/history/save", &corps).await.statut, 200);
+    let mut connexion = lance.etat.base.tenir();
+    for prise in prises {
+        moodix_store::prises::mettre(&mut connexion, &lance.etat.session, prise, true).unwrap();
+    }
+}
+
+async fn poster(lance: &Lance, chemin: &str, corps: &Value) -> Reponse {
+    let entetes = [("Content-Type", "application/json")];
+    demander(lance, &format!("POST {chemin}"), &entetes, corps.to_string().as_bytes()).await
+}
+
+/// Ce que le dossier des vignettes tient de cette prise.
+fn restes(lance: &Lance, id: &str) -> Vec<String> {
+    std::fs::read_dir(lance.etat.dossiers.donnees.join("thumbnails"))
+        .into_iter()
+        .flatten()
+        .map(|entree| entree.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|nom| nom.starts_with(&format!("{CONV}.{id}.")))
+        .collect()
+}
+
+#[tokio::test]
+async fn une_prise_effacee_pendant_la_lecture_de_son_film_ne_laisse_rien() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_dans(dossier.path()).await;
+    let Some(ffmpeg) = moodix_media::ffmpeg::Ffmpeg::trouver(&dossier.path().join("nulle-part")).await else {
+        eprintln!("pas de FFmpeg sur cette machine : l'effacement pendant une lecture n'est pas essayé");
+        arreter(lance).await;
+        return;
+    };
+    let donnees = lance.etat.dossiers.donnees.clone();
+    std::fs::create_dir_all(donnees.join("output").join("video")).unwrap();
+    // Assez long pour que sa lecture dure plus que l'effacement.
+    let mut arguments = moodix_media::ffmpeg::debut();
+    for source in [
+        "testsrc2=size=640x360:rate=24:duration=60",
+        "sine=frequency=440:duration=60",
+    ] {
+        arguments.extend(moodix_media::ffmpeg::args(["-f", "lavfi", "-i", source]));
+    }
+    arguments.extend(moodix_media::ffmpeg::args([
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+    ]));
+    arguments.push(moodix_media::ffmpeg::fichier(
+        &donnees.join("output").join("video").join("long.mp4"),
+    ));
+    let jamais = moodix_core::Annulation::new();
+    moodix_media::ffmpeg::lancer(&ffmpeg.ffmpeg, &arguments, Default::default(), &jamais, |_| {})
+        .await
+        .unwrap();
+    garder_les_prises(&lance, &[prise(VIDEO, "video", "video", "long.mp4")]).await;
+    // Windows ne retire pas un fichier qu'un programme lit : tenu jusqu'à la fin de la lecture, comme par FFmpeg.
+    #[cfg(windows)]
+    let _tenu = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let clip = donnees.join("output").join("video").join("long.mp4");
+        std::fs::OpenOptions::new().read(true).share_mode(1).open(clip).unwrap()
+    };
+    let cle = moodix_server::securite::cle_media(&lance.etat.secret_medias, &format!("{CONV}/{VIDEO}/0"), "film");
+    let lecture = format!("GET /media/films/{CONV}/{VIDEO}/0?key={cle}");
+    let effacement = async {
+        attendre_que("la lecture du film", async || {
+            let ouvertes = std::fs::read_dir(donnees.join("tmp").join("films")).map_or(0, Iterator::count);
+            if ouvertes > 0 { Ok(()) } else { Err("pas commencée") }
+        })
+        .await;
+        let prise = serde_json::json!({ "conversationId": CONV, "id": VIDEO });
+        assert_eq!(
+            poster(&lance, "/api/studio/delete", &prise).await.json()["binned"],
+            true
+        );
+        let corbeille = demander(&lance, "GET /api/history/trash", &[], b"").await.json();
+        let lot = serde_json::json!({ "conversationId": CONV, "id": corbeille["takes"][0]["id"], "confirm": true });
+        assert_eq!(poster(&lance, "/api/takes/erase", &lot).await.json()["erased"], true);
+    };
+    let (film, ()) = tokio::join!(demander(&lance, &lecture, &[], b""), effacement);
+    assert_eq!(restes(&lance, VIDEO), Vec::<String>::new());
+    assert_ne!(film.statut, 200, "{}", String::from_utf8_lossy(&film.corps));
+    arreter(lance).await;
+}
+
+/// La prise part juste après que sa vignette (ou ses couleurs) est écrite : la base l'efface à cet instant.
+#[tokio::test]
+async fn une_prise_effacee_pendant_que_sa_vignette_s_ecrit_ne_laisse_rien() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_dans(dossier.path()).await;
+    let prises = [
+        prise(VIDEO, "video", "video", "clip.mp4"),
+        prise(SON, "audio", "son", "son.wav"),
+    ];
+    garder_les_prises(&lance, &prises).await;
+    lance
+        .etat
+        .base
+        .tenir()
+        .execute_batch(
+            "CREATE TRIGGER effacee AFTER INSERT ON vignettes BEGIN DELETE FROM sorties; DELETE FROM creations; END;",
+        )
+        .unwrap();
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    jpeg.extend([1u8; 64]);
+    let entetes = [
+        ("X-Conversation-Id", CONV),
+        ("X-Run-Id", VIDEO),
+        ("X-Output-Index", "0"),
+    ];
+    let recue = demander(&lance, "POST /api/gallery/thumbnail", &entetes, &jpeg).await;
+    assert_eq!(restes(&lance, VIDEO), Vec::<String>::new());
+    assert_eq!(recue.statut, 404, "{}", String::from_utf8_lossy(&recue.corps));
+    // Ses couleurs seules : aucune ligne à son nom.
+    garder_les_prises(&lance, &prises[1..]).await;
+    let couleurs =
+        serde_json::json!({ "conversationId": CONV, "runId": SON, "index": 0, "colors": ["#010203", "#040506"] });
+    assert_eq!(
+        poster(&lance, "/api/gallery/thumbnail-colors", &couleurs).await.statut,
+        404
+    );
+    let lignes: i64 = lance
+        .etat
+        .base
+        .tenir()
+        .query_row("SELECT COUNT(*) FROM vignettes", [], |ligne| ligne.get(0))
+        .unwrap();
+    assert_eq!(lignes, 0);
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn le_film_d_une_prise_et_l_onde_d_un_son_des_archives() {
     let dossier = moodix_essais::dossier().unwrap();

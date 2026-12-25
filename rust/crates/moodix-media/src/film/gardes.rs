@@ -32,8 +32,6 @@ pub struct Gardes {
     dossier: PathBuf,
     file: Arc<File>,
     verrous: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Les oublis (préfixe de clé, numéro) : une lecture commencée avant n'est pas gardée.
-    oublis: Mutex<(u64, Vec<(String, u64)>)>,
 }
 
 impl Gardes {
@@ -43,7 +41,6 @@ impl Gardes {
             dossier,
             file,
             verrous: Mutex::new(HashMap::new()),
-            oublis: Mutex::new((0, Vec::new())),
         }
     }
 
@@ -91,36 +88,12 @@ impl Gardes {
         fs::read(self.dossier.join(format!("{cle}.strip.jpg"))).map_err(|_| Probleme::new(Code::ImagesIntrouvables))
     }
 
-    /// Les lectures en cours ou en attente dont la clé commence par `prefixe` (une conversation, une prise) ne
-    /// seront pas gardées : la prise est partie pendant qu'on la lisait.
-    pub fn oublier(&self, prefixe: &str) {
-        let mut oublis = self.oublis.lock().unwrap_or_else(PoisonError::into_inner);
-        oublis.0 += 1;
-        let numero = oublis.0;
-        oublis.1.push((prefixe.to_owned(), numero));
-        // Les plus anciens ne servent plus à aucune lecture : gardés cent au plus.
-        let surplus = oublis.1.len().saturating_sub(100);
-        oublis.1.drain(..surplus);
-    }
-
-    fn numero(&self) -> u64 {
-        self.oublis.lock().unwrap_or_else(PoisonError::into_inner).0
-    }
-
-    fn oubliee(&self, cle: &str, depuis: u64) -> bool {
-        self.oublis
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .1
-            .iter()
-            .any(|(prefixe, numero)| *numero > depuis && cle.starts_with(prefixe.as_str()))
-    }
-
-    /// Le film de `cle` : gardé, sinon lu par `lire` (une prise à la fois), gardé, puis rendu.
+    /// Le film de `cle` : gardé, sinon lu par `lire` (une prise à la fois), puis rendu. `lire` le garde lui-même
+    /// (`garder`), si la prise est encore là : elle a pu partir pendant qu'on la lisait.
     pub async fn film<F, Fut>(&self, cle: &str, lire: F) -> Result<Garde, Probleme>
     where
         F: FnOnce(moodix_core::Annulation) -> Fut,
-        Fut: Future<Output = Result<FilmPrise, Probleme>>,
+        Fut: Future<Output = Result<(), Probleme>>,
     {
         if let Some(garde) = self.garde(cle) {
             return Ok(garde);
@@ -137,7 +110,6 @@ impl Gardes {
         if let Some(garde) = self.garde(cle) {
             return Ok(garde);
         }
-        let depuis = self.numero();
         let place = self
             .file
             .prendre(
@@ -148,18 +120,9 @@ impl Gardes {
             .map_err(|refus| match refus {
                 Refus::Fermee | Refus::Occupe { .. } => Probleme::new(Code::ApplicationFermeture).statut(503),
             })?;
-        let film = lire(place.annulation().clone()).await;
+        let lu = lire(place.annulation().clone()).await;
         drop(place);
-        let fait = match film {
-            Ok(film) if self.oubliee(cle, depuis) => {
-                drop(film);
-                Err(Probleme::new(Code::PriseSansFilm))
-            }
-            Ok(film) => self
-                .garder(cle, &film)
-                .and_then(|()| self.garde(cle).ok_or_else(|| Probleme::new(Code::FilmNonGarde))),
-            Err(probleme) => Err(probleme),
-        };
+        let fait = lu.and_then(|()| self.garde(cle).ok_or_else(|| Probleme::new(Code::FilmNonGarde)));
         drop(tenu);
         self.verrous.lock().unwrap_or_else(PoisonError::into_inner).remove(cle);
         fait
@@ -192,11 +155,12 @@ mod essais {
         for _ in 0..3 {
             let (gardes, lectures) = (gardes.clone(), lectures.clone());
             taches.push(tokio::spawn(async move {
+                let lecteur = gardes.clone();
                 gardes
                     .film(cle, |_| async move {
                         lectures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                        Ok(film(true))
+                        lecteur.garder(cle, &film(true))
                     })
                     .await
             }));
@@ -211,29 +175,28 @@ mod essais {
         );
         assert_eq!(gardes.bande(cle).unwrap()[..3], [0xff, 0xd8, 0xff]);
         // Un son : pas de bande.
-        gardes.film("c.s.0", |_| async { Ok(film(false)) }).await.unwrap();
+        gardes
+            .film("c.s.0", |_| async { gardes.garder("c.s.0", &film(false)) })
+            .await
+            .unwrap();
         assert_eq!(gardes.bande("c.s.0").unwrap_err().code, Code::ImagesIntrouvables);
     }
 
     #[tokio::test]
-    async fn une_prise_retiree_pendant_sa_lecture_ne_laisse_pas_de_film() {
+    async fn une_lecture_refusee_ou_une_application_qui_se_ferme_ne_laisse_pas_de_film() {
         let dossier = tempfile::tempdir().unwrap();
         let gardes = Gardes::new(dossier.path().to_path_buf(), File::new());
         let refus = gardes
-            .film("conv.prise.0", |_| async {
-                gardes.oublier("conv.");
-                Ok(film(true))
-            })
+            .film("conv.prise.0", |_| async { Err(Probleme::new(Code::PriseSansFilm)) })
             .await
             .unwrap_err();
         assert_eq!(refus.code, Code::PriseSansFilm);
-        assert!(gardes.garde("conv.prise.0").is_none());
         assert_eq!(fs::read_dir(dossier.path()).unwrap().count(), 0);
         // L'application qui se ferme : rien n'est lu.
         let file = File::new();
         file.fermer();
         let fermee = Gardes::new(dossier.path().to_path_buf(), file);
-        let refus = fermee.film("x.y.0", |_| async { Ok(film(false)) }).await.unwrap_err();
+        let refus = fermee.film("x.y.0", |_| async { Ok(()) }).await.unwrap_err();
         assert_eq!(refus.code, Code::ApplicationFermeture);
     }
 }
