@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use moodix_machine::renommer;
 
 use crate::changements::{Contenu, Etat, LISTE_MAX, Liste, Nature, empreinte_de, lister};
-use crate::workspace::{LIENS, defait, plus_proche_reel};
+use crate::workspace::{LIENS, defait, noms_longs, plus_proche_reel};
 
 /// Ce qu'on a mis quelque part.
 #[derive(Debug, Clone)]
@@ -96,7 +96,7 @@ impl Couche {
                 let Ici::Vrai(ou) = self.ici(lien) else { return None };
                 let vers = fs::read_link(ou).ok()?;
                 let reste = chemin.strip_prefix(lien).ok()?;
-                Some(defait(&lien.parent()?.join(vers)).join(reste))
+                Some(noms_longs(defait(&lien.parent()?.join(vers))).join(reste))
             });
             match par_un_lien {
                 Some(suite) => chemin = suite,

@@ -24,6 +24,11 @@
       "owner": "essai-rate-page",
       "severity": "error",
       "pattern": [{ "regexp": "^\\s*(not ok \\d+ - .+)$", "message": 1 }]
+    },
+    {
+      "owner": "essai-rate-page-24",
+      "severity": "error",
+      "pattern": [{ "regexp": "^\\s*(✖ .+ \\([\\d.]+ms\\))$", "message": 1 }]
     }
   ]
 }

@@ -675,6 +675,37 @@ async fn ce_qui_passe_par_un_lien_que_la_liste_vient_de_deplacer_se_demande_deho
     }
 }
 
+/// Le même dossier par son nom court (« RUNNER~1 »), dans un lien ou écrit par le modèle : la demande ne s'y trompe pas.
+/// (Un disque sans noms courts rend le nom entier : l'essai y passe sans rien prouver.)
+#[cfg(windows)]
+#[tokio::test]
+async fn un_nom_court_est_le_meme_endroit_que_son_nom_entier() {
+    use std::os::windows::process::CommandExt as _;
+    for lien_court in [true, false] {
+        let monde = Monde::new(&[("f.txt", b"f"), ("un dossier au nom long/vise/x", b"x")]);
+        let long = monde.a("un dossier au nom long");
+        let court = std::process::Command::new("cmd")
+            .raw_arg(format!("/d /c for %I in (\"{}\") do @echo %~sI", long.display()))
+            .output()
+            .unwrap();
+        let court = PathBuf::from(String::from_utf8_lossy(&court.stdout).trim());
+        assert!(court.join("vise/x").is_file(), "{}", court.display());
+        let (du_lien, ecrit) = if lien_court { (&court, &long) } else { (&long, &court) };
+        joindre(&du_lien.join("vise"), &monde.a("autre"));
+        fs::remove_dir_all(long.join("vise")).unwrap();
+        joindre(&monde.ailleurs(""), &monde.a("lien"));
+        // Un lien déplacé là où un autre mène : le fichier qui passe par eux part dehors.
+        let vise = ecrit.join("vise");
+        let paires = [("lien", vise.to_str().unwrap()), ("f.txt", "autre/f.txt")];
+        let accord = Repond::new(false);
+        let refus = monde.avec(&monde.boite(), NOM, liste(&paires), &accord).await;
+        refus.unwrap_err();
+        let demande = accord.demandes().remove(0);
+        assert_eq!(demande.lieu, Lieu::Dehors, "lien court : {lien_court}");
+        assert!(demande.chemin.ends_with("ailleurs"), "{:?}", demande.chemin);
+    }
+}
+
 #[tokio::test]
 async fn un_dossier_deplace_deux_fois_la_ou_ce_qu_il_contient_se_lance_se_demande() {
     let monde = Monde::new(&[("x/settings.json", b"{}")]);

@@ -210,7 +210,8 @@ mod essais {
 
     /// `ligne` lancée depuis une console en page 850, comme sur un Windows français : telle quelle, puis par `EnUtf8`.
     fn en_850(ligne: &str) -> Option<[Output; 2]> {
-        let ici = env::temp_dir();
+        // Un dossier sans accent : le nom de l'utilisateur peut en porter un, que la page 850 abîme dans les deux sorties.
+        let ici = PathBuf::from(env::var_os("SystemRoot")?);
         let en_utf8 = EnUtf8::new(Path::new(POWERSHELL), ligne, &ici)?;
         let lancer = |suivies: &str, suite: String| {
             Command::new(&en_utf8.cmd)

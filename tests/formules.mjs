@@ -212,7 +212,11 @@ function page(t, sources) {
   }
   return { racine, plaintes, appels, places: racine.children };
 }
-const charge = () => new Promise(fini => setTimeout(fini, 150));
+/** KaTeX chargé pour de bon, quelle que soit la machine : le même fichier que la page, puis ce qui l’attendait. */
+const charge = async () => {
+  await import('../public/vendor/katex/katex.min.js');
+  for (let tour = 0; tour < 5; tour++) await new Promise(setImmediate);
+};
 
 test('KaTeX se charge à la première formule, une seule fois ; en attendant, son code ne se voit pas', async t => {
   const { racine, places, plaintes, appels } = page(t, ['$x^2$', '$$\\frac{a}{b}$$']);

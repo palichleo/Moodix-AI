@@ -9,6 +9,7 @@
 //! Où mène un chemin et ce qu'on a le droit d'y faire ne se décide qu'ici (`situer`) ; `accord::Contexte::obtenir_a` le demande,
 //! puis regarde de nouveau, juste avant le geste (`detourne`). Aucun outil ne garde sa propre façon de faire.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
@@ -131,6 +132,26 @@ pub(crate) fn defait(chemin: &Path) -> PathBuf {
         }
     }
     entier
+}
+
+/// `chemin`, ses noms courts de Windows (« PROGRA~1 ») dits en entier : un même endroit n'a qu'une écriture. Un lien reste
+/// lui-même ; ce qui n'existe pas et un serveur du réseau aussi.
+pub(crate) fn noms_longs(chemin: PathBuf) -> PathBuf {
+    let court = |nom: &OsStr| nom.to_string_lossy().contains('~');
+    if !cfg!(windows) || !court(chemin.as_os_str()) || serveur(&chemin).is_some() {
+        return chemin;
+    }
+    let mut long = PathBuf::new();
+    for partie in chemin.components() {
+        let ici = long.join(partie);
+        let abrege = matches!(partie, Component::Normal(nom) if court(nom)) && fs::read_link(&ici).is_err();
+        let entier = if abrege { ici.canonicalize().ok() } else { None };
+        match entier.as_deref().and_then(Path::file_name) {
+            Some(nom) => long.push(nom),
+            None => long = ici,
+        }
+    }
+    long
 }
 
 /// Le serveur d'un chemin du réseau (`\\serveur\partage`), en minuscules ; rien pour un chemin de cet ordinateur. Un nom
@@ -427,7 +448,7 @@ impl Workspace {
         } else {
             PathBuf::from(texte)
         };
-        let mut absolu = defait(&self.depart.join(chemin));
+        let mut absolu = noms_longs(defait(&self.depart.join(chemin)));
         if let Some(rangement) = &self.rangement {
             absolu = rangement.retrouver(&self.depart, absolu);
         }

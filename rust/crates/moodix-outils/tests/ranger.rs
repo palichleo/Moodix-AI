@@ -191,8 +191,14 @@ impl Monde {
         monde
     }
 
+    /// Son dossier, ses noms en entier : celui de GitHub est donné par un nom court (« RUNNER~1 »).
+    fn ici(&self) -> PathBuf {
+        let reel = self.temp.path().canonicalize().unwrap();
+        PathBuf::from(reel.to_str().unwrap().trim_start_matches(r"\\?\"))
+    }
+
     fn racine(&self) -> PathBuf {
-        self.temp.path().join("travail")
+        self.ici().join("travail")
     }
 
     fn a(&self, chemin: &str) -> PathBuf {
@@ -200,7 +206,7 @@ impl Monde {
     }
 
     fn ailleurs(&self, chemin: &str) -> PathBuf {
-        self.temp.path().join("ailleurs").join(chemin)
+        self.ici().join("ailleurs").join(chemin)
     }
 
     fn lire(&self, chemin: &str) -> Option<Vec<u8>> {

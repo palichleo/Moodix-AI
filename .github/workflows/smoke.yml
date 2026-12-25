@@ -21,6 +21,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Préparer les contrôles Rust utilisés par la page
         run: cargo build --manifest-path rust/Cargo.toml --locked -p moodix-agent --example essais_page
+      # Chaque raté est aussi une annotation : elle se lit sans compte, les journaux non.
+      - run: echo "::add-matcher::.github/essais-rates.json"
       - run: npm test
         env:
           MOODIX_COFFRE: memoire
