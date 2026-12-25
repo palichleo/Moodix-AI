@@ -310,7 +310,8 @@ impl Conduite {
             if let Some(taille) = sortie.trop_plein {
                 self.reponses_du_tour.rendre();
                 self.changer(|d| d.compteurs.sans_reflexion = sans_reflexion);
-                if let Some(budget) = budget {
+                self.suivi.fixe_vu(sortie.fixe_estime);
+                if let Some(budget) = self.budget(&vue) {
                     self.alleger(
                         taille,
                         budget,

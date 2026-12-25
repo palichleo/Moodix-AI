@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use moodix_agent::compaction::alleger::{self, Allegement};
 use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
+use moodix_agent::compaction::groupes::de_l_utilisateur;
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::compaction::{cadre, niveau_quatre, resume, vue};
 use moodix_agent::reflexion::Reflexion;
@@ -61,8 +62,7 @@ impl Conduite {
     /// Le rythme continu (le moteur relit tout de toute façon) : le niveau 1, ce qui ne perd rien, appliqué avant
     /// chaque passage. Pas d'étape à chaque fois : compté dans le journal et dans l'étape « Allège » suivante.
     pub(super) fn nettoyer(&mut self) {
-        let protege = moodix_agent::compaction::groupes::passage_en_cours(&self.messages);
-        let fait = moodix_agent::compaction::niveau_un::niveau_un(&self.messages, protege);
+        let fait = alleger::sans_perte(&self.messages);
         if fait.marques.is_empty() {
             return;
         }
@@ -226,8 +226,9 @@ impl Conduite {
 
     /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé : le cadre que
     /// Moodix recopie, et le texte que le modèle écrit quand il y a la place de le lui demander. Rend la taille
-    /// attendue après et le texte du modèle ; rien quand il n'y a rien de nouveau à résumer. Pendant que le modèle écrit,
-    /// le bloc « Compact » est en cours : la taille d'avant seule, ce qui est gardé à coup sûr, puis ses rubriques.
+    /// attendue après et le texte du modèle ; rien quand il n'y a rien de nouveau à résumer, ou arrêté en route. Pendant
+    /// que le modèle écrit, le bloc « Compact » est en cours : la taille d'avant seule, ce qui est gardé à coup sûr, puis
+    /// ses rubriques.
     async fn resumer_le_debut(
         &mut self,
         marquees: &mut [Value],
@@ -244,6 +245,7 @@ impl Conduite {
         let place = budget.cible.saturating_sub(fixe + budget.resume_max + part);
         let debut = niveau_quatre::coupe(marquees, place, &corrige)?;
         let octets = usize::try_from(part.saturating_mul(OCTETS_PAR_JETON)).unwrap_or(usize::MAX);
+        let octets = octets.min(cadre::PART_MAX);
         // Le texte du modèle, demandé sur la demande du passage d'avant (tout ce qui précède le passage en cours :
         // le moteur l'a déjà lue), sa consigne à la fin ; seulement si elle, la consigne et la réponse tiennent dans sa
         // fenêtre.
@@ -274,12 +276,27 @@ impl Conduite {
         } else {
             None
         };
-        // Raté, vide ou arrêté : le résumé d'avant reste.
+        // Arrêté par l'utilisateur, il n'y a plus de réponse à qui faire de la place : le début reste entier, et le message
+        // suivant demandera ce résumé.
+        if self.vivant.annulation.est_annulee() {
+            return None;
+        }
+        // Raté ou vide : le résumé d'avant reste.
         let garde = texte.clone().or_else(|| cadre::resume_d_avant(&marquees[..debut]));
-        let bloc = cadre::bloc(&marquees[..debut], &self.plan_en_cours(), garde.as_deref(), octets);
+        let (tete, suite) = marquees.split_at(debut);
+        let attend = !suite.iter().any(de_l_utilisateur);
+        let bloc = cadre::bloc(tete, &self.plan_en_cours(), garde.as_deref(), octets, attend);
+        // Ses vieilles images prenaient toute la place d'une petite fenêtre, et chaque passage demandait un résumé de plus. Un
+        // modèle qui ne les voit pas ne les reçoit pas : rien n'est retiré pour lui.
+        let image = corrige(estimation::JETONS_PAR_IMAGE);
+        let images = modele
+            .vue
+            .vision
+            .then(|| niveau_quatre::images_gardees(tete, place / 2, image, attend));
         let message = marquees.get_mut(debut)?;
         let marque = Allege {
             resume: Some(bloc),
+            images: images.flatten(),
             ..Allege::de(message)
         };
         message
@@ -289,8 +306,8 @@ impl Conduite {
     }
 
     /// Le texte du résumé, demandé au modèle sur la conversation telle qu'il vient de la lire, la consigne à la fin,
-    /// sans réflexion. Rien quand il ne répond pas, répond vide, est coupé, appelle un outil ou que l'utilisateur
-    /// arrête : le cadre seul sert alors, et la tâche continue (ou s'arrête, si c'est ce qui a été demandé).
+    /// sans réflexion. Rien quand il ne répond pas, répond vide, est coupé ou appelle un outil : le cadre seul sert
+    /// alors, et la tâche continue. Rien non plus quand l'utilisateur arrête.
     async fn demander_un_resume(
         &mut self,
         modele: &Modele<'_>,

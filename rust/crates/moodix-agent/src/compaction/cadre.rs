@@ -1,8 +1,11 @@
 //! Le cadre d'un résumé : ce que Moodix recopie lui-même du début de la conversation, sans le demander au modèle,
 //! donc sans erreur possible. Les messages de l'utilisateur mot pour mot (s'ils dépassent leur part, le premier et
-//! les plus récents restent entiers, ceux du milieu sont raccourcis avec une marque), le plan en cours, les fichiers
-//! lus et changés, les prises créées, les derniers appels. Le texte du modèle (`resume`) s'y ajoute quand il en a
-//! écrit un ; sans lui, le cadre seul est le secours.
+//! les plus récents restent entiers, ceux du milieu sont raccourcis puis comptés, avec une marque ; celui qui attend sa
+//! réponse est toujours entier), le plan en cours, les fichiers lus et changés, les prises créées, les derniers appels. Chaque liste
+//! a sa place : une conversation dix fois plus longue ne fait pas un cadre plus long. Le texte du modèle (`resume`) s'y
+//! ajoute quand il en a écrit un ; sans lui, le cadre seul est le secours.
+
+use std::collections::HashSet;
 
 use serde_json::Value;
 
@@ -13,6 +16,8 @@ use super::groupes::de_l_utilisateur;
 use super::groupes::{appels, chemin};
 use super::niveau_un::{ECRIRE, LIRE};
 
+/// La plus grande part des messages de l'utilisateur (en octets) : le cadre entier tient alors dans `allege::RESUME_MAX`.
+pub const PART_MAX: usize = moodix_store::messages::TEXTE_MAX / 2;
 /// Ce qu'un message du milieu garde quand les messages de l'utilisateur dépassent leur part (en octets).
 const MILIEU: usize = 300;
 /// Les derniers appels recopiés.
@@ -42,44 +47,86 @@ fn mots(message: &Value) -> String {
     }
 }
 
-/// Les messages de l'utilisateur, numérotés ; `part` : leur taille au plus (en octets).
-fn messages_de_l_utilisateur(messages: &[Value], part: usize) -> String {
-    let ecrits: Vec<String> = messages.iter().filter(|m| de_l_utilisateur(m)).map(mots).collect();
-    let total: usize = ecrits.iter().map(String::len).sum();
-    let dernier = ecrits.len().saturating_sub(1);
-    // Trop long : le premier et les plus récents entiers, tant qu'ils tiennent ; ceux du milieu raccourcis.
-    let mut entiers = vec![total <= part; ecrits.len()];
-    if total > part {
-        let mut reste = part;
-        for rang in std::iter::once(0).chain((1..ecrits.len()).rev()) {
-            let taille = ecrits[rang].len();
-            if rang == 0 || rang == dernier || taille <= reste {
-                entiers[rang] = true;
-                reste = reste.saturating_sub(taille);
-            } else {
-                break;
-            }
-        }
+/// Un message numéroté, à `octets` au plus ; coupé, il porte sa marque.
+fn numerote(rang: usize, texte: &str, octets: usize) -> String {
+    if texte.len() <= octets {
+        format!("{}. {texte}", rang + 1)
+    } else {
+        format!("{}. {} […]", rang + 1, debut(texte, octets).trim_end())
     }
-    ecrits
-        .iter()
-        .zip(entiers)
-        .enumerate()
-        .map(|(rang, (texte, entier))| {
-            if entier || texte.len() <= MILIEU {
-                format!("{}. {texte}", rang + 1)
-            } else {
-                format!("{}. {} […]", rang + 1, debut(texte, MILIEU).trim_end())
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
-/// Les fichiers lus et changés, chacun une fois, dans l'ordre.
-fn fichiers(messages: &[Value]) -> String {
+/// Les messages de l'utilisateur, numérotés ; `part` : la taille au plus de ceux qui restent entiers (en octets) ;
+/// `attend` : le dernier attend sa réponse, il est entier quelle que soit sa taille.
+fn messages_de_l_utilisateur(messages: &[Value], part: usize, attend: bool) -> String {
+    let mut ecrits: Vec<String> = messages.iter().filter(|m| de_l_utilisateur(m)).map(mots).collect();
+    let demande = if attend { ecrits.pop() } else { None };
+    let mut lignes: Vec<String> = demande
+        .iter()
+        .map(|mots| numerote(ecrits.len(), mots, usize::MAX))
+        .collect();
+    let mut reste = part.saturating_sub(demande.map_or(0, |mots| mots.len()));
+    // Le premier dit l'objectif : entier s'il tient, sinon son début.
+    let premier = (!ecrits.is_empty()).then(|| {
+        let octets = if ecrits[0].len() <= reste {
+            reste
+        } else {
+            (reste / 2).max(MILIEU)
+        };
+        reste = reste.saturating_sub(octets.min(ecrits[0].len()));
+        numerote(0, &ecrits[0], octets)
+    });
+    // Les autres, du plus récent au plus ancien : entiers tant qu'ils tiennent, puis leur début, dans une part et demie de
+    // plus, puis comptés.
+    let mut courts = part + part / 2;
+    let mut entiers = true;
+    for rang in (1..ecrits.len()).rev() {
+        let texte = &ecrits[rang];
+        entiers &= texte.len() <= reste;
+        if entiers {
+            reste -= texte.len();
+            lignes.push(numerote(rang, texte, usize::MAX));
+            continue;
+        }
+        let ligne = numerote(rang, texte, MILIEU);
+        if ligne.len() > courts {
+            lignes.push(if rang > 1 {
+                format!("2-{}. […]", rang + 1)
+            } else {
+                "2. […]".into()
+            });
+            break;
+        }
+        courts -= ligne.len();
+        lignes.push(ligne);
+    }
+    lignes.extend(premier);
+    lignes.reverse();
+    lignes.join("\n")
+}
+
+/// Les derniers éléments d'une liste qui tiennent dans `octets` ; ceux d'avant laissés, une marque le dit.
+fn les_derniers(liste: &[String], entre: &str, octets: usize) -> String {
+    let mut place = octets;
+    let gardes = liste.iter().rev().take_while(|element| {
+        let tient = element.len() + entre.len() <= place;
+        place = place.saturating_sub(element.len() + entre.len());
+        tient
+    });
+    let debut = liste.len() - gardes.count();
+    let suite = liste[debut..].join(entre);
+    if debut == 0 {
+        suite
+    } else {
+        format!("…{entre}{suite}")
+    }
+}
+
+/// Les fichiers lus et changés, chacun une fois, dans l'ordre ; `octets` : la taille au plus de chaque liste.
+fn fichiers(messages: &[Value], octets: usize) -> String {
     let mut lus: Vec<String> = Vec::new();
     let mut changes: Vec<String> = Vec::new();
+    let mut vus: HashSet<(bool, String)> = HashSet::new();
     for appel in appels(messages) {
         let Some(nom) = appel.texte("path").map(chemin).filter(|c| !c.is_empty()) else {
             continue;
@@ -91,23 +138,23 @@ fn fichiers(messages: &[Value]) -> String {
         } else {
             continue;
         };
-        if !liste.contains(&nom) {
+        if vus.insert((appel.nom == LIRE, nom.clone())) {
             liste.push(nom);
         }
     }
     let mut lignes = Vec::new();
     if !lus.is_empty() {
-        lignes.push(format!("- Read: {}", lus.join(", ")));
+        lignes.push(format!("- Read: {}", les_derniers(&lus, ", ", octets)));
     }
     if !changes.is_empty() {
-        lignes.push(format!("- Changed: {}", changes.join(", ")));
+        lignes.push(format!("- Changed: {}", les_derniers(&changes, ", ", octets)));
     }
     lignes.join("\n")
 }
 
-/// Les prises créées : l'outil, les numéros de prise de son résultat.
-fn prises(messages: &[Value]) -> String {
-    appels(messages)
+/// Les prises créées : l'outil, les numéros de prise de son résultat ; `octets` : leur taille au plus.
+fn prises(messages: &[Value], octets: usize) -> String {
+    let faites: Vec<String> = appels(messages)
         .iter()
         .filter(|appel| appel.nom.starts_with("create_"))
         .filter_map(|appel| {
@@ -116,8 +163,8 @@ fn prises(messages: &[Value]) -> String {
             let numeros: Vec<String> = lu.get("takes")?.as_array()?.iter().map(Value::to_string).collect();
             (!numeros.is_empty()).then(|| format!("- {}: takes {}", appel.nom, numeros.join(", ")))
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    les_derniers(&faites, "\n", octets)
 }
 
 /// Les derniers appels, sur une ligne chacun.
@@ -165,13 +212,17 @@ pub fn resume_d_avant(tete: &[Value]) -> Option<String> {
 }
 
 /// Le bloc qui remplace, pour le modèle, les messages `tete` : le cadre, et le texte du modèle s'il en a écrit un.
-/// `part` : la taille au plus des messages de l'utilisateur (en octets).
-pub fn bloc(tete: &[Value], taches: &[Tache], resume: Option<&str>, part: usize) -> String {
+/// `part` : la taille au plus des messages de l'utilisateur (en octets), et la mesure des autres listes ; `attend` : aucun
+/// message de l'utilisateur ne suit `tete`, dont le dernier attend sa réponse.
+pub fn bloc(tete: &[Value], taches: &[Tache], resume: Option<&str>, part: usize, attend: bool) -> String {
     let sections = [
-        ("User messages, word for word", messages_de_l_utilisateur(tete, part)),
+        (
+            "User messages, word for word",
+            messages_de_l_utilisateur(tete, part, attend),
+        ),
         ("Current plan", plan(taches)),
-        ("Files", fichiers(tete)),
-        ("Takes created", prises(tete)),
+        ("Files", fichiers(tete, part / 4)),
+        ("Takes created", prises(tete, part / 4)),
         ("Last tool calls", derniers_appels(tete)),
         ("Summary", resume.map(str::trim).unwrap_or_default().to_string()),
     ];

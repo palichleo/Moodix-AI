@@ -56,9 +56,11 @@ pub fn appels(messages: &[Value]) -> Vec<Appel> {
                 .and_then(Value::as_str)
                 .and_then(crate::json::lire)
                 .unwrap_or(Value::Null);
+            // Parmi ceux qui le suivent aussitôt : plus loin, le même identifiant est celui d'un autre appel.
             let resultat = messages[rang + 1..]
                 .iter()
-                .position(|m| role_est(m, "tool") && m.get("tool_call_id").and_then(Value::as_str) == Some(id))
+                .take_while(|m| role_est(m, "tool"))
+                .position(|m| m.get("tool_call_id").and_then(Value::as_str) == Some(id))
                 .map(|ecart| rang + 1 + ecart);
             trouves.push(Appel {
                 message: rang,

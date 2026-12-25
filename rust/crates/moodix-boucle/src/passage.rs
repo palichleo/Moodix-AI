@@ -14,9 +14,10 @@ use crate::contexte::{self, CatalogueDuChat, VueDuModele};
 use crate::lectures;
 use moodix_agent::appel::Outil;
 use moodix_agent::appel_en_texte::{Recherche, appel_ecrit_a, appels_ecrits, noms_offerts, outil_nomme, suite_refusee};
-use moodix_agent::corps::plafond_des_lectures;
+use moodix_agent::corps::{conversation, plafond_des_lectures};
 use moodix_agent::formulation::Formulation;
 use moodix_agent::reflexion::borner_l_entiere;
+use moodix_agent::valeur::liste;
 use moodix_agent::{avis, film, references, remarques, sorties};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Echec, Fournisseur, Morceau, Reponse};
@@ -318,14 +319,6 @@ pub fn echec_en_probleme(echec: Echec) -> Probleme {
     echec.probleme()
 }
 
-fn messages_de(demande: &Value) -> Vec<Value> {
-    demande
-        .get("messages")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-}
-
 fn porte_une_image(message: &Value) -> bool {
     let parties = message.get("content").and_then(Value::as_array);
     parties.is_some_and(|parties| parties.iter().any(|partie| partie["type"] == "image_url"))
@@ -342,12 +335,11 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         entree.vue,
         entree.catalogue,
         entree.tours,
-        *entree.lectures,
         true,
         false,
     )
     .await?;
-    let page = messages_de(&entree.demande);
+    let page = conversation(&entree.demande);
     let outils_permis = entree.demande.get("tools") != Some(&Value::Bool(false));
     // Après une création ratée, l'Agent allumé : plus d'outil de création, ceux de l'agent restent.
     let agent_permis = outils_permis || entree.demande.get("agentTools") == Some(&Value::Bool(true));
@@ -377,11 +369,11 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     // n'est demandé que pour les plans (/api/montages/arrange), pas pour cet appel.
     if entree.vue.formulation != Formulation::Capable
         && !sans_appel
-        && film::demande_de_bobine(&page)
+        && film::demande_de_bobine(page)
         && definitions.iter().any(|d| nom_de(d) == film::OUTIL_FILM)
     {
         let arguments = moodix_core::json::ecrire(
-            &json!({"request": moodix_store::texte::debut(&film::dernier_demande(&page), film::DEMANDE_MAX)}),
+            &json!({"request": moodix_store::texte::debut(&film::dernier_demande(page), film::DEMANDE_MAX)}),
         );
         let appel = Appel {
             id: appels::nouvel_id(),
@@ -392,7 +384,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         let fin = json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]});
         relais.morceau(&fin);
         sortie.fin = "tool_calls".into();
-        let demande = match film::demande_de_film(&arguments, &page, false) {
+        let demande = match film::demande_de_film(&arguments, page, false) {
             Ok(film) => Demande::Film {
                 json: film.json(&appel),
                 appel,
@@ -441,8 +433,9 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     // dit. Celles d'avant faisaient refuser chaque message suivant : la demande repart en les disant en mots, comme à un
     // modèle connu pour ne pas les voir.
     let d_aujourd_hui = page.iter().rfind(|message| messages::ecrit_par_l_utilisateur(message));
-    let en_mots = (!d_aujourd_hui.is_some_and(porte_une_image) && messages_de(&charge).iter().any(porte_une_image))
-        .then(|| moodix_agent::corps::sans_images(&charge));
+    let en_mots = (!d_aujourd_hui.is_some_and(porte_une_image)
+        && liste(Some(&charge), "messages").iter().any(porte_une_image))
+    .then(|| moodix_agent::corps::sans_images(&charge));
     let repondre = |corps| {
         entree.fournisseur.repondre(DemandeAuModele {
             corps,
@@ -529,7 +522,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if appels.is_empty() {
         return Ok(sortie);
     }
-    appels::distinguer(&mut appels, &page);
+    appels::distinguer(&mut appels, page);
     // La réponse s'est arrêtée dans le dernier appel : à sa longueur maximale, ou pour une autre raison.
     if sortie.fin != "tool_calls" {
         let raison = if sortie.fin == "length" {
@@ -587,7 +580,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         session: entree.session,
         historique: entree.historique,
         demande: &entree.demande,
-        page: &page,
+        page,
         vue: entree.vue,
         lectures: entree.lectures,
         case: entree.case,
@@ -618,7 +611,6 @@ pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u6
         entree.vue,
         entree.catalogue,
         entree.tours,
-        *entree.lectures,
         false,
         false,
     )
@@ -797,6 +789,16 @@ fn refuser(appel: Value, probleme: Probleme) -> Result<Option<Demande>, Probleme
     }
 }
 
+/// Le refus de `voulues` images de plus quand le message n'en a plus autant à regarder.
+fn trop_de_lectures(lu: &Lecture<'_>, voulues: usize) -> Option<Probleme> {
+    let reste = (plafond_des_lectures(lu.demande) - *lu.lectures).max(0);
+    (voulues as i64 > reste).then(|| {
+        Probleme::new(Code::BoucleLecturesRestantes)
+            .avec("n", reste)
+            .avec("s", if reste > 1 { "s" } else { "" })
+    })
+}
+
 fn conversation_de(demande: &Value) -> String {
     demande
         .get("conversationId")
@@ -815,8 +817,8 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
             let Some(arguments) = moodix_agent::json::lire(&texte_des_arguments(&natif)) else {
                 return Err(Probleme::new(Code::BoucleParametresSortie));
             };
-            if *lu.lectures >= plafond_des_lectures(lu.demande) {
-                return Err(Probleme::new(Code::BoucleLecturesAtteintes));
+            if let Some(probleme) = trop_de_lectures(&lu, 1) {
+                return refuser(natif, probleme);
             }
             let session = lu.session.clone();
             let historique = lu.historique;
@@ -874,11 +876,7 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
                 Ok(ids) => ids,
                 Err(probleme) => return refuser(natif, probleme),
             };
-            let reste = plafond_des_lectures(lu.demande) - *lu.lectures;
-            if ids.len() as i64 > reste {
-                let probleme = Probleme::new(Code::BoucleLecturesRestantes)
-                    .avec("n", reste)
-                    .avec("s", if reste > 1 { "s" } else { "" });
+            if let Some(probleme) = trop_de_lectures(&lu, ids.len()) {
                 return refuser(natif, probleme);
             }
             let mut choisies = Vec::new();

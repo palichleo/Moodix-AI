@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::json;
 
+use crate::compaction::estimation;
 use crate::compaction::niveau_un::couverte;
 use crate::compaction::vue::vue;
 
@@ -47,6 +48,30 @@ fn poser(messages: &[Value], fait: &Allegement) -> Vec<Value> {
         marques[*rang]["allege"] = marque.json();
     }
     marques
+}
+
+/// Ce qu'un résumé remplace n'est plus dans la demande : l'alléger se disait fait, et la demande restait aussi longue.
+#[test]
+fn rien_n_est_allege_dans_ce_qu_un_resume_remplace() {
+    let mut messages = tache();
+    messages[8]["allege"] = json!({"resume": "Résumé."});
+    messages[8]["reasoning_content"] = json!("Voyons. ".repeat(100));
+    let apres = |messages: &[Value]| estimation::messages(&vue(messages));
+    let taille = apres(&messages);
+    let fait = alleger(&Entree {
+        messages: &messages,
+        taille,
+        cible: 0,
+        effacables: &effacables(),
+        corrige: &tel_quel,
+        reflexions: true,
+    });
+    let rangs: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();
+    assert_eq!(rangs, [8]);
+    // La taille annoncée est la vraie, et le résumé est toujours là.
+    assert_eq!(fait.apres, apres(&poser(&messages, &fait)));
+    assert!(fait.marques[0].1.resume.is_some());
+    assert_eq!(sans_perte(&messages), Niveau1::default());
 }
 
 #[test]

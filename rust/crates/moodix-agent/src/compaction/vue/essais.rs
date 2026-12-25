@@ -145,6 +145,37 @@ fn un_second_resume_remplace_le_premier_et_un_resume_sans_image_est_du_texte() {
     assert_eq!(vu.len(), 3);
 }
 
+/// La jauge compte une demande qui commence par ses consignes : elles ne se résument pas.
+#[test]
+fn les_consignes_en_tete_restent_devant_le_resume() {
+    let consignes = json!({"role": "system", "content": "Consignes."});
+    let mut messages = conversation();
+    messages[5]["allege"] = json!({"resume": "Résumé."});
+    let sans = vue(&messages);
+    messages.insert(0, consignes.clone());
+    let avec = vue(&messages);
+    assert_eq!((&avec[0], &avec[1..]), (&consignes, sans.as_slice()));
+}
+
+#[test]
+fn les_plus_vieilles_images_d_un_resume_ne_sont_que_nommees_quand_leur_place_manque() {
+    let image = |numero: &str| json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}, "ref": numero});
+    let mut suite = json!({"role": "user", "content": "Et maintenant ?"});
+    suite[allege::CHAMP] = json!({"resume": "Le résumé.", "images": 1});
+    let vus = vue(&[
+        json!({"role": "user", "content": [image("#ref1"), image("#ref2")]}),
+        json!({"role": "assistant", "content": "Vu."}),
+        json!({"role": "user", "content": [image("#ref3")]}),
+        suite,
+    ]);
+    let nommees = "Le résumé.\n[Image already seen: #ref1]\n[Image already seen: #ref2]";
+    assert_eq!(
+        vus[0]["content"],
+        json!([{"type": "text", "text": nommees}, image("#ref3")])
+    );
+    assert_eq!(vus.len(), 3);
+}
+
 #[test]
 fn plus_d_images_qu_un_message_n_en_porte_se_suivent_dans_plusieurs() {
     let image = json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}});

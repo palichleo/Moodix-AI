@@ -179,7 +179,6 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
         sans_accord: cas["allowed"] == true,
         tours: entier(champ(Some(cas), "turns")).unwrap_or(0),
         tours_max: entier(champ(Some(cas), "maxIterations")).unwrap_or(0),
-        lectures: entier(champ(Some(cas), "reads")).unwrap_or(0),
         table: etat.as_ref(),
     };
     let outils = corps::avec_outils(&mut charge, &contexte);

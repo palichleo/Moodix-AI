@@ -20,7 +20,7 @@ use moodix_store::references::Article;
 pub struct Lecture<'a> {
     pub creations: &'a dyn Creations,
     pub demande: &'a Value,
-    /// Les messages tels que le modèle les a lus (`body.messages`).
+    /// La conversation où l'application lit ce que l'utilisateur a demandé (`corps::conversation`).
     pub page: &'a [Value],
     pub formulation: Formulation,
     pub vision: bool,

@@ -3,10 +3,11 @@
 //! l'écran le montre entier, et la vue du modèle se recalcule à l'identique d'un passage à l'autre, après un
 //! rechargement compris. Les décisions sont cumulatives : ce qui est retiré le reste.
 //!
-//! Sa forme : `{texte?, reflexion?, resume?}`.
+//! Sa forme : `{texte?, reflexion?, resume?, images?}`.
 //! - `texte` : ce que le modèle lit à la place du contenu (un vieux résultat d'outil, une image lue) ;
 //! - `reflexion: false` : la réflexion de ce message n'est plus relue ;
-//! - `resume` : tout ce qui précède ce message est remplacé, pour le modèle, par ce résumé.
+//! - `resume` : tout ce qui précède ce message est remplacé, pour le modèle, par ce résumé ;
+//! - `images` : combien des images jointes à ce début il relit encore, les plus récentes ; rien : toutes.
 
 use serde_json::{Map, Value, json};
 
@@ -16,8 +17,9 @@ use crate::js::longueur;
 pub const CHAMP: &str = "allege";
 /// Le texte qui remplace un contenu, au plus (en unités UTF-16).
 pub const TEXTE_MAX: usize = 4_000;
-/// Un résumé, au plus (en unités UTF-16).
-pub const RESUME_MAX: usize = 200_000;
+/// Un résumé, au plus (en unités UTF-16) : le dernier message de l'utilisateur y est entier, avec ce que le cadre garde du reste
+/// (`moodix_agent::compaction::cadre::PART_MAX`). Un plus long serait perdu en silence, et la conversation résumée sans fin.
+pub const RESUME_MAX: usize = 3 * crate::messages::TEXTE_MAX;
 
 /// L'allègement d'un message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,6 +28,7 @@ pub struct Allege {
     /// La réflexion n'est plus relue.
     pub sans_reflexion: bool,
     pub resume: Option<String>,
+    pub images: Option<usize>,
 }
 
 impl Allege {
@@ -38,10 +41,15 @@ impl Allege {
                 .filter(|t| !t.trim().is_empty() && longueur(t) <= max)
                 .map(str::to_string)
         };
+        let resume = texte_de("resume", RESUME_MAX);
+        let images = valeur.get("images").and_then(Value::as_u64);
         Allege {
             texte: texte_de("texte", TEXTE_MAX),
             sans_reflexion: valeur.get("reflexion") == Some(&Value::Bool(false)),
-            resume: texte_de("resume", RESUME_MAX),
+            images: images
+                .filter(|_| resume.is_some())
+                .and_then(|n| usize::try_from(n).ok()),
+            resume,
         }
     }
 
@@ -65,6 +73,9 @@ impl Allege {
         }
         if let Some(resume) = &self.resume {
             objet.insert("resume".into(), json!(resume));
+        }
+        if let Some(images) = self.images {
+            objet.insert("images".into(), json!(images));
         }
         Value::Object(objet)
     }

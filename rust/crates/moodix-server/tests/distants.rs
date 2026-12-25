@@ -173,6 +173,41 @@ async fn un_modele_d_un_autre_service_est_pris_avec_lui_ou_rien_ne_change() {
     assert_eq!(en_usage().await, (ids[2].clone(), json!("essai-2")));
 }
 
+/// La jauge compte ce que le modèle reçoit : les consignes, que le résumé du début ne remplace pas, et les outils de l'agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_jauge_compte_les_consignes_apres_un_resume_et_les_outils_de_l_agent() {
+    let donnees = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(donnees.path()).await;
+    let service = faux_service().await.0;
+    let connexion =
+        json!({ "preset": "custom", "name": "Service", "baseUrl": service, "model": "essai-1", "key": CLE });
+    let id = poster(&lance, "/api/remote/save", connexion).await.1["saved"]["id"].clone();
+    let choix = json!({ "id": id, "model": "essai-1" });
+    assert_eq!(poster(&lance, "/api/remote/choice", choix).await.0, 200);
+    let jauge = async |messages: Value| {
+        let demande = json!({ "messages": messages, "tools": true, "resources": true, "project": "inbox" });
+        let (statut, vue) = poster(&lance, "/api/context", demande).await;
+        assert_eq!(statut, 200, "{vue}");
+        vue["used"].as_u64().unwrap_or_else(|| panic!("pas de compte : {vue}"))
+    };
+    let consignes = json!({ "role": "system", "content": "consigne ".repeat(4_000) });
+    let court = json!({ "role": "user", "content": "Et maintenant ?" });
+    let entiere = jauge(json!([consignes, court])).await;
+    let mut suite = court.clone();
+    suite["allege"] = json!({ "resume": "<conversation-summary>Un phare.</conversation-summary>" });
+    let ancien = json!({ "role": "user", "content": "Un phare." });
+    let reponse = json!({ "role": "assistant", "content": "Voici." });
+    let resumee = jauge(json!([consignes, ancien, reponse, suite])).await;
+    assert!((entiere..entiere + 200).contains(&resumee), "{entiere} puis {resumee}");
+    let sans_agent = json!({ "agent": false });
+    assert_eq!(poster(&lance, "/api/agent/settings", sans_agent).await.0, 200);
+    let sans_agent = jauge(json!([consignes, court])).await;
+    assert!(
+        sans_agent + 2_000 < entiere,
+        "{sans_agent} sans l'agent, {entiere} avec"
+    );
+}
+
 #[tokio::test]
 async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
     let donnees = moodix_essais::dossier().unwrap();

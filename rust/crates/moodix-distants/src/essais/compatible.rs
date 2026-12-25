@@ -747,6 +747,28 @@ fn tous_les_appels_d_une_reponse_quelle_que_soit_la_facon_de_les_ecrire() {
     assert_eq!(assembles(true, &formes[9].1, "stop").0[1].0, "b");
 }
 
+/// Arrêtée avant ses mots, une réponse reste vide dans la conversation : Mistral refusait alors chaque message suivant.
+#[test]
+fn une_reponse_restee_vide_n_est_pas_renvoyee_au_service() {
+    let corps = json!({ "messages": [
+        { "role": "user", "content": "Un phare" },
+        { "role": "assistant", "content": "", "reasoning_content": "Voyons" },
+        { "role": "user", "content": "Alors ?" },
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "read", "arguments": "{}" } }] },
+        { "role": "tool", "tool_call_id": "a", "content": "" },
+    ] });
+    for preset in ["mistral", "openrouter", "custom"] {
+        let envoye = corps_distant(&corps, &connexion(preset, "", "m", "", ""), false);
+        let roles: Vec<&str> = envoye["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, ["user", "user", "assistant", "tool"], "{preset}");
+    }
+}
+
 fn avec_un_appel(id: &str) -> Value {
     json!({ "stream": true, "messages": [
         { "role": "user", "content": "Lis" },

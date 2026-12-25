@@ -630,7 +630,6 @@ codes! {
     BoucleContextePlein => "boucle-contexte-plein", 502;
     BoucleConnexionCoupee => "boucle-connexion-coupee", 502;
     BoucleErreurInattendue => "boucle-erreur-inattendue", 500;
-    BoucleLecturesAtteintes => "boucle-lectures-atteintes", 502;
     BoucleParametresSortie => "boucle-parametres-sortie", 502;
     BoucleParametresRessource => "boucle-parametres-ressource", 502;
     BoucleLecturesRestantes => "boucle-lectures-restantes", 400;

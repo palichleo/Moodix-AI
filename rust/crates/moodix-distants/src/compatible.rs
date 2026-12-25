@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::connexions::{AvecCle, hote_de};
 use super::flux::{Flux, Morceau};
-use super::js::{chaine, court, entier_sur, lire_json, plusieurs_appels, vrai, vrai_de};
+use super::js::{chaine, court, entier_sur, lire_json, plusieurs_appels, sans_blancs, texte_du_contenu, vrai, vrai_de};
 use super::reseau::{self, LecteurSse, Lu, TRENTE_SECONDES};
 use super::{Compte, Echec, Precision, Reponse};
 
@@ -56,6 +56,13 @@ pub fn corps_distant(corps: &Value, connexion: &AvecCle, breve: bool) -> Value {
                 message.shift_remove("reasoning_content");
             }
         }
+        // Une réponse arrêtée avant ses mots n'a plus rien à dire, et Mistral refuse un message vide : comme à ChatGPT et à
+        // Claude, elle n'est pas renvoyée.
+        messages.retain(|message| {
+            message.get("role") != Some(&json!("assistant"))
+                || message.get("tool_calls").is_some_and(vrai)
+                || !sans_blancs(&texte_du_contenu(message.get("content"))).is_empty()
+        });
         identifiants_du_service(messages, &champs.preset);
     }
     resultat.insert("model".into(), json!(champs.modele));

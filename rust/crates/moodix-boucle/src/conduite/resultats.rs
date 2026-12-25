@@ -17,12 +17,12 @@ impl Conduite {
     /// Dans la demande au modèle, chaque résultat arrivé prend la place de celui de son appel.
     pub(super) fn dire_les_resultats(&self, demande: &mut Value) {
         let arrives = self.services.creations.resultats_arrives(&self.vivant.conversation);
-        let Some(messages) = demande.get_mut("messages").and_then(Value::as_array_mut) else {
-            return;
-        };
         for (appel, contenu) in arrives {
-            for message in messages.iter_mut().filter(|m| repond_a(m, &appel)) {
-                message["content"] = json!(contenu);
+            for cle in ["messages", moodix_agent::corps::ENTIERE] {
+                let messages = demande.get_mut(cle).and_then(Value::as_array_mut);
+                for message in messages.into_iter().flatten().filter(|m| repond_a(m, &appel)) {
+                    message["content"] = json!(contenu);
+                }
             }
         }
     }

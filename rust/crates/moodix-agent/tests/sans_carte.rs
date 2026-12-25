@@ -58,7 +58,6 @@ fn demande_avec(
         sans_accord: false,
         tours: 0,
         tours_max: 5,
-        lectures: 0,
         table,
     };
     let noms = corps::avec_outils(&mut charge, &contexte)

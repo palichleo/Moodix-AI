@@ -62,6 +62,12 @@ impl Suivi {
             }
             self.derniere = Some(entree);
         }
+        self.fixe_vu(fixe_estime);
+    }
+
+    /// Ce qu'une demande a de fixe, su dès qu'elle est écrite : la première d'un modèle peut déjà être de trop, et le budget
+    /// qui l'allège compte dessus.
+    pub fn fixe_vu(&mut self, fixe_estime: u64) {
         self.fixe = Some(self.corrige(fixe_estime));
     }
 

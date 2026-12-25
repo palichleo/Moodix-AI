@@ -6,11 +6,12 @@ use serde_json::Value;
 
 use moodix_store::allege::Allege;
 
-use super::estimation;
 use super::groupes::passage_en_cours;
 use super::niveau_deux::niveau_deux;
+use super::niveau_quatre::dernier_resume;
 use super::niveau_trois::niveau_trois;
-use super::niveau_un::niveau_un;
+use super::niveau_un::{Niveau1, niveau_un};
+use super::vue::taille;
 
 /// Ce qu'il faut pour alléger.
 pub struct Entree<'a> {
@@ -52,12 +53,36 @@ fn gain(messages: &[Value], rang: usize, marque: &Allege, corrige: &dyn Fn(u64) 
     let message = &messages[rang];
     let mut marque_avec = message.clone();
     marque_avec["allege"] = marque.json();
-    let apres = super::vue::vue(std::slice::from_ref(&marque_avec));
-    corrige(estimation::message(message)).saturating_sub(corrige(estimation::messages(&apres)))
+    corrige(taille(message)).saturating_sub(corrige(taille(&marque_avec)))
+}
+
+/// Où commence ce que le modèle relit message par message. Ce qu'un résumé remplace n'est plus dans la demande : l'alléger encore
+/// ne lui rendrait aucune place.
+fn debut(messages: &[Value]) -> usize {
+    dernier_resume(messages).unwrap_or(0)
+}
+
+/// Le niveau 1 seul, sur ce que le modèle relit.
+pub fn sans_perte(messages: &[Value]) -> Niveau1 {
+    let debut = debut(messages);
+    let suite = &messages[debut..];
+    let mut fait = niveau_un(suite, passage_en_cours(suite));
+    fait.marques.iter_mut().for_each(|(rang, _)| *rang += debut);
+    fait
 }
 
 /// L'allègement de la conversation.
 pub fn alleger(entree: &Entree<'_>) -> Allegement {
+    let debut = debut(entree.messages);
+    let mut fait = alleger_la_suite(&Entree {
+        messages: &entree.messages[debut..],
+        ..*entree
+    });
+    fait.marques.iter_mut().for_each(|(rang, _)| *rang += debut);
+    fait
+}
+
+fn alleger_la_suite(entree: &Entree<'_>) -> Allegement {
     let messages = entree.messages;
     let protege = passage_en_cours(messages);
     let un = niveau_un(messages, protege);

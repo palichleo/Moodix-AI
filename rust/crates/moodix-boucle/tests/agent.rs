@@ -44,6 +44,8 @@ use moodix_store::prises::Session;
 mod changements;
 #[path = "agent/fond.rs"]
 mod fond;
+#[path = "agent/longue.rs"]
+mod longue;
 #[path = "agent/manques.rs"]
 mod manques;
 #[path = "agent/programmes.rs"]
@@ -3440,6 +3442,20 @@ async fn un_plan_vide_ne_revient_pas_dans_le_resume_de_la_conversation() {
     assert!(!bloc.contains("Peindre la porte"), "{bloc}");
 }
 
+/// La conversation gardée avant le premier tour de l'essai.
+async fn garder_la_conversation(monde: &Monde, messages: Vec<Value>) {
+    let dossier = monde.services.historique_dossier.clone();
+    let garder = move |connexion: &mut _| {
+        let mut entree = Map::new();
+        entree.insert("id".into(), json!(CONVERSATION));
+        entree.insert("messages".into(), Value::Array(messages));
+        entree.insert("projectId".into(), json!("inbox"));
+        let options = moodix_store::conversations::Options::default();
+        moodix_store::conversations::enregistrer(connexion, &dossier, &entree, &options).map(|_| ())
+    };
+    monde.services.base.faire(garder).await.unwrap();
+}
+
 /// Un monde au modèle sans outil d'agent, dont la conversation gardée fait dix échanges, et une fenêtre où la
 /// demande du message suivant (très long) déborde alors que la conversation d'avant tient encore.
 async fn monde_a_resumer(reponses: Vec<Vec<Value>>) -> Monde {
@@ -3564,6 +3580,148 @@ async fn un_second_resume_rate_garde_le_premier() {
         bloc.ends_with("## Summary\n## Goal\nUn phare rouge.\n\n## Decisions\nLa nuit.\n</conversation-summary>"),
         "{bloc}"
     );
+}
+
+/// Arrêté pendant que le résumé s'écrit : rien n'est résumé sans les mots du modèle, et le message suivant les demande.
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_pendant_le_resume_laisse_la_conversation_entiere() {
+    let but = |mots: &str| vec![texte(&format!("## Goal\n{mots}")), fin("stop")];
+    let mut coupe = but("Perdu.");
+    coupe.insert(0, attendre());
+    let monde = monde_a_resumer(vec![coupe, but("Un phare."), vec![texte("Voilà."), fin("stop")]]).await;
+    let long = format!("Voici le texte à relire : {}", "x".repeat(40_000));
+    let tour = monde.boucle.commencer(nouveau(&long)).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 0).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert!(messages(&monde).await.iter().all(|m| m.get("allege").is_none()));
+    un_tour_qui_finit(&monde, &long).await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 3);
+    let bloc = recus[2]["messages"][1]["content"].as_str().unwrap();
+    assert!(bloc.contains("## Summary\n## Goal\nUn phare."), "{bloc}");
+}
+
+/// Un résumé cite tous vos messages : ce que Moodix comprend de votre demande se lit toujours dans le dernier, et le modèle peut
+/// encore regarder des images dans la place rendue.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_un_resume_en_plein_travail_un_vieux_message_n_est_pas_pris_pour_la_demande() {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let noms: Vec<String> = (0..8).map(|rang| format!("f{rang}.txt")).collect();
+    let lire = |nom: &String| {
+        vec![
+            texte(&"Je lis ce fichier. ".repeat(60)),
+            appels(&[("read", json!({"path": nom}))]),
+            fin("tool_calls"),
+        ]
+    };
+    for grand in [false, true] {
+        let mut reponses = vec![vec![texte("Les voilà."), fin("stop")]];
+        reponses.extend(noms.iter().map(lire));
+        // Deux fois : un résumé demandé à ce moment-là prendrait la première.
+        for prise in [7, 8] {
+            let regard = appels(&[("local_read_output", json!({"takes": [prise]}))]);
+            reponses.push(vec![regard, fin("tool_calls")]);
+        }
+        reponses.push(vec![texte("Fini."), fin("stop")]);
+        let monde = monde_a_fenetre(reponses, Some(fixe + 11_000 + 4_096), true);
+        monde.modele.grand.store(grand, std::sync::atomic::Ordering::Relaxed);
+        ecrire_les_fichiers(&monde, &noms.iter().map(String::as_str).collect::<Vec<_>>());
+        un_tour_qui_finit(&monde, "Fais-moi douze images de phares.").await;
+        let fini = un_tour_qui_finit(&monde, "Lis tous les fichiers.").await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        let resumees: Vec<&Value> = recus
+            .iter()
+            .filter(|recu| recu.to_string().contains("2. Lis tous les fichiers."))
+            .collect();
+        assert!(!resumees.is_empty(), "aucun résumé après le message du tour");
+        for recu in resumees {
+            let lu = recu["messages"].to_string();
+            assert!(!lu.contains("Images demandées"), "{lu}");
+        }
+        if grand {
+            let gardes = messages(&monde).await;
+            let appel = gardes
+                .iter()
+                .position(|m| m["tool_calls"][0]["function"]["name"] == "local_read_output");
+            let regard = &gardes[appel.expect("le regard demandé") + 1]["content"];
+            assert!(!regard.to_string().contains("Il reste 0 lecture"), "{regard}");
+        }
+    }
+}
+
+/// Les outils commencent la demande : celui qui partait quand une image de plus ne tenait plus faisait relire toute la
+/// conversation, et une seconde fois à son retour.
+#[tokio::test(flavor = "multi_thread")]
+async fn les_outils_restent_les_memes_quand_une_image_de_plus_ne_tient_plus() {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let lire = |nom: &str| vec![appels(&[("read", json!({"path": nom}))]), fin("tool_calls")];
+    let reponses = vec![
+        lire("a.txt"),
+        lire("b.txt"),
+        lire("c.txt"),
+        vec![texte("Lus."), fin("stop")],
+    ];
+    let monde = monde_a_fenetre(reponses, Some(fixe + 13_000 + 4_096), true);
+    monde.modele.grand.store(true, std::sync::atomic::Ordering::Relaxed);
+    ecrire_les_fichiers(&monde, &["a.txt", "b.txt", "c.txt"]);
+    un_tour_qui_finit(&monde, "Lis les trois fichiers.").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert!(recus.iter().all(|recu| recu["tools"] == recus[0]["tools"]));
+    assert!(recus[0]["tools"].to_string().contains("local_read_output"));
+}
+
+/// Deux longs textes collés, puis un modèle plus petit : leur résumé, trop long pour être gardé, se perdait et se refaisait
+/// sans fin.
+#[tokio::test(flavor = "multi_thread")]
+async fn deux_textes_enormes_se_resument_une_fois_et_la_reponse_vient() {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, false);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let monde = monde_a_fenetre(
+        vec![vec![texte("Voilà."), fin("stop")]],
+        Some(fixe + 40_000 + 4_096),
+        false,
+    );
+    let colle = |lettre: &str| json!({"role": "user", "content": lettre.repeat(150_000)});
+    let lu = json!({"role": "assistant", "content": "Lu."});
+    let suite = json!({"role": "user", "content": "Merci."});
+    garder_la_conversation(&monde, vec![colle("a"), lu.clone(), colle("b"), lu.clone(), suite, lu]).await;
+    let fini = un_tour_qui_finit(&monde, "Et maintenant ?").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    assert_eq!(etapes_allege(&messages(&monde).await).len(), 1);
+}
+
+/// Un modèle bien plus petit choisi pour une longue conversation, plus courte que ses propres consignes : une seule fois
+/// allégée, elle tient. Le budget ignorait ces consignes avant la première réponse, et la conversation se résumait message
+/// après message.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_premiere_demande_a_un_petit_modele_s_allege_en_une_fois() {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let monde = monde_a_fenetre(
+        vec![vec![texte("Voilà."), fin("stop")]],
+        Some(fixe + 8_000 + 4_096),
+        true,
+    );
+    let mut gardee = Vec::new();
+    for rang in 0..60 {
+        gardee.push(json!({"role": "user", "content": format!("Demande {rang} : {}", "détail ".repeat(60))}));
+        gardee.push(json!({"role": "assistant", "content": format!("Réponse {rang} : {}", "texte ".repeat(60))}));
+    }
+    garder_la_conversation(&monde, gardee).await;
+    let fini = un_tour_qui_finit(&monde, "Et maintenant ?").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    assert_eq!(etapes_allege(&messages(&monde).await).len(), 1);
 }
 
 /// Un modèle qui réfléchit malgré un budget nul : le résumé est redemandé, réflexion coupée par le gabarit.

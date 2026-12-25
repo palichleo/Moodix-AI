@@ -17,8 +17,9 @@ use crate::listees::{LISTEES, a_nommer};
 use crate::references::{ids_et_numeros, outil_references, texte_du_catalogue};
 use crate::reflexion::Reflexion;
 use crate::sorties::{outil_sortie, outil_sortie_capable};
-use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, role_est, texte, vaut, vrai};
+use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, possede, role_est, texte, vaut, vrai};
 use moodix_core::{Code, Probleme};
+use moodix_store::allege::RESUME_MAX;
 
 /// Les lectures d'images qu'un message peut faire quand la fenêtre du modèle n'est pas connue (`READS_PER_TURN`).
 /// Connue, la boucle donne le plafond selon la place (`PLAFOND_DES_LECTURES` dans la demande).
@@ -31,6 +32,20 @@ const NIVEAU: &str = "thinking";
 pub const IMAGES_MAX: usize = 64;
 /// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.
 pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
+
+/// La clé de la demande qui porte la conversation entière, quand `messages` n'en a plus que le résumé et la suite.
+pub const ENTIERE: &str = "entiere";
+
+/// La conversation où l'application lit ce que l'utilisateur a écrit, joint et reçu. Jamais le résumé que le modèle relit à sa
+/// place : il a l'air d'un message de l'utilisateur, et cite tous ceux d'avant.
+pub fn conversation(demande: &Value) -> &[Value] {
+    let cle = if possede(Some(demande), ENTIERE) {
+        ENTIERE
+    } else {
+        "messages"
+    };
+    liste(Some(demande), cle)
+}
 
 /// Le plafond des lectures d'images du message, d'après la demande ; `LECTURES_PAR_TOUR` sans plafond donné.
 pub fn plafond_des_lectures(demande: &Value) -> i64 {
@@ -129,6 +144,18 @@ fn numero_de_reference(message: &Value, partie: &Value) -> Option<String> {
     garde.get("ref").and_then(Value::as_str).map(str::to_string)
 }
 
+/// Les paramètres de chaque appel d'un message, en objet (`json::parametres`) ; ceux qui en sont un, tels quels.
+fn parametres_en_objet(message: &mut Map<String, Value>) {
+    let appels = message.get_mut("tool_calls").and_then(Value::as_array_mut);
+    for appel in appels.into_iter().flatten() {
+        if let Some(Value::String(ecrits)) = appel.pointer_mut("/function/arguments")
+            && !ecrits.trim_start().starts_with('{')
+        {
+            *ecrits = crate::json::ecrire(&crate::json::parametres(ecrits));
+        }
+    }
+}
+
 /// `^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$`.
 fn image_locale(adresse: &str) -> bool {
     let reste = adresse
@@ -161,7 +188,9 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
         };
         let contenu = match objet.get("content") {
             Some(Value::String(t)) => {
-                if moodix_store::js::longueur(t) > TEXTE_MAX {
+                // Le résumé du début est lu comme un message de l'utilisateur, et en recopie plusieurs.
+                let au_plus = if role == Some("user") { RESUME_MAX } else { TEXTE_MAX };
+                if moodix_store::js::longueur(t) > au_plus {
                     return Err(Probleme::new(Code::AgentMessageTropLong));
                 }
                 Value::String(t.clone())
@@ -174,7 +203,7 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
                 for partie in parties {
                     if vaut(Some(partie), "type", "text")
                         && let Some(t) =
-                            texte(Some(partie), "text").filter(|t| moodix_store::js::longueur(t) <= TEXTE_MAX)
+                            texte(Some(partie), "text").filter(|t| moodix_store::js::longueur(t) <= RESUME_MAX)
                     {
                         gardees.push(json!({"type": "text", "text": t}));
                         continue;
@@ -200,6 +229,7 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
         resultat.insert("role".into(), json!(role));
         resultat.insert("content".into(), contenu);
         resultat.extend(moodix_store::messages::champs_natifs(objet)?);
+        parametres_en_objet(&mut resultat);
         if role == Some("assistant")
             && let Some(raison) = objet.get("reasoning_content").and_then(Value::as_str)
         {
@@ -301,8 +331,6 @@ pub struct Contexte<'a> {
     /// Les outils déjà donnés dans ce tour, et le plus permis (`runtime.turns`, `maxIterations`).
     pub tours: i64,
     pub tours_max: i64,
-    /// Les images déjà lues dans ce tour (`readsOf`).
-    pub lectures: i64,
     /// La table des modèles quand l'utilisateur a choisi quelque chose ou qu'un compte crée (`director.adapt`) ;
     /// rien : les outils restent tels quels.
     pub table: Option<&'a crate::directeur::Etat>,
@@ -392,7 +420,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             definitions: Vec::new(),
         };
     }
-    let messages_page = liste(Some(demande), "messages");
+    let messages_page = conversation(demande);
     let citees = moodix_store::references::cites::numeros_cites(messages_page);
     let mut messages: Vec<Value> = liste(Some(charge), "messages").to_vec();
     dire_que_rien_ne_se_cree(&mut messages, contexte);
@@ -401,7 +429,9 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     } else {
         resultats_locaux(&messages)
     };
-    let ecrit = messages_page.iter().rposition(ecrit_par_l_utilisateur);
+    let ecrit = liste(Some(demande), "messages")
+        .iter()
+        .rposition(ecrit_par_l_utilisateur);
     let catalogue = texte_du_catalogue(contexte.references, &citees, contexte.formulation);
     let demandes = avis_demandes(messages_page);
     let marquees = prises_marquees(contexte.prises, &demandes, if capable { 12 } else { LISTEES });
@@ -538,9 +568,9 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         definitions.extend(crate::remarques::outils_des_prises(messages_page, capable, toujours));
         definitions.extend(outil_avis(messages_page, capable, toujours));
     }
-    let plafond = plafond_des_lectures(demande);
-    let lectures_permises =
-        champ(Some(demande), "resources") != Some(&Value::Bool(false)) && contexte.lectures < plafond;
+    // Au plafond des lectures, l'appel est refusé (`passage::interpreter`) et l'outil reste : retiré, tout ce qui le suit dans la
+    // demande, la conversation entière, serait relu, et payé chez un service.
+    let lectures_permises = champ(Some(demande), "resources") != Some(&Value::Bool(false));
     // Rien à regarder tant que le projet n'a ni prise ni référence.
     let a_regarder =
         capable || !contexte.prises.is_empty() || !contexte.creations.is_empty() || !contexte.references.is_empty();

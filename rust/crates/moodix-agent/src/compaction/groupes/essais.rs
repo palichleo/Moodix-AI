@@ -34,6 +34,19 @@ fn les_appels_sont_lus_avec_leurs_arguments_et_leur_resultat() {
     assert!(!trouves[2].reussi(&messages));
 }
 
+/// Un service qui numérote ses appels depuis zéro à chaque réponse : le résultat d'un autre tour n'est pas le sien.
+#[test]
+fn le_resultat_d_un_autre_appel_au_meme_identifiant_n_est_pas_le_sien() {
+    let messages = vec![
+        appelle("call_0", "shell", "{}"),
+        json!({"role": "user", "content": "Lis plutôt."}),
+        appelle("call_0", "read", r#"{"path":"a.rs"}"#),
+        rend("call_0", "1: fn main() {}"),
+    ];
+    let resultats: Vec<Option<usize>> = appels(&messages).iter().map(|appel| appel.resultat).collect();
+    assert_eq!(resultats, [None, Some(3)]);
+}
+
 #[test]
 fn le_passage_en_cours_est_le_dernier_message_de_moodix_et_sa_suite() {
     let mut messages = vec![

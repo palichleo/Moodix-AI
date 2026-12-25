@@ -7,6 +7,8 @@
 //! Jamais touchés : les arguments des appels (une écriture garde son contenu), les messages de l'utilisateur, le
 //! passage en cours, ce qui est déjà allégé.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use moodix_store::allege::Allege;
@@ -31,18 +33,39 @@ pub struct Niveau1 {
     pub images: usize,
 }
 
-fn plage(appel: &Appel) -> (u64, u64) {
-    let nombre = |cle: &str| appel.arguments.get(cle).and_then(Value::as_u64);
-    let debut = nombre("offset").unwrap_or(1).max(1);
-    let lignes = nombre("limit").unwrap_or(LIGNES_MAX).clamp(1, LIGNES_MAX);
-    (debut, debut + lignes)
+/// Ce qu'une lecture réussie a rendu : ses lignes, de `debut` à `fin`, et la longueur de son texte.
+struct Lecture {
+    debut: u64,
+    fin: u64,
+    longueur: usize,
 }
 
-fn longueur(messages: &[Value], rang: Option<usize>) -> usize {
-    rang.and_then(|r| messages.get(r))
-        .and_then(|m| m.get("content"))
-        .and_then(Value::as_str)
-        .map_or(0, str::len)
+impl Lecture {
+    fn de(appel: &Appel, messages: &[Value]) -> Lecture {
+        let nombre = |cle: &str| appel.arguments.get(cle).and_then(Value::as_u64);
+        let debut = nombre("offset").unwrap_or(1).max(1);
+        let lignes = nombre("limit").unwrap_or(LIGNES_MAX).clamp(1, LIGNES_MAX);
+        let rendu = appel
+            .resultat
+            .and_then(|rang| messages.get(rang)?.get("content")?.as_str());
+        Lecture {
+            debut,
+            fin: debut + lignes,
+            longueur: rendu.map_or(0, str::len),
+        }
+    }
+
+    /// La même plage que `autre` ou plus large, et au moins aussi longue.
+    fn couvre(&self, autre: &Lecture) -> bool {
+        self.debut <= autre.debut && self.fin >= autre.fin && self.longueur >= autre.longueur
+    }
+}
+
+/// Ce qu'un fichier est devenu après un appel : changé, et les lectures qui l'ont relu.
+#[derive(Default)]
+struct Depuis {
+    change: bool,
+    relu: Vec<Lecture>,
 }
 
 fn libre(messages: &[Value], rang: usize, protege: usize) -> bool {
@@ -72,38 +95,40 @@ pub fn image_vue(nom: &str) -> String {
 
 /// Le niveau 1 sur `messages` ; `protege` : le premier message qui ne s'allège jamais (le passage en cours).
 pub fn niveau_un(messages: &[Value], protege: usize) -> Niveau1 {
-    let appels = appels(messages);
     let mut fait = Niveau1::default();
-    for (rang, lecture) in appels.iter().enumerate() {
-        let Some(resultat) = lecture.resultat else { continue };
-        if lecture.nom != LIRE || !lecture.reussi(messages) || !libre(messages, resultat, protege) {
-            continue;
-        }
-        let Some(lu) = lecture.texte("path").map(chemin).filter(|c| !c.is_empty()) else {
+    // Du dernier appel au premier : ce que chaque fichier est devenu depuis.
+    let mut fichiers: HashMap<String, Depuis> = HashMap::new();
+    for appel in appels(messages).iter().rev() {
+        let Some(resultat) = appel.resultat.filter(|_| appel.reussi(messages)) else {
             continue;
         };
-        let (debut, fin) = plage(lecture);
-        let ensuite = &appels[rang + 1..];
-        let meme = |autre: &&Appel| autre.texte("path").map(chemin).as_deref() == Some(lu.as_str());
-        let changee = ensuite
-            .iter()
-            .filter(meme)
-            .any(|autre| ECRIRE.contains(&autre.nom.as_str()) && autre.reussi(messages));
-        let relue = ensuite.iter().filter(meme).any(|autre| {
-            let (d, f) = plage(autre);
-            autre.nom == LIRE
-                && autre.reussi(messages)
-                && d <= debut
-                && f >= fin
-                && longueur(messages, autre.resultat) >= longueur(messages, Some(resultat))
-        });
-        let texte = if changee {
+        let Some(lu) = appel.texte("path").map(chemin).filter(|c| !c.is_empty()) else {
+            continue;
+        };
+        let depuis = fichiers.entry(lu.clone()).or_default();
+        if ECRIRE.contains(&appel.nom.as_str()) {
+            depuis.change = true;
+        }
+        if appel.nom != LIRE {
+            continue;
+        }
+        let lecture = Lecture::de(appel, messages);
+        let relue = depuis.relu.iter().any(|autre| autre.couvre(&lecture));
+        if !relue {
+            // Celles que celle-ci couvre ne diront rien de plus des lectures d'avant.
+            depuis.relu.retain(|autre| !lecture.couvre(autre));
+            depuis.relu.push(lecture);
+        }
+        let texte = if depuis.change {
             perimee(&lu)
         } else if relue {
             couverte(&lu)
         } else {
             continue;
         };
+        if !libre(messages, resultat, protege) {
+            continue;
+        }
         fait.marques.push((
             resultat,
             Allege {

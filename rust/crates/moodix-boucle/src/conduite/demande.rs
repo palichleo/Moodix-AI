@@ -35,6 +35,9 @@ impl Conduite {
         // Ce que le modèle relit : la conversation, allégée là où elle l'a été (identique sinon).
         let vus = moodix_agent::compaction::vue::vue(messages);
         let mut demande = Map::new();
+        if moodix_agent::compaction::niveau_quatre::dernier_resume(messages).is_some() {
+            demande.insert(moodix_agent::corps::ENTIERE.into(), json!(messages));
+        }
         // Les consignes d'un sous-agent sont celles de l'agent et de son genre, ajoutées avec ses outils
         // (`agent::ajouter`) : rien de celles de la création.
         let messages = if self.famille.is_some() {
@@ -98,7 +101,8 @@ impl Conduite {
         let Some(budget) = budget else {
             return LECTURES_PAR_TOUR;
         };
-        let estimation = moodix_agent::compaction::estimation::messages(&self.messages);
+        let relus = moodix_agent::compaction::vue::vue(&self.messages);
+        let estimation = moodix_agent::compaction::estimation::messages(&relus);
         let taille = self.suivi.corrige(estimation) + self.suivi.fixe();
         let image = self
             .suivi

@@ -878,6 +878,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   ratée (`Compteurs::lectures_coupees`). Sinon (21/12), le modèle va chercher autant d'images de prises et de
   références que la place sous le seuil de l'allègement en laisse (`Budget::images_en_place`, une image à 1 500 jetons
   corrigés par le compte du modèle) : la boucle met ce plafond dans la demande (`resourcesMax`), au plus 8 par appel.
+  Au plafond, l'outil reste offert et l'appel est refusé (25/12) : retiré du début de la demande, il faisait relire toute la
+  conversation, et la payer chez un service.
   Fenêtre inconnue : 8 par message, comme avant. Les images jointes par l'utilisateur ne comptent pas (64 par message,
   limite d'envoi). L'Agent allumé, après une création ratée ou arrêtée et à la limite des
   créations, seuls les outils de création partent (`Compteurs::creations`, `agentTools` dans la demande) : ceux de
@@ -885,6 +887,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   disponible… ») l'Agent éteint, `echec_agent` (les outils de création partis, les autres restent) l'Agent allumé ;
   les deux deviennent `echec_passe` après un nouveau message. `echec_agent` n'est pas passé par le banc : Léo
   l'essaie lui-même.
+- Une conversation résumée (25/12, `moodix_agent::compaction`) : le résumé n'est lu que par le modèle ; ce que l'application comprend
+  des mots de l'utilisateur se lit dans la conversation entière (`corps::conversation`). Rien n'est allégé avant lui. Le cadre a une
+  taille bornée, quelle que soit la conversation : le dernier message de l'utilisateur y est toujours entier, les plus vieux y sont
+  comptés (« 2-57. […] »), les plus vieilles images ne sont que nommées quand leur place manque. Arrêté pendant qu'il s'écrit, il
+  n'est pas posé. Essai : `moodix-boucle/tests/agent/longue.rs`, des conversations au hasard et les règles que tient chaque demande.
 - La plus longue réponse (23/12, `moodix_models::sortie`, `maxOutputTokens`) : `null`, « Automatique », est le défaut ; un nombre est
   celui de l'utilisateur, et ne change jamais. Automatique demande au modèle local toute sa fenêtre, 32 000 jetons au plus (le plafond
   d'OpenCode 1.x) : le moteur s'arrête seul quand elle est pleine. La conversation est allégée quand il en reste moins de 15 %

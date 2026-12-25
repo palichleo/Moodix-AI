@@ -270,15 +270,6 @@ struct Lu {
     ailleurs: Ailleurs,
 }
 
-/// Les messages de la demande : ceux de la page (`chatRequest`).
-fn messages(demande: &Value) -> Vec<Value> {
-    demande
-        .get("messages")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-}
-
 /// Le texte d'un passage (`chatPayload` puis `includeTools`). `elaguer` : le modèle va répondre (pas un compte du
 /// contexte) ; trop de références pour sa liste, les moins utilisées sont retirées du disque.
 #[allow(
@@ -294,24 +285,19 @@ pub async fn construire(
     modele: &VueDuModele,
     catalogue: &CatalogueDuChat,
     tours: i64,
-    lectures: i64,
     elaguer: bool,
     pour_compter: bool,
 ) -> Result<Construit, Probleme> {
-    let entree = if !modele.local && !modele.vision {
-        corps::sans_images(demande)
-    } else {
-        demande.clone()
-    };
+    let en_mots = (!modele.local && !modele.vision).then(|| corps::sans_images(demande));
     let mut charge = corps::charge(
-        &entree,
+        en_mots.as_ref().unwrap_or(demande),
         modele.vision,
         &json!(modele.sortie.demandee(modele.fenetre)),
         pour_compter,
     )?;
     let projet = projet_de(demande);
-    let page = messages(demande);
-    let citees = moodix_store::references::cites::numeros_cites(&page);
+    let page = corps::conversation(demande);
+    let citees = moodix_store::references::cites::numeros_cites(page);
     let retirees = if elaguer {
         match references::ranger(base, donnees, &projet, &citees, references::BUDGET).await {
             Ok(partis) => partis,
@@ -330,7 +316,7 @@ pub async fn construire(
         .map(str::to_string);
     let references = references::catalogue(base, &projet).await?;
     let session = session.clone();
-    let avis = avis_demandes(&page);
+    let avis = avis_demandes(page);
     let lu = {
         let projet = projet.clone();
         base.faire(move |connexion| {
@@ -381,7 +367,6 @@ pub async fn construire(
         sans_accord: catalogue.sans_accord,
         tours,
         tours_max: catalogue.tours_max,
-        lectures,
         table: catalogue.table.as_ref(),
     };
     let outils = corps::avec_outils(&mut charge, &contexte);

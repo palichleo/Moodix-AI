@@ -517,7 +517,6 @@
 "boucle-contexte-plein" = "Contexte plein : Moodix AI allège la conversation, puis recommence…"
 "boucle-connexion-coupee" = "La connexion au modèle de chat a été coupée pendant la réponse. La réponse reçue est conservée."
 "boucle-erreur-inattendue" = "La réponse s’est arrêtée sur une erreur inattendue. Le détail est dans le terminal de Moodix."
-"boucle-lectures-atteintes" = "La limite de huit lectures pour ce tour est atteinte."
 "boucle-parametres-sortie" = "Paramètres de sortie invalides."
 "boucle-parametres-ressource" = "Paramètres de ressource invalides."
 "boucle-lectures-restantes" = "Il reste {n} lecture{s} pour ce tour : lis-en moins, ou réponds sans lire."

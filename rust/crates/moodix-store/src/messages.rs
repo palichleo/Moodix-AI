@@ -299,6 +299,8 @@ fn arrondi(valeur: f64) -> Value {
 pub fn appels_uniques(messages: &[Value]) -> Vec<Value> {
     let mut pris: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut renommes: HashMap<String, String> = HashMap::new();
+    // Le premier numéro à essayer pour chaque identifiant : tous ceux d'avant sont pris.
+    let mut suivants: HashMap<String, usize> = HashMap::new();
     messages
         .iter()
         .map(|message| {
@@ -313,12 +315,12 @@ pub fn appels_uniques(messages: &[Value]) -> Vec<Value> {
                     .map(|appel| {
                         let origine = appel.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
                         let mut id = origine.clone();
-                        let mut n = 2usize;
                         while pris.contains(&id) {
+                            let n = suivants.entry(origine.clone()).or_insert(2);
                             let suffixe = format!("_{n}");
                             let garde = 128usize.saturating_sub(suffixe.len());
                             id = format!("{}{suffixe}", crate::texte::debut(&origine, garde));
-                            n += 1;
+                            *n += 1;
                         }
                         pris.insert(id.clone());
                         if id == origine {

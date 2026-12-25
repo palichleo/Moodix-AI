@@ -18,6 +18,14 @@ fn le_suivi_corrige_l_estimation_par_le_compte_du_modele() {
     assert_eq!(suivi.connu(None, 4_096, 2_730, 600).croissance, Some(3_000));
 }
 
+/// La première demande d'un modèle (un autre choisi, Moodix rouvert) peut déjà être de trop : le budget connaît son fixe.
+#[test]
+fn le_fixe_est_su_avant_la_premiere_reponse() {
+    let mut suivi = Suivi::default();
+    suivi.fixe_vu(9_000);
+    assert_eq!(suivi.connu(Some(32_768), 4_096, 2_730, 600).fixe, 9_000);
+}
+
 #[test]
 fn un_allegement_et_un_modele_muet_ne_faussent_pas_le_suivi() {
     let mut suivi = Suivi::default();

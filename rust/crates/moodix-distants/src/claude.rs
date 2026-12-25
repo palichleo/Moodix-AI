@@ -128,14 +128,6 @@ pub fn messages_claude(messages: &[Value]) -> (String, Vec<Value>) {
                         .filter(|arguments| vrai(arguments))
                         .map(chaine)
                         .unwrap_or_else(|| "{}".into());
-                    // Des arguments qui ne se lisaient pas ont reçu une erreur : l'appel reste, vide.
-                    // L'API ne prend qu'un objet : encodés deux fois par un autre modèle, ils sont relus.
-                    let entree = match lire_json(&arguments) {
-                        Some(Value::String(encodes)) => lire_json(&encodes),
-                        lue => lue,
-                    }
-                    .filter(Value::is_object)
-                    .unwrap_or_else(|| json!({}));
                     let mut bloc = Map::new();
                     bloc.insert("type".into(), json!("tool_use"));
                     if let Some(id) = appel.get("id") {
@@ -144,7 +136,7 @@ pub fn messages_claude(messages: &[Value]) -> (String, Vec<Value>) {
                     if let Some(nom) = fonction.and_then(|fonction| fonction.get("name")) {
                         bloc.insert("name".into(), nom.clone());
                     }
-                    bloc.insert("input".into(), entree);
+                    bloc.insert("input".into(), moodix_agent::json::parametres(&arguments));
                     blocs.push(Value::Object(bloc));
                 }
                 ajouter("assistant", blocs);

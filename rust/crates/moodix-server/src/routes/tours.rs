@@ -1039,9 +1039,11 @@ fn tokio_stream_de(
 /// `/api/context` : ce que la conversation occupe du contexte du modèle (la jauge de la boîte du chat).
 async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
     let mut demande = Value::Object(objet(requete).await?);
-    // La jauge compte ce que le modèle relit : la conversation allégée là où elle l'a été.
-    if let Some(messages) = demande.get("messages").and_then(Value::as_array) {
+    // La jauge compte ce que le modèle relit : la conversation allégée là où elle l'a été, les consignes et les outils.
+    if let Some(entiere) = demande.get("messages").cloned() {
+        let messages = entiere.as_array().map(Vec::as_slice).unwrap_or_default();
         demande["messages"] = Value::Array(moodix_agent::compaction::vue::vue(messages));
+        demande[moodix_agent::corps::ENTIERE] = entiere;
     }
     let config = crate::routes::moteurs::config(&etat).await?;
     let (capacite, sortie) = match etat.distants.modele.capacite() {
@@ -1073,7 +1075,6 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
         .await?
         .and_then(|p| p.get("saveHistory").cloned())
         != Some(Value::Bool(false));
-    let tour = demande.get("turnId").and_then(Value::as_str).unwrap_or_default();
     let construit = contexte::construire(
         &etat.base,
         &etat.dossiers.donnees,
@@ -1083,14 +1084,28 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
         &vue,
         &catalogue,
         0,
-        etat.lectures_du_tour(tour),
         false,
         true,
     )
     .await;
-    let Ok(construit) = construit else {
+    let Ok(mut construit) = construit else {
         return Ok(json(StatusCode::OK, &indisponible()));
     };
+    // Ceux de l'agent partent avec chaque message ; illisibles (un Workspace disparu), le message part sans eux.
+    let conversation = demande
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let boucle = etat.boucle();
+    let boite = boucle
+        .services()
+        .modeles
+        .agent(&contexte::projet_de(&demande), conversation)
+        .await;
+    if let Ok(Some(boite)) = boite {
+        let boite = moodix_outils::avec_les_sous_agents(boite);
+        moodix_boucle::agent::ajouter(&mut construit.charge, &mut construit.definitions, &boite);
+    }
     let compte = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         fournisseur.compter(&construit.charge),
