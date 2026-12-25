@@ -12,6 +12,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use moodix_core::Annulation;
@@ -207,6 +208,15 @@ impl Monde {
 
     fn ailleurs(&self, chemin: &str) -> PathBuf {
         self.ici().join("ailleurs").join(chemin)
+    }
+
+    /// Un autre programme écrit, un instant après ce qui y était : deux écritures dans le même battement de l'horloge du système
+    /// porteraient la même date.
+    fn mettre(&self, chemin: &str, contenu: &str) {
+        let avant = fs::metadata(self.a(chemin)).unwrap().modified().unwrap();
+        fs::write(self.a(chemin), contenu).unwrap();
+        let fichier = fs::File::options().write(true).open(self.a(chemin)).unwrap();
+        fichier.set_modified(avant + Duration::from_millis(20)).unwrap();
     }
 
     fn lire(&self, chemin: &str) -> Option<Vec<u8>> {

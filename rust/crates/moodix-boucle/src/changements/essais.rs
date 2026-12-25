@@ -64,8 +64,17 @@ impl Monde {
         fs::read_to_string(self.a(nom)).ok()
     }
 
+    /// Un autre programme écrit, un instant après ce qui y était : deux écritures dans le même battement de l'horloge du système
+    /// porteraient la même date.
     fn mettre(&self, nom: &str, contenu: &str) {
+        let avant = fs::metadata(self.a(nom)).and_then(|infos| infos.modified());
         fs::write(self.a(nom), contenu).unwrap();
+        if let Ok(avant) = avant {
+            let fichier = fs::File::options().write(true).open(self.a(nom)).unwrap();
+            fichier
+                .set_modified(avant + std::time::Duration::from_millis(20))
+                .unwrap();
+        }
     }
 
     fn historique(&self) -> PathBuf {

@@ -290,8 +290,8 @@ async fn envoyer(lance: &Lance, methode: &str, chemin: &str, genre: &str, corps:
         lance.etat.jeton,
         corps.len()
     );
-    flux.write_all(tete.as_bytes()).await.unwrap();
-    flux.write_all(corps).await.unwrap();
+    // D'un seul envoi : le serveur a pu répondre et fermer avant que le corps, parti à part, n'arrive.
+    flux.write_all(&[tete.as_bytes(), corps].concat()).await.unwrap();
     let mut octets = Vec::new();
     tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await

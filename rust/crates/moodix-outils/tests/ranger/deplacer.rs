@@ -269,7 +269,7 @@ async fn un_fichier_deplace_puis_modifie_reste_ou_il_est_modifie_par_la_reponse_
         .await
         .unwrap();
     // Vous aussi, sans changer la taille du premier.
-    fs::write(monde.a("ici/vous.txt"), "V").unwrap();
+    monde.mettre("ici/vous.txt", "V");
     fs::write(monde.a("ici/plein/votre.txt"), "à vous").unwrap();
     fs::write(monde.a("ote.txt"), "un autre").unwrap();
     assert_eq!(

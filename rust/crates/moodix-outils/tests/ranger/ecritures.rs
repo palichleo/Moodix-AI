@@ -76,7 +76,7 @@ async fn un_fichier_change_depuis_n_est_pas_touche_une_date_changee_seule_ne_com
     }
     fs::write(monde.a("a.txt"), "par vous").unwrap();
     // (La même taille.)
-    fs::write(monde.a("b.txt"), "MOODIX").unwrap();
+    monde.mettre("b.txt", "MOODIX");
     fs::remove_file(monde.a("c.txt")).unwrap();
     // Enregistré de nouveau à l'identique : il est toujours tel que Moodix l'a laissé.
     fs::remove_file(monde.a("d.txt")).unwrap();
