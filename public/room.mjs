@@ -12,6 +12,8 @@
  * l'irisée et la dernière prise. Dans le Studio et devant une prise, c'est toujours la dernière prise montrée.
  */
 
+import { blurred } from './media-light.mjs';
+
 export const ROOMS = ['salle', 'ecran', 'nuit', 'velours', 'tirage', 'lavande'];
 /** Le fond : l'essence (par défaut), l'anodisée, l'irisée, ou la lumière de la dernière prise (vivant/fond.css). */
 export const LIGHTINGS = ['essence', 'anodisee', 'irisee', 'prise'];
@@ -127,29 +129,6 @@ const SATURATION = 1.35;
 // Sa force la plus grande (au centre, éclairage « plusieurs sources ») : une lueur, pas une image.
 const FORCE = 0.24;
 
-function blurred(channel) {
-  const radius = Math.ceil(SIGMA * 3),
-    weights = new Float32Array(radius * 2 + 1);
-  let total = 0;
-  for (let k = -radius; k <= radius; k++) total += weights[k + radius] = Math.exp(-(k * k) / (2 * SIGMA * SIGMA));
-  for (let k = 0; k < weights.length; k++) weights[k] /= total;
-  const pass = (source, horizontal) => {
-    const out = new Float32Array(SIDE * SIDE);
-    for (let y = 0; y < SIDE; y++)
-      for (let x = 0; x < SIDE; x++) {
-        let sum = 0;
-        for (let k = -radius; k <= radius; k++) {
-          const sx = horizontal ? Math.min(SIDE - 1, Math.max(0, x + k)) : x,
-            sy = horizontal ? y : Math.min(SIDE - 1, Math.max(0, y + k));
-          sum += source[sy * SIDE + sx] * weights[k + radius];
-        }
-        out[y * SIDE + x] = sum;
-      }
-    return out;
-  };
-  return pass(pass(channel, true), false);
-}
-
 /**
  * Les deux images de la lumière d'une prise (elle est chargée, de la même origine) : réduite,
  * floutée en calcul flottant, saturée, sous un disque doux. `veil` (blanc = rien) se pose en
@@ -167,7 +146,7 @@ export function lightImages(image, doc = document) {
     channels = [0, 1, 2].map(offset => {
       const values = new Float32Array(SIDE * SIDE);
       for (let index = 0; index < values.length; index++) values[index] = data[index * 4 + offset] / 255;
-      return blurred(values);
+      return blurred(values, SIDE, SIGMA);
     });
   const veil = context.createImageData(SIDE, SIDE),
     glow = context.createImageData(SIDE, SIDE);

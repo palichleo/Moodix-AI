@@ -239,6 +239,15 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
   });
   root.addEventListener('focusout', () => hide());
   root.addEventListener('pointerdown', () => hide(), true);
+  // Un plan de la bobine (`data-tip-side="under"`) reste sous la main qui le choisit ou le tire : sa bulle revient quand elle s'arrête.
+  const revenir = event => {
+    const target = targetOf(event.target);
+    if (target?.dataset.tipSide !== 'under') return;
+    hide();
+    timer = setTimeout(() => show(target), delay);
+  };
+  root.addEventListener('pointerup', revenir);
+  root.addEventListener('pointermove', event => event.buttons && revenir(event));
   // The text may change while it is shown (a download in progress); a scroll moves its anchor.
   root.addEventListener('scroll', hide, true);
   page.addEventListener?.(

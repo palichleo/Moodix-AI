@@ -70,7 +70,8 @@ export function setupFilms(b) {
    * its pictures along it, one every 62 px (those of its strip once read; its thumbnail until then, and for an image),
    * and the wave of its sound under them (a sound: on all of it), flat when it has none.
    */
-  function paintPiece({ item, record, frames, wave }) {
+  function paintPiece(entry) {
+    const { item, record, frames, wave } = entry;
     const film = filmFor(b.outputOf(item.source)),
       width = b.laneWidth > 0 ? (b.laneWidth * (item.to - item.from)) / b.span() - GAP : 0;
     if (wave) {
@@ -82,8 +83,12 @@ export function setupFilms(b) {
     if (!frames || !(width > 0)) return;
     const picture = b.pictureOf(record),
       strip = film?.frames ? film : null,
-      side = Math.round(frames.getBoundingClientRect?.()?.height || FRAME),
-      along = framesAlong({ width, side, from: item.from, to: item.to, seconds: record ? takeSeconds(record) : 0, frames: strip?.frames ?? 0 });
+      // (Mesurée une fois pour toutes par paintFilms : relue ici, chaque plan faisait refaire la mise en page.)
+      side = b.laneSide || FRAME,
+      along = framesAlong({ width, side, from: item.from, to: item.to, seconds: record ? takeSeconds(record) : 0, frames: strip?.frames ?? 0 }),
+      peinte = [side, strip?.stripUrl ?? picture, along].join('|');
+    if (entry.peinte === peinte) return;
+    entry.peinte = peinte;
     frames.replaceChildren(
       ...along.map(index => {
         const cell = b.node('span', 'montage-piece-frame');

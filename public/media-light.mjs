@@ -69,18 +69,20 @@ export function blurred(channel, side, sigma = SIGMA, rows = side) {
   let total = 0;
   for (let k = -radius; k <= radius; k++) total += weights[k + radius] = Math.exp(-(k * k) / (2 * sigma * sigma));
   for (let k = 0; k < weights.length; k++) weights[k] /= total;
+  // Une ligne (ou une colonne) à la fois, copiée avec ses bords tenus : la somme n'a plus à les chercher à chaque point.
   const pass = (source, across) => {
-    const out = new Float32Array(side * rows);
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < side; x++) {
+    const out = new Float32Array(side * rows),
+      [lines, length, next, step] = across ? [rows, side, side, 1] : [side, rows, 1, side],
+      line = new Float32Array(length + radius * 2);
+    for (let n = 0; n < lines; n++) {
+      const first = n * next;
+      for (let k = 0; k < line.length; k++) line[k] = source[first + Math.min(length - 1, Math.max(0, k - radius)) * step];
+      for (let at = 0; at < length; at++) {
         let sum = 0;
-        for (let k = -radius; k <= radius; k++) {
-          const sx = across ? Math.min(side - 1, Math.max(0, x + k)) : x,
-            sy = across ? y : Math.min(rows - 1, Math.max(0, y + k));
-          sum += source[sy * side + sx] * weights[k + radius];
-        }
-        out[y * side + x] = sum;
+        for (let k = 0; k < weights.length; k++) sum += line[at + k] * weights[k];
+        out[first + at * step] = sum;
       }
+    }
     return out;
   };
   return pass(pass(channel, true), false);

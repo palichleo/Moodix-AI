@@ -301,6 +301,32 @@ function glassList(box) {
   return list;
 }
 
+test('un plan de la bobine tiré ou choisi : pas de bulle pendant que la main bouge, elle revient quand elle s’arrête', async () => {
+  const { body } = page(),
+    plan = new Element('button', { attributes: { 'data-tip': 'Prise 97 · 05.00 s', 'data-tip-side': 'under' } }),
+    bouton = new Element('button', { attributes: { 'data-tip': 'Annuler' } }),
+    attendre = () => new Promise(done => setTimeout(done, 30));
+  body.append(plan, bouton);
+  setupHelpTips(body, { delay: 10 });
+  const bubble = body.children.at(-1);
+  for (const [target, back] of [[plan, true], [bouton, false]]) {
+    body.fire('pointerover', { target });
+    await attendre();
+    assert.equal(bubble.hidden, false);
+    body.fire('pointerdown', { target });
+    body.fire('pointermove', { target, buttons: 1 });
+    assert.equal(bubble.hidden, true);
+    await attendre();
+    assert.equal(bubble.hidden, !back, 'la main arrêtée');
+    body.fire('pointermove', { target, buttons: 1 });
+    assert.equal(bubble.hidden, true, 'elle repart');
+    body.fire('pointerup', { target });
+    await attendre();
+    assert.equal(bubble.hidden, !back, 'lâché');
+    body.fire('pointerdown', { target });
+  }
+});
+
 test('(0.6.189) data-tip-side="right" on a choice of a list: 8 px at the right of the list, at the height of the choice; at its left without room at its right', () => {
   const { body } = page();
   const roomy = glassList({ left: 600, top: 300, right: 800, bottom: 460 }),

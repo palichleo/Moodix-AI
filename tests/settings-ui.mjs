@@ -176,6 +176,8 @@ async function settingsUI({
     // Le fil vide ou non (chat/vide.mjs), le curseur laissé par un clic (fenetre/curseur.mjs) : rien de ces essais.
     suivreLeFil() {},
     sansCurseurPerdu() {},
+    // Les prises lues au lancement (page/prises-du-depart.mjs) : rien de ces essais.
+    prisesDuDepart: api => ({ lumiere: api, studio: api, oublier() {} }),
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.

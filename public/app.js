@@ -78,6 +78,7 @@ import { maquettesDuChat } from './chat/apercu/maquettes.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
 import { node, icon, moodixMark } from './page/dessins.mjs';
 import { avis } from './page/avis.mjs';
+import { prisesDuDepart } from './page/prises-du-depart.mjs';
 import { versLeServeur, serveurEnPlace, TAB } from './page/serveur.mjs';
 import { modelesLocaux } from './parametres/llm/modele.mjs';
 import { registre, UNTITLED } from './conversations/registre.mjs';
@@ -570,8 +571,9 @@ $('settings').addEventListener('close', () => dictationUI.close());
 moodix.graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void settingsAutosave.schedule('gpus') });
 // Asked through the state, as the Studio is: from here on, and never by a piece of the page that runs without it.
 state.paintGraphicsCards = paintGraphicsCards;
+const lesPrises = prisesDuDepart(api);
 const studioUI = (moodix.studioUI = setupStudio({
-  api,
+  api: lesPrises.studio,
   node,
   icon,
   notice,
@@ -1442,11 +1444,12 @@ state.fond = setupFond();
 // take; a take ready while the page is out of sight lights a dot on the icon of its tab (logo.md).
 let newestTake;
 state.onTakeDone = async () => {
+  lesPrises.oublier();
   const newest = await refreshLight(api);
   if (newest && newestTake !== undefined && newest !== newestTake && document.hidden) showTakeReady();
   if (newest !== undefined) newestTake = newest;
 };
-void refreshLight(api).then(newest => {
+void refreshLight(lesPrises.lumiere).then(newest => {
   if (newestTake === undefined && newest !== undefined) newestTake = newest;
 });
 // The references of the project at hand: « # » in the message box lists them, « #ref3 » in a
@@ -1538,6 +1541,7 @@ try {
     projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
     // Les Archives ouvertes montrent la prise qui vient d'arriver ; le Studio aussi, même quand il ne l'a pas suivie.
     faites: () => {
+      lesPrises.oublier();
       if (state.view === 'library') void libraryUI.refresh();
       state.studio.arrivees();
     },
@@ -1594,7 +1598,7 @@ try {
   piecesReady('fil', 'saisie');
   void recentReady();
   // The Studio read ahead: drawn whole the first time it comes on screen.
-  void firstScreens();
+  void firstScreens().then(lesPrises.oublier);
   // (Une fois la page dessinée et au repos : ni l'ouverture ni un premier geste ne l'attendent.)
   lireLesLLMEnAvance();
 } catch (error) {

@@ -22,7 +22,8 @@ angles vifs (2 px). Utilisez `--r-bloc`, `--r-bouton`, `--r-petit`, `--r-code` :
 
 Rester léger (24/12, `tests/ecran-leger.mjs`) : jamais de `:has()` sur ce qui tient toute la conversation ou toute la page, il fait revoir
 tout ce qu'il contient à chaque mot changé ; l'état se dit en attribut (`chat/vide.mjs`). Une valeur `--x` qui change à chaque image
-ne s'hérite pas (`@property`, `inherits: false`). `all: revert` ne vaut que pour les éléments nommés dans `style/base.css`.
+ne s'hérite pas (`@property`, `inherits: false`). La bande de la bobine garde l'élément de chaque plan : ce qu'un plan montre de neuf
+entre dans sa `cle` (`poserLesPlans`), sinon il ne se redessine pas. `all: revert` ne vaut que pour les éléments nommés dans `style/base.css`.
 
 Un attribut `style="…"` est refusé par la page (règle de sécurité) : `element.style.x`, ou `noeud(…, { style })`.
 

@@ -391,7 +391,12 @@ export function setupMontage({
   // (0.6.173) The slides going on: for a take or a photo of the timeline (`id|rank`), where it left from
   // and where it goes on the screen, and since when. The timeline is drawn again at each change (a take
   // that follows the hand: at each move): a slide goes on from where it was, it does not begin again.
-  const flights = new Map();
+  const flights = new Map(),
+    motions = new Set(),
+    enMouvement = motion => {
+      if (motion) motions.add(motion);
+      return motion;
+    };
   // (0.6.154) Annuler, Rétablir (Ctrl+Z, Ctrl+Maj+Z): the bobine as it was before each change, and as it
   // was after each one undone. A text typed in a row, a drag, a volume slid, the texts Moodix AI writes
   // at once: one step each. A take created is one too: undone, it is a take to create again (the take
@@ -418,7 +423,9 @@ export function setupMontage({
     // La hauteur de leurs images à l'écran ; 0 tant que la bobine est repliée.
     laneSide = 0,
     // (A window resized: measured again a moment after.)
-    resized = null;
+    resized = null,
+    // Ce qui dit que la piste des plans a changé de taille.
+    taille = null;
   const inSeries = () => filling?.stage === 'running' || filling?.stage === 'paused';
   const busy = () => Boolean(making || writing || inSeries() || arranging);
   /** (0.6.868) The frame of the screen at the shape of `size` (the bobine's own when none is given). */
@@ -1692,17 +1699,16 @@ export function setupMontage({
   }
   /**
    * La ligne de titre de la bobine : son nom, qui ouvre le menu des bobines, sa durée ; à droite, ce qui reste à créer,
-   * annuler et rétablir, le zoom, l'export. Repliée, elle montre ses plans en petit.
+   * annuler et rétablir, le zoom, l'export. Repliée, elle montre ses plans en petit. Faite avec la bande (`zooms`) ; ce
+   * qu'elle dit suit la bobine (sayBar).
    */
   function titleBar(zooms) {
     const bar = node('div', 'bobine-barre'),
       band = node('button', 'bobine-titre'),
       name = node('span', 'bobine-nom'),
-      time = node('span', 'bobine-duree mono', mono(total()) + ' S'),
+      time = node('span', 'bobine-duree mono', ''),
       mini = node('button', 'bobine-mini'),
-      // (Ceux qui attendent dans la file ou qui se créent sont déjà demandés.)
-      left = todoPlans(montage).filter(({ id }) => !beingMade(id) && !film?.attend(id)).length,
-      making = busy() || exporting,
+      vide = node('span', 'bobine-vide'),
       out = (exporter ??= exportButton());
     band.type = mini.type = 'button';
     band.title = 'Les bobines du projet';
@@ -1712,22 +1718,40 @@ export function setupMontage({
     mini.title = 'Ouvrir la bobine';
     mini.setAttribute('aria-label', 'Ouvrir la bobine');
     mini.onclick = () => unfold();
-    for (const plan of montage.plans) {
-      const piece = node('span', isTodo(plan) ? 'is-todo' : ''),
-        picture = pictureOf(recordOf(plan.source ?? plan.photos?.start));
-      piece.style.flex = String(plan.to - plan.from);
-      if (picture) piece.style.backgroundImage = 'url("' + picture + '")';
-      mini.append(piece);
-    }
     live.side = { band, name };
-    bar.append(band, time, mini, node('span', 'bobine-vide'));
-    if (left && !making) {
-      const all = button('bouton doux bobine-creer', left > 1 ? 'Créer les ' + left + ' plans' : 'Créer le plan', () => void createAll());
-      bar.append(all);
-    }
-    bar.append(zooms, out);
-    side();
+    live.barre = { time, mini, vide, offre: '', all: null, plans: null };
+    bar.append(band, time, mini, vide, zooms, out);
+    sayBar();
     return bar;
+  }
+  /** Ce que la ligne de titre dit de la bobine : sa durée, ses plans en petit, ceux qui restent à créer. */
+  function sayBar() {
+    const { time, mini, vide, offre, plans } = live.barre,
+      whole = mono(total()) + ' S',
+      // (Ceux qui attendent dans la file ou qui se créent sont déjà demandés.)
+      left = todoPlans(montage).filter(({ id }) => !beingMade(id) && !film?.attend(id)).length,
+      shown = montage.plans.map(plan => ({ todo: isTodo(plan), long: String(plan.to - plan.from), picture: pictureOf(recordOf(plan.source ?? plan.photos?.start)) })),
+      said = JSON.stringify(shown);
+    if (time.textContent !== whole) time.textContent = whole;
+    if (said !== plans) {
+      live.barre.plans = said;
+      mini.replaceChildren(
+        ...shown.map(({ todo, long, picture }) => {
+          const piece = node('span', todo ? 'is-todo' : '');
+          piece.style.flex = long;
+          if (picture) piece.style.backgroundImage = 'url("' + picture + '")';
+          return piece;
+        }),
+      );
+    }
+    const word = !left || busy() || exporting ? '' : left > 1 ? 'Créer les ' + left + ' plans' : 'Créer le plan';
+    if (word !== offre) {
+      live.barre.all?.remove();
+      live.barre.all = word ? button('bouton doux bobine-creer', word, () => void createAll()) : null;
+      live.barre.offre = word;
+      if (word) vide.after(live.barre.all);
+    }
+    side();
   }
   /** « Exporter » : le même bouton d'un dessin à l'autre, son menu hors de la bobine. Dessinée de nouveau, elle le fermait. */
   let exporter = null;
@@ -3320,9 +3344,12 @@ export function setupMontage({
   /** The marks of the ruler, for the width the timeline has on the screen (laneWidth; guessed before it was measured). */
   function sayRuler(ruler = live.ruler) {
     if (!ruler) return;
-    const whole = span();
+    const whole = span(),
+      wide = laneWidth || WIDE_GUESS * zoom;
+    if (live.regle === whole + '|' + wide) return;
+    live.regle = whole + '|' + wide;
     ruler.replaceChildren(
-      ...rulerMarks(whole, laneWidth || WIDE_GUESS * zoom).map(({ at, tier }) => {
+      ...rulerMarks(whole, wide).map(({ at, tier }) => {
         // (0.6.939, maquette « la barre du haut ») The time over the middle of its mark, but « 0:00 », at its right: the
         // column of the tracks would cut it.
         const tick = node('span', 'montage-tick is-' + tier + (at === 0 ? ' is-start' : ''), tier === 'label' ? rulerWord(at) : '');
@@ -3346,7 +3373,7 @@ export function setupMontage({
     if (!meme) sayRuler();
     for (const entry of live.paints ?? []) paintPiece(entry);
   }
-  /** The window resized: the timeline measured again a moment after. */
+  /** The window resized, la bobine ouverte ou tirée (elle grandit en 0,3 s) : the timeline measured again a moment after. */
   function onResize() {
     if (resized !== null) timers.clear(resized);
     resized = timers.set(() => {
@@ -3424,7 +3451,27 @@ export function setupMontage({
     return bar;
   }
 
-  function timeline() {
+  /**
+   * Ce qui tient la bande : la bobine ouverte, vide ou non, une rangée de sons ou deux, la piste des images qu'on porte. Tant
+   * que rien de cela ne change, la bande reste en place et seuls ses plans se remettent (poserLesPlans) ; null : refaite.
+   */
+  function charpente() {
+    // (0.6.516) One track « Audio », two rows while sounds are laid over one another; the desk says how many, the
+    // timeline is as high as they need. Held while a hand drags.
+    if (!held || !audioRows) audioRows = soundRows(montage);
+    if (root?.dataset) root.dataset.audio = audioRows.two ? '2' : '1';
+    return carried && trackOf(carried) === 'image' ? null : [montage.id, !montage.plans.length, audioRows.two].join('|');
+  }
+  /** La bande de la bobine ; `suivre` : celle qui est là suit ce qui a changé, quand sa charpente est la même. */
+  function timeline({ suivre = false } = {}) {
+    const tenue = charpente();
+    if (suivre && tenue && live.charpente === tenue) {
+      sayRuler();
+      poserLesPlans();
+      sayBar();
+      return live.timeline;
+    }
+    live.charpente = tenue;
     const { section, body } = block('is-output', 'montage-timeline'),
       ruler = node('div', 'montage-ruler'),
       lanes = node('div', 'montage-lanes'),
@@ -3438,33 +3485,13 @@ export function setupMontage({
     section.tabIndex = -1;
     // (0.6.904) Drawn again under a gesture: it keeps its cursor (hold).
     if (gesture) section.dataset.held = gesture;
-    live.making = live.pop = live.drop = null;
-    if (live.plan && !beingMade(live.planOf)) {
-      live.plan.arreter();
-      live.plan = live.planOf = null;
-    }
-    // (0.6.169) Drawn again under a take carried: where it goes is shown again at the next move.
-    landing = '';
-    live.pieces = new Map();
-    // (0.6.459, Bobine Pro, B01) What paints the pictures and the wave of each take (paintPiece: all of them, and by the
-    // address of their film), the takes to create the head lights (sayTime), their models (sayModels).
-    live.paints = [];
-    live.films = new Map();
-    live.under = [];
-    live.pieceModels = new Map();
-    const paintable = entry => {
-      live.paints.push(entry);
-      const key = filmKey(outputOf(entry.item.source));
-      if (key) live.films.set(key, [...(live.films.get(key) ?? []), entry]);
-      paintPiece(entry);
-    };
     // (0.6.459, B01) A mark a second, a longer one every 5 s, « 0:10 » every 10 s; fewer, zoomed out (rulerMarks).
     live.ruler = ruler;
+    live.regle = '';
     sayRuler(ruler);
-    const timeAt = (event, lane) => {
-      const box = lane.getBoundingClientRect?.();
-      return box?.width ? Math.max(0, ((event.clientX - box.left) / box.width) * whole) : 0;
-    };
+    live.pins = new Map();
+    live.gardes = new Map();
+    live.pistes = [];
     // The head goes where the ruler is pressed, and follows the pointer while it is held.
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») And the bobine comes back on the
     // screen, at that instant, when a take was looked at there.
@@ -3542,8 +3569,7 @@ export function setupMontage({
           if (todo) into(pin, dropped => (off ? { reason: off } : withPhotoIn(montage, dropped, plan.id, side)));
           // (Lit with its take and its line.)
           if (hovered === plan.id) pin.dataset.linked = 'true';
-          if (!live.pieces.has(plan.id)) live.pieces.set(plan.id, []);
-          live.pieces.get(plan.id).push(pin);
+          live.pins.set(plan.id, [...(live.pins.get(plan.id) ?? []), pin]);
           lane.append(pin);
         }
       });
@@ -3607,347 +3633,24 @@ export function setupMontage({
       track.append(trackName('Images', 'cree'), lane);
       lanes.append(track);
     }
-    // (0.6.516) One track « Audio », two rows while sounds are laid over one another; the desk says how many, the
-    // timeline is as high as they need. Held while a hand drags.
-    if (!held || !audioRows) audioRows = soundRows(montage);
-    const rows = audioRows;
-    if (root?.dataset) root.dataset.audio = rows.two ? '2' : '1';
-    for (const [id, name] of [...TRACKS, ...(rows.two ? AUDIO_ROWS : AUDIO)]) {
+    for (const [id, name] of [...TRACKS, ...(audioRows.two ? AUDIO_ROWS : AUDIO)]) {
       const track = node('div', 'montage-track'),
         lane = node('div', 'montage-lane'),
         // (The small bar of what is chosen, at the scale of the lane but above it: the lane cuts what overflows.)
         layer = node('div', 'montage-pop-layer');
       track.dataset.track = id;
-      const row = id === 'audio-2' ? 1 : 0,
-        items = id === 'plans' ? montage.plans : montage.sounds.filter(sound => (rows.rows.get(sound.id) ?? 0) === row);
-      items.forEach(item => {
-        // (While the start of a take is cut, the takes stay where they were: only that edge moves.)
-        const at = id !== 'plans' ? item.at : ghost?.starts.has(item.id) ? ghost.starts.get(item.id) + (ghost.id === item.id ? ghost.shift : 0) : starts[montage.plans.indexOf(item)],
-          todo = isTodo(item),
-          made = todo && Boolean(beingMade(item.id)),
-          // (A take to create that takes the place of the end of a video shows it, greyed, until it is made.)
-          record = recordOf(todo ? item.replaces?.source : item.source),
-          picture = id === 'plans' ? pictureOf(record) : '',
-          // (0.6.143) A take to create that goes on from the video before it: its continuation, drawn joined
-          // to it. (0.6.149) Only a suite does; one no longer joined to its video is drawn apart.
-          link = todo && id === 'plans' ? linkOf(montage, item.id, lengthOf) : null,
-          suite = todo && id === 'plans' && Boolean(item.todo.suite),
-          joined = suite && ['suite', 'last', 'wait'].includes(link?.kind),
-          state = todo ? stateOf(item.id) : '',
-          // (0.6.600, lot 5) A sound to create: « SON À CRÉER », its text, its length, in dashes.
-          soundTodo = id !== 'plans' && isSoundTodo(item),
-          // (0.6.459, Bobine Pro, B01) A sound: « PRISE 97 », its text in its title.
-          label =
-            soundTodo
-              ? state || 'Son à créer'
-              : id !== 'plans'
-              ? // (0.6.517) A sound brought from the computer: its name there (« pluie.mp3 »).
-                takeLabel(item.source) || (item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')
-              : todo
-                ? state || (item.replaces ? 'Sera remplacé' : suite ? '↳ Suite' : '')
-                : takeLabel(item.source) || 'Prise introuvable',
-          look = soundTodo
-            ? ' is-sound is-todo is-sound-todo' + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '')
-            : id !== 'plans' ? ' is-sound' : todo ? ' is-todo' + (item.replaces ? ' is-replacing' : '') + (suite ? ' is-suite' : '') + (writing?.id === item.id ? ' is-writing' : '') + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '') : '',
-          piece = button('montage-piece' + look, '', event => {
-            // (The click that ends a drag chooses nothing.)
-            if (slid) return void (slid = false);
-            // (0.6.169) Nor the second of a double click: the first laid it in the void, chosen.
-            if ((event?.detail ?? 1) > 1) return;
-            // (0.6.907) The take the panel let go, clicked again: set in the panel again (it stayed chosen).
-            if (released === item.id) released = null;
-            else chosen = chosen === item.id ? null : item.id;
-            update();
-            // (0.6.600, his rule of 04/12) « Un clic sur une prise (dans les Prises ou sur la bobine) l’ouvre à l’écran
-            // »: a take made, or a sound, on the screen of the page, at every click (one that stayed chosen once made
-            // was let
-            // go by the first, not shown); a second click closes its small bar alone.
-            if (!todo && record) showTake(record);
-            // Une prise qui n'est plus là : rien à ouvrir, la tête va sur elle et l'écran le dit (il restait sur « À créer »).
-            else if (!todo && id === 'plans' && chosen) {
-              aimed();
-              seek(at);
-            }
-          });
-        piece.dataset.id = item.id;
-        piece.dataset.missing = String(!record && !todo && !soundTodo);
-        if (id !== 'plans' && record?.prompt) piece.title = String(record.prompt).split('\n')[0].slice(0, 160);
-        // (0.6.820) A take of the film: its name and its length in its bubble, which a narrow piece cuts (« PRIS… »).
-        // Under the piece, as the bubble of a sound: above it stands the small bar of the one chosen.
-        if (id === 'plans' && !todo) piece.title = `${label} · ${mono(item.to - item.from)} s`;
-        piece.dataset.tipSide = 'under';
-        if (id === 'plans') {
-          // (0.6.153) Lit with its line and its photos.
-          // (Its photos are drawn before it, on the track above: the take first, then them.)
-          live.pieces.set(item.id, [piece, ...(live.pieces.get(item.id) ?? [])]);
-          piece.onpointerenter = () => linked(item.id, true);
-          piece.onpointerleave = () => linked(item.id, false);
-          if (hovered === item.id) piece.dataset.linked = 'true';
-          // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
-          if (aiLit(item.id)) piece.dataset.aiLit = 'take';
-        }
-        piece.setAttribute('aria-pressed', String(chosen === item.id));
-        // (0.6.459, Bobine Pro, B01) Two pixels between two neighbours, the surface showing between them; a suite too,
-        // which took those of the video it continues: « ↳ SUITE » says it goes on from it.
-        piece.style.left = percent(at);
-        piece.dataset.joined = String(joined);
-        piece.style.width = `calc(${percent(item.to - item.from)} - ${GAP}px)`;
-        if (picture) piece.style.backgroundImage = `url("${picture}")`;
-        piece.append(node('span', 'montage-piece-name', label));
-        if (id === 'plans') {
-          // What a take to create says: its text, on two lines. (0.6.459) Its length without « + », a suite too.
-          const words = node('span', 'montage-piece-kind', todo ? item.todo.prompt.trim().split('\n')[0].slice(0, 160) : '');
-          piece.append(words, node('span', 'montage-piece-length', mono(item.to - item.from) + ' s'));
-          if (!todo) {
-            // (0.6.459, Bobine Pro, B01) A take: its pictures along it, and the wave of its sound under them (paintPiece).
-            const frames = node('span', 'montage-piece-frames'),
-              wave = node('span', 'montage-piece-wave');
-            wave.dataset.muted = String(item.kind === 'video' && !(item.volume > 0));
-            piece.append(frames, wave);
-            paintable({ item, record, frames, wave });
-          }
-          if (todo) {
-            // L'image d'où il part, à gauche, celle où il arrive, à droite. Une image qu'on y lâche prend le côté le plus proche.
-            for (const side of ['start', 'end']) {
-              const photo = item.photos?.[side] ? pictureOf(recordOf(item.photos[side])) : null;
-              if (!item.photos?.[side]) continue;
-              const picture = node('span', 'montage-piece-photo is-' + side);
-              if (photo) picture.style.backgroundImage = 'url("' + photo + '")';
-              if (untaken(item, side)) picture.dataset.left = 'true';
-              piece.append(picture);
-              piece.dataset[side] = 'true';
-            }
-            const sideOf = event => {
-              const box = piece.getBoundingClientRect?.();
-              return box?.width && event.clientX > box.left + box.width / 2 ? 'end' : 'start';
-            };
-            piece.ondragover = event => {
-              if (!carried || trackOf(carried) !== 'image') return;
-              event.preventDefault();
-              event.stopPropagation?.();
-              uncarry();
-              piece.dataset.over = sideOf(event);
-            };
-            piece.ondragleave = () => delete piece.dataset.over;
-            piece.ondrop = event => {
-              if (!carried || trackOf(carried) !== 'image') return;
-              event.preventDefault();
-              event.stopPropagation?.();
-              const dropped = carried,
-                side = sideOf(event),
-                off = untaken(item, side) || (side === 'start' && item.todo.suite ? 'Une suite part de la prise d’avant.' : '');
-              carried = null;
-              delete piece.dataset.over;
-              if (off) return refused(off);
-              const laid = withPhotoIn(montage, dropped, item.id, side);
-              if (laid.reason) return refused(laid.reason);
-              change(laid.montage, { select: laid.chosen });
-            };
-            // (0.6.459, B01) Its model at the bottom right, in mono (modelOf; sayModels says it once the server answered);
-            // its dashes lit while the head is on it (sayTime).
-            // (0.6.461, Bobine Pro, B04) Its own model, as its card names it.
-            const model = node('span', 'montage-piece-model', modelName(item));
-            live.pieceModels.set(item.id, model);
-            live.under.push({ piece, from: at, to: at + (item.to - item.from) });
-            piece.append(model);
-            // (0.6.462, Bobine Pro, B05) Its subjects, small, at its bottom left: they do not go on the track Images. One its
-            // model does not take is dimmed, as in its card.
-            if (item.todo.subjects?.length) {
-              const faces = node('span', 'montage-piece-subjects');
-              // (0.6.466, relecture du lot 7, n° 2) How many: its model's name leaves them their place.
-              piece.dataset.subjects = String(item.todo.subjects.length);
-              item.todo.subjects.forEach((subject, place) => {
-                const face = node('span', 'montage-piece-subject'),
-                  seen = pictureOf(recordOf(subject));
-                if (seen) face.style.backgroundImage = `url("${seen}")`;
-                face.dataset.left = String(Boolean(subjectLeft(item, place)));
-                faces.append(face);
-              });
-              piece.append(faces);
-            }
-            // (0.6.152, capture 74) Made in parts: where each part after the first begins, a suite.
-            const { count, seconds: each } = partsOf(item, limits(item));
-            for (let part = 1; part < count; part++) {
-              const cut = node('span', 'bobine-part', '↳ Suite');
-              cut.style.left = (100 * part) / count + '%';
-              piece.append(cut);
-            }
-            // (0.6.465, check 5 of PROMPT.md) And each part its length at its top right, as a take to create says its own,
-            // when the part is wide enough (studio/bobine.css, .bobine-part-time). The length of the whole take went there, against
-            // the « ↳ SUITE » of its last part (« ↳ SUITE24.50 S »), and read as that of the last part; its card says the
-            // whole (« 3 × 08.17 s »).
-            if (count > 1) {
-              piece.dataset.parts = String(count);
-              for (let part = 0; part < count; part++) {
-                const time = node('span', 'bobine-part-time');
-                time.style.left = (100 * part) / count + '%';
-                time.style.width = 100 / count + '%';
-                time.append(node('span', 'bobine-part-length', mono(each) + ' s'));
-                piece.append(time);
-              }
-            }
-          }
-          if (made) {
-            // Elle se fait : le métal et son pourcentage sur le plan, le même d'un dessin à l'autre.
-            if (live.planOf !== item.id) {
-              live.plan?.arreter();
-              live.plan = enCours({ petit: true });
-              live.planOf = item.id;
-            }
-            live.plan.poser(piece);
-            live.making = piece.children[0];
-            sayPlan(item.id);
-          }
-        } else if (soundTodo) {
-          // (0.6.600, lot 5) A sound to create: its text, its length; how far it is made.
-          piece.append(
-            node('span', 'montage-piece-kind', item.todo.prompt.trim().split('\n')[0].slice(0, 160)),
-            node('span', 'montage-piece-length', mono(item.to - item.from) + ' s'),
-          );
-          if (made) {
-            // Elle se fait : le métal et son pourcentage sur le plan, le même d'un dessin à l'autre.
-            if (live.planOf !== item.id) {
-              live.plan?.arreter();
-              live.plan = enCours({ petit: true });
-              live.planOf = item.id;
-            }
-            live.plan.poser(piece);
-            live.making = piece.children[0];
-            sayPlan(item.id);
-          }
-        } else {
-          // (0.6.459, Bobine Pro, B01) A sound: its wave on all of it, in lilac, « PRISE 97 » and its length; its volume
-          // in its small bar.
-          const wave = node('span', 'montage-piece-wave');
-          wave.dataset.muted = String(!((item.volume ?? 1) > 0));
-          piece.append(wave, node('span', 'montage-piece-length', mono(item.to - item.from) + ' s'));
-          paintable({ item, record, frames: null, wave });
-        }
-        piece.onkeydown = event => {
-          if (event.key === 'Delete' || event.key === 'Backspace') change(withoutItem(montage, item.id));
-          if (event.key === 'Escape' && chosen === item.id) {
-            chosen = null;
-            update();
-          }
-          // Alt and an arrow: the take one place earlier or later.
-          const step = event.altKey && id === 'plans' ? { ArrowLeft: -1, ArrowRight: 1 }[event.key] : 0;
-          if (step) change(withPlanMoved(montage, item.id, step), { select: item.id });
-        };
-        // Dragged along its track: a take goes where it is dropped (0.6.149: before or after the take it
-        // is dropped on, by its middle; in a hole, where it is, against a neighbour a few pixels away),
-        // with the suites to create that go on from it; a sound to its moment.
-        piece.onpointerdown = event => {
-          const geste = gesteSur(),
-            first = at,
-            // (What is dragged is chosen, even when it ends where it was.)
-            put = next => {
-              // (0.6.173, « ça zozote ») The bobine as it is already, read again from the one pressed:
-              // nothing is drawn again. (It was at every move of the pointer, and every slide began
-              // again with it: the takes waited where they were while the hand moved, then jumped.)
-              if (next !== montage && alike(next, montage)) next = montage;
-              if (next === montage && chosen === item.id) return;
-              chosen = item.id;
-              if (next === montage) update();
-              else change(next);
-            };
-          let reach = 0;
-          follow(event, lane, {
-            // A sound stops on a cut of the film when it is within a few pixels of one.
-            move: (far, time, perPixel) => {
-              // (Retiré ailleurs pendant le geste.)
-              if (!itemOf(item.id)) return;
-              // (0.6.169) It follows the hand; the others slide out of its way (slide).
-              moving = item.id;
-              // (0.6.173) How far the hand went since its last move: what goes as far follows it.
-              const hand = perPixel ? far / perPixel : 0;
-              strode = hand - reach;
-              reach = hand;
-              put(
-                id === 'plans'
-                  ? withPlanPlaced(geste.depart(), item.id, first + far, { near: NEAR_PIXELS * perPixel })
-                  : withItemChanged(montage, item.id, { at: snapped(montage, first + far, Math.max(0.1, NEAR_PIXELS * perPixel)) }),
-              );
-              geste.fait();
-              // (Counted once: what is drawn again for another reason finds a hand that did not move.)
-              strode = 0;
-            },
-            done: () => (moving = null),
-          });
-        };
-        // Its two edges: what is kept of the take, from its start (a clip) and to its end.
-        if (id === 'plans')
-          for (const edge of item.kind === 'image' || todo ? ['end'] : ['start', 'end']) {
-            const grip = node('span', 'montage-grip is-' + edge);
-            // (0.6.157, capture 72) The end of a video under the pointer: in light dots, the suite pulling it
-            // would give. Nothing is drawn again: the grip stays under the hand.
-            if (edge === 'end' && !todo && item.kind === 'video') {
-              grip.onpointerenter = () => hint(at + (item.to - item.from));
-              grip.onpointerleave = () => hint(null);
-            }
-            grip.onpointerdown = event => {
-              hint(null);
-              event.stopPropagation?.();
-              const first = { from: item.from, to: item.to },
-                longest = record ? takeSeconds(record) : null,
-                before = new Map(montage.plans.map((plan, index) => [plan.id, starts[index]])),
-                // (0.6.143) The end of a video pulled beyond its take: what exceeds is its continuation
-                // to create, right after it. Read on the bobine as it was pressed: pulled back, it is gone.
-                geste = gesteSur(),
-                beyond = edge === 'end' && !todo && item.kind === 'video' ? newId() : null;
-              follow(event, lane, {
-                slack: 2,
-                kind: 'trim',
-                move: far => {
-                  if (!itemOf(item.id)) return;
-                  const edit = edge === 'start' ? { from: first.from + far } : { to: first.to + far },
-                    // Lu sur la bobine telle qu'on l'a prise, ses sons compris : lu sur le mouvement d'avant, un bord tiré
-                    // jusqu'à la prise voisine s'y collait, et l'entraînait en revenant.
-                    next = beyond
-                      ? withEndPulled(withoutItem(geste.depart(), beyond), item.id, first.to + far, { longest, suiteId: beyond })
-                      : withItemChanged(geste.depart(), item.id, edit, { longest });
-                  if (edge === 'start') ghost = { starts: before, id: item.id, shift: next.plans.find(plan => plan.id === item.id).from - first.from };
-                  chosen = item.id;
-                  const added = beyond ? next.plans.find(plan => plan.id === beyond) : null,
-                    kept = next.plans.find(plan => plan.id === item.id);
-                  // (Where the continuation ends, at the scale of the timeline: what is said of it is said there.)
-                  pulling = added ? { id: beyond, at: before.get(item.id) + (kept.to - kept.from) + (added.to - added.from), seconds: added.to - added.from } : null;
-                  if (JSON.stringify(next.plans) === JSON.stringify(montage.plans)) update();
-                  else change(next);
-                  geste.fait();
-                },
-                // Let go with its continuation: that one is chosen, what happens next is written in its line.
-                done: () => {
-                  if (pulling && itemOf(pulling.id)) chosen = pulling.id;
-                  pulling = null;
-                },
-              });
-            };
-            piece.append(grip);
-          }
-        lane.append(piece);
-        // (Not over a take being made: nothing can be changed in it.)
-        if (chosen === item.id && !held && making?.id !== item.id) {
-          const bar = popOf(item, recordOf(item.source));
-          // (0.6.155) Centred above it, kept inside the track; over its photos, it goes into the take (fitBar).
-          bar.style.left = `clamp(var(--half), ${percent(at + (item.to - item.from) / 2)}, calc(100% - var(--half)))`;
-          // (0.6.158) Where it goes in a take too narrow for it between its places of photo: at its start.
-          bar.style.setProperty?.('--take', percent(at));
-          live.pop = { bar, id: item.id };
-          layer.append(bar);
-        }
-      });
+      const fin = [];
+      live.pistes.push({ id, lane, layer, fin });
       // (0.6.149) In the void of the takes, after the bobine or in a hole (captures 71, 75, 76): a take to
       // create of 5 s, a ghost, follows the pointer with a « + »; (0.6.169, his words of 21/11) a simple
       // click lays it there, no longer a double one; pressed and pulled, a take to create is drawn there,
       // as long as it is pulled, within its hole.
       let tap = null;
       if (id === 'plans') {
-        tap = drawable(lane, timeAt);
-        // (0.6.695) « Premier plan », puis « + » après la dernière prise : poser un plan se voit, et se fait au clavier.
-        addPlan(lane);
+        tap = drawable(lane);
         live.hint = node('span', 'bobine-edge-hint');
-        live.hint.hidden = true;
-        lane.append(live.hint);
+        // (0.6.695) « Premier plan », puis « + » après la dernière prise : poser un plan se voit, et se fait au clavier.
+        fin.push(live.shade, addPlan(), live.hint);
       }
       // A press on the lane itself, beside what it holds: the head goes there, what was chosen is let go.
       // (0.6.169) On the track of the takes, where its ghost is, it lays a take to create.
@@ -4023,7 +3726,7 @@ export function setupMontage({
         // (0.6.148) A sound goes on the track it is dropped on (0.6.516: the track « Audio », either row). (0.6.149) A
         // take where it is dropped: on a take, before or after it by its middle; in a hole, there, against a neighbour.
         if (id !== 'plans') lay(dropped, { at: Math.round(time * 10) / 10 });
-        else lay(dropped, { at: Math.round(time * 100) / 100, near: box?.width ? (NEAR_PIXELS * whole) / box.width : 0 });
+        else lay(dropped, { at: Math.round(time * 100) / 100, near: box?.width ? (NEAR_PIXELS * span()) / box.width : 0 });
       };
       track.append(trackName(id === 'plans' ? 'Le film' : name, id === 'plans' ? 'anime' : id === 'audio-2' ? 'note' : 'son'), lane, layer);
       lanes.append(track);
@@ -4079,11 +3782,431 @@ export function setupMontage({
     reel.append(inner);
     section.classList.add('neuf', 'bobine');
     body.append(titleBar(zooms), reel);
+    poserLesPlans();
     glide(lanes);
     Object.assign(live, { head: headLine, reel });
+    taille?.disconnect();
+    taille = page?.ResizeObserver ? new page.ResizeObserver(onResize) : null;
+    taille?.observe(live.lane);
     return section;
   }
 
+  /** Où est le pointeur sur une piste, en secondes. */
+  function timeAt(event, lane) {
+    const box = lane.getBoundingClientRect?.();
+    return box?.width ? Math.max(0, ((event.clientX - box.left) / box.width) * span()) : 0;
+  }
+  /**
+   * L'élément d'un plan ou d'un son sur sa piste, avec ce qu'on y fait de la souris et du clavier. `vu` : ce qui en change sans
+   * qu'il soit refait (son instant, sa longueur, sa prise relue), que ses gestes lisent au moment où ils servent.
+   */
+  function faireLaPiece({ id, lane, item, at, record, todo, made, soundTodo, picture, label, look }) {
+    const vu = { at, item, record },
+      long = node('span', 'montage-piece-length', '');
+    let peint = null,
+      modele = null;
+    const piece = button('montage-piece' + look, '', event => {
+      // (The click that ends a drag chooses nothing.)
+      if (slid) return void (slid = false);
+      // (0.6.169) Nor the second of a double click: the first laid it in the void, chosen.
+      if ((event?.detail ?? 1) > 1) return;
+      // (0.6.907) The take the panel let go, clicked again: set in the panel again (it stayed chosen).
+      if (released === item.id) released = null;
+      else chosen = chosen === item.id ? null : item.id;
+      update();
+      // (0.6.600, his rule of 04/12) « Un clic sur une prise (dans les Prises ou sur la bobine) l’ouvre à l’écran
+      // »: a take made, or a sound, on the screen of the page, at every click (one that stayed chosen once made
+      // was let
+      // go by the first, not shown); a second click closes its small bar alone.
+      if (!todo && vu.record) showTake(vu.record);
+      // Une prise qui n'est plus là : rien à ouvrir, la tête va sur elle et l'écran le dit (il restait sur « À créer »).
+      else if (!todo && id === 'plans' && chosen) {
+        aimed();
+        seek(vu.at);
+      }
+    });
+    piece.dataset.id = item.id;
+    piece.dataset.missing = String(!record && !todo && !soundTodo);
+    if (id !== 'plans' && record?.prompt) piece.title = String(record.prompt).split('\n')[0].slice(0, 160);
+    // (0.6.820) A take of the film: its name and its length in its bubble, which a narrow piece cuts (« PRIS… »).
+    // Under the piece, as the bubble of a sound: above it stands the small bar of the one chosen.
+    // (Sa longueur, écrite avec sa place : mettreEnPlace.)
+    piece.dataset.tipSide = 'under';
+    if (id === 'plans') {
+      piece.onpointerenter = () => linked(item.id, true);
+      piece.onpointerleave = () => linked(item.id, false);
+      // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
+      if (aiLit(item.id)) piece.dataset.aiLit = 'take';
+    }
+    if (picture) piece.style.backgroundImage = `url("${picture}")`;
+    piece.append(node('span', 'montage-piece-name', label));
+    if (id === 'plans') {
+      // What a take to create says: its text, on two lines. (0.6.459) Its length without « + », a suite too.
+      const words = node('span', 'montage-piece-kind', todo ? item.todo.prompt.trim().split('\n')[0].slice(0, 160) : '');
+      piece.append(words, long);
+      if (!todo) {
+        // (0.6.459, Bobine Pro, B01) A take: its pictures along it, and the wave of its sound under them (paintPiece).
+        const frames = node('span', 'montage-piece-frames'),
+          wave = node('span', 'montage-piece-wave');
+        wave.dataset.muted = String(item.kind === 'video' && !(item.volume > 0));
+        piece.append(frames, wave);
+        peint = { item, record, frames, wave };
+      }
+      if (todo) {
+        // L'image d'où il part, à gauche, celle où il arrive, à droite. Une image qu'on y lâche prend le côté le plus proche.
+        for (const side of ['start', 'end']) {
+          const photo = item.photos?.[side] ? pictureOf(recordOf(item.photos[side])) : null;
+          if (!item.photos?.[side]) continue;
+          const picture = node('span', 'montage-piece-photo is-' + side);
+          if (photo) picture.style.backgroundImage = 'url("' + photo + '")';
+          if (untaken(item, side)) picture.dataset.left = 'true';
+          piece.append(picture);
+          piece.dataset[side] = 'true';
+        }
+        const sideOf = event => {
+          const box = piece.getBoundingClientRect?.();
+          return box?.width && event.clientX > box.left + box.width / 2 ? 'end' : 'start';
+        };
+        piece.ondragover = event => {
+          if (!carried || trackOf(carried) !== 'image') return;
+          event.preventDefault();
+          event.stopPropagation?.();
+          uncarry();
+          piece.dataset.over = sideOf(event);
+        };
+        piece.ondragleave = () => delete piece.dataset.over;
+        piece.ondrop = event => {
+          if (!carried || trackOf(carried) !== 'image') return;
+          event.preventDefault();
+          event.stopPropagation?.();
+          const dropped = carried,
+            side = sideOf(event),
+            off = untaken(item, side) || (side === 'start' && item.todo.suite ? 'Une suite part de la prise d’avant.' : '');
+          carried = null;
+          delete piece.dataset.over;
+          if (off) return refused(off);
+          const laid = withPhotoIn(montage, dropped, item.id, side);
+          if (laid.reason) return refused(laid.reason);
+          change(laid.montage, { select: laid.chosen });
+        };
+        // (0.6.459, B01) Its model at the bottom right, in mono (modelOf; sayModels says it once the server answered);
+        // its dashes lit while the head is on it (sayTime).
+        // (0.6.461, Bobine Pro, B04) Its own model, as its card names it.
+        modele = node('span', 'montage-piece-model', modelName(item));
+        piece.append(modele);
+        // (0.6.462, Bobine Pro, B05) Its subjects, small, at its bottom left: they do not go on the track Images. One its
+        // model does not take is dimmed, as in its card.
+        if (item.todo.subjects?.length) {
+          const faces = node('span', 'montage-piece-subjects');
+          // (0.6.466, relecture du lot 7, n° 2) How many: its model's name leaves them their place.
+          piece.dataset.subjects = String(item.todo.subjects.length);
+          item.todo.subjects.forEach((subject, place) => {
+            const face = node('span', 'montage-piece-subject'),
+              seen = pictureOf(recordOf(subject));
+            if (seen) face.style.backgroundImage = `url("${seen}")`;
+            face.dataset.left = String(Boolean(subjectLeft(item, place)));
+            faces.append(face);
+          });
+          piece.append(faces);
+        }
+        // (0.6.152, capture 74) Made in parts: where each part after the first begins, a suite.
+        const { count, seconds: each } = partsOf(item, limits(item));
+        for (let part = 1; part < count; part++) {
+          const cut = node('span', 'bobine-part', '↳ Suite');
+          cut.style.left = (100 * part) / count + '%';
+          piece.append(cut);
+        }
+        // (0.6.465, check 5 of PROMPT.md) And each part its length at its top right, as a take to create says its own,
+        // when the part is wide enough (studio/bobine.css, .bobine-part-time). The length of the whole take went there, against
+        // the « ↳ SUITE » of its last part (« ↳ SUITE24.50 S »), and read as that of the last part; its card says the
+        // whole (« 3 × 08.17 s »).
+        if (count > 1) {
+          piece.dataset.parts = String(count);
+          for (let part = 0; part < count; part++) {
+            const time = node('span', 'bobine-part-time');
+            time.style.left = (100 * part) / count + '%';
+            time.style.width = 100 / count + '%';
+            time.append(node('span', 'bobine-part-length', mono(each) + ' s'));
+            piece.append(time);
+          }
+        }
+      }
+    } else if (soundTodo) {
+      // (0.6.600, lot 5) A sound to create: its text, its length; how far it is made.
+      piece.append(
+        node('span', 'montage-piece-kind', item.todo.prompt.trim().split('\n')[0].slice(0, 160)),
+        long,
+      );
+    } else {
+      // (0.6.459, Bobine Pro, B01) A sound: its wave on all of it, in lilac, « PRISE 97 » and its length; its volume
+      // in its small bar.
+      const wave = node('span', 'montage-piece-wave');
+      wave.dataset.muted = String(!((item.volume ?? 1) > 0));
+      piece.append(wave, long);
+      peint = { item, record, frames: null, wave };
+    }
+    if (made) {
+      // Elle se fait : le métal et son pourcentage sur le plan, le même d'un dessin à l'autre.
+      if (live.planOf !== item.id) {
+        live.plan?.arreter();
+        live.plan = enCours({ petit: true });
+        live.planOf = item.id;
+      }
+      live.plan.poser(piece);
+      live.making = piece.children[0];
+      sayPlan(item.id);
+    }
+    piece.onkeydown = event => {
+      if (event.key === 'Delete' || event.key === 'Backspace') change(withoutItem(montage, item.id));
+      if (event.key === 'Escape' && chosen === item.id) {
+        chosen = null;
+        update();
+      }
+      // Alt and an arrow: the take one place earlier or later.
+      const step = event.altKey && id === 'plans' ? { ArrowLeft: -1, ArrowRight: 1 }[event.key] : 0;
+      if (step) change(withPlanMoved(montage, item.id, step), { select: item.id });
+    };
+    // Dragged along its track: a take goes where it is dropped (0.6.149: before or after the take it
+    // is dropped on, by its middle; in a hole, where it is, against a neighbour a few pixels away),
+    // with the suites to create that go on from it; a sound to its moment.
+    piece.onpointerdown = event => {
+      const geste = gesteSur(),
+        first = vu.at,
+        // (What is dragged is chosen, even when it ends where it was.)
+        put = next => {
+          // (0.6.173, « ça zozote ») The bobine as it is already, read again from the one pressed:
+          // nothing is drawn again. (It was at every move of the pointer, and every slide began
+          // again with it: the takes waited where they were while the hand moved, then jumped.)
+          if (next !== montage && alike(next, montage)) next = montage;
+          if (next === montage && chosen === item.id) return;
+          chosen = item.id;
+          if (next === montage) update();
+          else change(next);
+        };
+      let reach = 0;
+      follow(event, lane, {
+        // A sound stops on a cut of the film when it is within a few pixels of one.
+        move: (far, time, perPixel) => {
+          // (Retiré ailleurs pendant le geste.)
+          if (!itemOf(item.id)) return;
+          // (0.6.169) It follows the hand; the others slide out of its way (slide).
+          moving = item.id;
+          // (0.6.173) How far the hand went since its last move: what goes as far follows it.
+          const hand = perPixel ? far / perPixel : 0;
+          strode = hand - reach;
+          reach = hand;
+          put(
+            id === 'plans'
+              ? withPlanPlaced(geste.depart(), item.id, first + far, { near: NEAR_PIXELS * perPixel })
+              : withItemChanged(montage, item.id, { at: snapped(montage, first + far, Math.max(0.1, NEAR_PIXELS * perPixel)) }),
+          );
+          geste.fait();
+          // (Counted once: what is drawn again for another reason finds a hand that did not move.)
+          strode = 0;
+        },
+        done: () => (moving = null),
+      });
+    };
+    // Its two edges: what is kept of the take, from its start (a clip) and to its end.
+    if (id === 'plans')
+      for (const edge of item.kind === 'image' || todo ? ['end'] : ['start', 'end']) {
+        const grip = node('span', 'montage-grip is-' + edge);
+        // (0.6.157, capture 72) The end of a video under the pointer: in light dots, the suite pulling it
+        // would give. Nothing is drawn again: the grip stays under the hand.
+        if (edge === 'end' && !todo && item.kind === 'video') {
+          grip.onpointerenter = () => hint(vu.at + (vu.item.to - vu.item.from));
+          grip.onpointerleave = () => hint(null);
+        }
+        grip.onpointerdown = event => {
+          hint(null);
+          event.stopPropagation?.();
+          const first = { from: vu.item.from, to: vu.item.to },
+            longest = vu.record ? takeSeconds(vu.record) : null,
+            starts = planStarts(montage),
+            before = new Map(montage.plans.map((plan, index) => [plan.id, starts[index]])),
+            // (0.6.143) The end of a video pulled beyond its take: what exceeds is its continuation
+            // to create, right after it. Read on the bobine as it was pressed: pulled back, it is gone.
+            geste = gesteSur(),
+            beyond = edge === 'end' && !todo && item.kind === 'video' ? newId() : null;
+          follow(event, lane, {
+            slack: 2,
+            kind: 'trim',
+            move: far => {
+              if (!itemOf(item.id)) return;
+              const edit = edge === 'start' ? { from: first.from + far } : { to: first.to + far },
+                // Lu sur la bobine telle qu'on l'a prise, ses sons compris : lu sur le mouvement d'avant, un bord tiré
+                // jusqu'à la prise voisine s'y collait, et l'entraînait en revenant.
+                next = beyond
+                  ? withEndPulled(withoutItem(geste.depart(), beyond), item.id, first.to + far, { longest, suiteId: beyond })
+                  : withItemChanged(geste.depart(), item.id, edit, { longest });
+              if (edge === 'start') ghost = { starts: before, id: item.id, shift: next.plans.find(plan => plan.id === item.id).from - first.from };
+              chosen = item.id;
+              const added = beyond ? next.plans.find(plan => plan.id === beyond) : null,
+                kept = next.plans.find(plan => plan.id === item.id);
+              // (Where the continuation ends, at the scale of the timeline: what is said of it is said there.)
+              pulling = added ? { id: beyond, at: before.get(item.id) + (kept.to - kept.from) + (added.to - added.from), seconds: added.to - added.from } : null;
+              if (JSON.stringify(next.plans) === JSON.stringify(montage.plans)) update();
+              else change(next);
+              geste.fait();
+            },
+            // Let go with its continuation: that one is chosen, what happens next is written in its line.
+            done: () => {
+              if (pulling && itemOf(pulling.id)) chosen = pulling.id;
+              pulling = null;
+            },
+          });
+        };
+        piece.append(grip);
+      }
+    return { piece, vu, long, nom: id === 'plans' && !todo ? label + ' · ' : '', peint, modele };
+  }
+  /** Sa place et sa longueur sur la piste (`whole` secondes), s'il est choisi, sous la main ; rien d'écrit quand rien ne change. */
+  function mettreEnPlace({ piece, long, nom }, at, item, joined, whole) {
+    // (0.6.459, Bobine Pro, B01) Two pixels between two neighbours, the surface showing between them; a suite too,
+    // which took those of the video it continues: « ↳ SUITE » says it goes on from it.
+    const left = (100 * at) / whole + '%',
+      width = `calc(${(100 * (item.to - item.from)) / whole}% - ${GAP}px)`,
+      pressed = String(chosen === item.id),
+      said = mono(item.to - item.from) + ' s';
+    if (long.textContent !== said) {
+      long.textContent = said;
+      if (nom) piece.title = nom + said;
+    }
+    if (piece.style.left !== left) piece.style.left = left;
+    if (piece.style.width !== width) piece.style.width = width;
+    if (piece.getAttribute('aria-pressed') !== pressed) piece.setAttribute('aria-pressed', pressed);
+    if (piece.dataset.joined !== String(joined)) piece.dataset.joined = String(joined);
+    if (hovered === item.id) piece.dataset.linked = 'true';
+    else if (piece.dataset.linked) delete piece.dataset.linked;
+  }
+  /**
+   * Les éléments d'une piste dans cet ordre : ceux qui y sont déjà n'en sortent pas, un plan déplacé bouge seul. Celui qu'on tient
+   * a les touches : c'est son voisin qui passe de l'autre côté.
+   */
+  function ranger(lane, voulus) {
+    if (!lane.insertBefore) return void lane.replaceChildren(...voulus);
+    const restent = new Set(voulus),
+      tenu = page?.document?.activeElement;
+    for (const ancien of [...lane.children]) if (!restent.has(ancien)) ancien.remove();
+    let ici = lane.firstElementChild;
+    for (const [rang, voulu] of voulus.entries()) {
+      if (ici && ici !== voulu && ici !== tenu && ici.nextElementSibling === voulu && (voulu === tenu || voulus[rang + 1] !== ici)) {
+        // (C'est lui qui part plus loin, il y sera remis à son tour.)
+        ici.remove();
+        ici = voulu;
+      }
+      if (ici === voulu) ici = ici.nextElementSibling;
+      else lane.insertBefore(voulu, ici);
+    }
+  }
+  /**
+   * Les plans et les sons, chacun à sa place sur sa piste. Un élément reste tant que ce qu'il montre est pareil (`cle`), et ne
+   * change alors que de place : toute la bande se refaisait à chaque mouvement d'un plan tiré.
+   */
+  function poserLesPlans() {
+    const starts = planStarts(montage),
+      whole = span(),
+      gardes = new Map();
+    live.making = live.pop = live.drop = null;
+    if (live.plan && !beingMade(live.planOf)) {
+      live.plan.arreter();
+      live.plan = live.planOf = null;
+    }
+    // (0.6.169) Drawn again under a take carried: where it goes is shown again at the next move.
+    landing = '';
+    live.pieces = new Map();
+    // (0.6.459, Bobine Pro, B01) What paints the pictures and the wave of each take (paintPiece: all of them, and by the
+    // address of their film), the takes to create the head lights (sayTime), their models (sayModels).
+    live.paints = [];
+    live.films = new Map();
+    live.under = [];
+    live.pieceModels = new Map();
+    for (const { id, lane, layer, fin } of live.pistes) {
+      const pieces = [],
+        bars = [],
+        row = id === 'audio-2' ? 1 : 0,
+        items = id === 'plans' ? montage.plans : montage.sounds.filter(sound => (audioRows.rows.get(sound.id) ?? 0) === row);
+      items.forEach(item => {
+        // (While the start of a take is cut, the takes stay where they were: only that edge moves.)
+        const at = id !== 'plans' ? item.at : ghost?.starts.has(item.id) ? ghost.starts.get(item.id) + (ghost.id === item.id ? ghost.shift : 0) : starts[montage.plans.indexOf(item)],
+          todo = isTodo(item),
+          made = todo && Boolean(beingMade(item.id)),
+          // (A take to create that takes the place of the end of a video shows it, greyed, until it is made.)
+          record = recordOf(todo ? item.replaces?.source : item.source),
+          picture = id === 'plans' ? pictureOf(record) : '',
+          // (0.6.143) A take to create that goes on from the video before it: its continuation, drawn joined
+          // to it. (0.6.149) Only a suite does; one no longer joined to its video is drawn apart.
+          link = todo && id === 'plans' ? linkOf(montage, item.id, lengthOf) : null,
+          suite = todo && id === 'plans' && Boolean(item.todo.suite),
+          joined = suite && ['suite', 'last', 'wait'].includes(link?.kind),
+          state = todo ? stateOf(item.id) : '',
+          // (0.6.600, lot 5) A sound to create: « SON À CRÉER », its text, its length, in dashes.
+          soundTodo = id !== 'plans' && isSoundTodo(item),
+          // (0.6.459, Bobine Pro, B01) A sound: « PRISE 97 », its text in its title.
+          label =
+            soundTodo
+              ? state || 'Son à créer'
+              : id !== 'plans'
+              ? // (0.6.517) A sound brought from the computer: its name there (« pluie.mp3 »).
+                takeLabel(item.source) || (item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')
+              : todo
+                ? state || (item.replaces ? 'Sera remplacé' : suite ? '↳ Suite' : '')
+                : takeLabel(item.source) || 'Prise introuvable',
+          look = soundTodo
+            ? ' is-sound is-todo is-sound-todo' + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '')
+            : id !== 'plans' ? ' is-sound' : todo ? ' is-todo' + (item.replaces ? ' is-replacing' : '') + (suite ? ' is-suite' : '') + (writing?.id === item.id ? ' is-writing' : '') + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '') : '';
+        // Ce qu'il montre, sa place et sa longueur à part. Un plan qui se fait est redessiné à chaque fois : son métal s'y pose.
+        const parts = todo && id === 'plans' ? partsOf(item, limits(item)) : null,
+          cle = made
+            ? null
+            : JSON.stringify([
+                id,
+                { ...item, at: 0, from: 0, to: 0 },
+                ...[picture, Boolean(record), Boolean(record?.imported), label, look, id === 'plans' && aiLit(item.id)],
+                parts && [
+                  modelName(item),
+                  parts.count > 1 && parts,
+                  ['start', 'end'].map(side => item.photos?.[side] && [pictureOf(recordOf(item.photos[side])), Boolean(untaken(item, side))]),
+                  (item.todo.subjects ?? []).map((subject, place) => [pictureOf(recordOf(subject)), Boolean(subjectLeft(item, place))]),
+                ],
+              ]);
+        let garde = live.gardes.get(item.id);
+        if (!cle || garde?.cle !== cle) garde = { cle, ...faireLaPiece({ id, lane, item, at, record, todo, made, soundTodo, picture, label, look }) };
+        gardes.set(item.id, garde);
+        const { piece, vu, peint, modele } = garde;
+        Object.assign(vu, { at, item, record });
+        mettreEnPlace(garde, at, item, joined, whole);
+        pieces.push(piece);
+        // (0.6.153) Lit with its line and its photos: the take first, then them.
+        if (id === 'plans') live.pieces.set(item.id, [piece, ...(live.pins.get(item.id) ?? [])]);
+        if (peint) {
+          Object.assign(peint, { item, record });
+          live.paints.push(peint);
+          const film = filmKey(outputOf(item.source));
+          if (film) live.films.set(film, [...(live.films.get(film) ?? []), peint]);
+          paintPiece(peint);
+        }
+        if (modele) {
+          live.pieceModels.set(item.id, modele);
+          live.under.push({ piece, from: at, to: at + (item.to - item.from) });
+        }
+        // (Not over a take being made: nothing can be changed in it.)
+        if (chosen === item.id && !held && making?.id !== item.id) {
+          const bar = popOf(item, recordOf(item.source));
+          // (0.6.155) Centred above it, kept inside the track; over its photos, it goes into the take (fitBar).
+          bar.style.left = `clamp(var(--half), ${percent(at + (item.to - item.from) / 2)}, calc(100% - var(--half)))`;
+          // (0.6.158) Where it goes in a take too narrow for it between its places of photo: at its start.
+          bar.style.setProperty?.('--take', percent(at));
+          live.pop = { bar, id: item.id };
+          bars.push(bar);
+        }
+      });
+      ranger(lane, [...pieces, ...fin]);
+      layer.replaceChildren(...bars);
+    }
+    live.gardes = gardes;
+    live.remettreLeVide();
+  }
   /**
    * (0.6.149) The void of the takes (`lane`): a ghost of a take of 5 s follows the pointer in a hole,
    * a click lays it there (0.6.169: a simple one, his words of 21/11), a press pulled draws a take to
@@ -4091,7 +4214,7 @@ export function setupMontage({
    * in parts at the next step). Drawn takes stay where they are drawn and never go on from what is
    * around them (withTodoDrawn). Gives what a click there does: whether it laid one.
    */
-  function drawable(lane, timeAt) {
+  function drawable(lane) {
     // The side of its mark under the pointer: the height of a take of the track.
     const GHOST_SIDE = 'var(--bobine-take-height, 60px)',
       usual = TODO_LIMITS.usual,
@@ -4141,10 +4264,19 @@ export function setupMontage({
       return Math.round(from * 10) / 10;
     };
     const inVoid = target => target === lane || shade.contains?.(target);
-    if (drawing) show(drawing.from, drawing.to - drawing.from);
-    else hide();
-    lane.append(shade);
-    Object.assign(live, { shade, lane });
+    Object.assign(live, {
+      shade,
+      lane,
+      // (Remis à chaque changement : le plan qu'on dessine à son échelle, sinon rien jusqu'au prochain mouvement.)
+      remettreLeVide() {
+        delete shade.dataset.drawn;
+        if (drawing) show(drawing.from, drawing.to - drawing.from);
+        else hide();
+        live.hint.hidden = true;
+        live.ajout.style.left = `calc(${percent(total())} + ${empty ? 0 : GAP}px)`;
+        if (empty) live.ajout.style.width = `calc(${percent(usual)} - ${GAP}px)`;
+      },
+    });
     lane.onpointermove = event => {
       if (held || drawing || busy()) return;
       const time = timeAt(event, lane),
@@ -4255,7 +4387,7 @@ export function setupMontage({
    * vide, « + » après la dernière prise. Un clic (ou Entrée) pose une prise à créer de 5 s, réglée à gauche, le curseur
    * dans son texte.
    */
-  function addPlan(lane) {
+  function addPlan() {
     const empty = !montage.plans.length,
       control = button(
         'bobine-add-plan' + (empty ? ' is-first' : ''),
@@ -4271,9 +4403,7 @@ export function setupMontage({
         'plus',
         empty ? 'Premier plan : une prise à créer de 5 s, décrite à gauche' : 'Ajouter un plan à la fin : une prise à créer de 5 s, décrite à gauche',
       );
-    control.style.left = `calc(${percent(total())} + ${empty ? 0 : GAP}px)`;
-    if (empty) control.style.width = `calc(${percent(TODO_LIMITS.usual)} - ${GAP}px)`;
-    lane.append(control);
+    return (live.ajout = control);
   }
   /** A take to create laid at `from` seconds, `seconds` long, chosen: set in the panel of creation. */
   function drawn(from, seconds) {
@@ -4489,6 +4619,8 @@ export function setupMontage({
    * image while the hand moved: the takes waited where they were, then jumped once the hand stopped.
    */
   function slide(before) {
+    for (const motion of motions) motion.cancel?.();
+    motions.clear();
     if (!before?.places.size || before.span !== span() || before.zoom !== zoom) return void flights.clear();
     const at = now();
     for (const [key, flight] of flights) if (at - flight.since >= SLIDE) flights.delete(key);
@@ -4501,7 +4633,7 @@ export function setupMontage({
         if (!(box.width > 0)) return;
         if (was === undefined) {
           flights.delete(key);
-          if (!held) element.animate([{ opacity: 0, transform: 'scale(0.97)' }, { opacity: 1, transform: 'none' }], { duration: SLIDE, easing: SLIDING });
+          if (!held) enMouvement(element.animate([{ opacity: 0, transform: 'scale(0.97)' }, { opacity: 1, transform: 'none' }], { duration: SLIDE, easing: SLIDING }));
           return;
         }
         // (The take in the hand follows it as it goes; it slides only when it jumps, past a neighbour:
@@ -4516,7 +4648,7 @@ export function setupMontage({
         else if (Math.abs(to - was) > slack) flight = { from: was, to, since: at };
         if (!flight) return void flights.delete(key);
         flights.set(key, flight);
-        const motion = element.animate([{ transform: `translateX(${flight.from - to}px)` }, { transform: 'none' }], { duration: SLIDE, easing: SLIDING });
+        const motion = enMouvement(element.animate([{ transform: `translateX(${flight.from - to}px)` }, { transform: 'none' }], { duration: SLIDE, easing: SLIDING }));
         if (motion && at > flight.since) motion.currentTime = at - flight.since;
       });
     }
@@ -4529,18 +4661,18 @@ export function setupMontage({
     if (!root || !montage) return;
     if (!parts || !root.replaceChild) return draw();
     const focused = page?.document?.activeElement,
-      before = placesNow();
-    for (const [name, make] of [['timeline', timeline]]) {
-      const old = parts[name],
-        next = make();
+      before = placesNow(),
+      old = parts.timeline,
+      inside = Boolean(focused) && old.contains?.(focused),
+      next = timeline({ suivre: true });
+    if (next !== old) {
       root.replaceChild(next, old);
-      parts[name] = next;
-      // (0.6.463) Or in the new one: the box of the demand to Moodix AI goes from one « À créer » to the next, and the
-      // field taken off the page a moment lost the keys (the letters typed next went nowhere).
-      if (focused && (old.contains?.(focused) || next.contains?.(focused))) refocus(focused, next);
+      parts.timeline = next;
+      if (live.reel) live.reel.scrollLeft = scrolled;
+      paintFilms();
     }
-    if (live.reel) live.reel.scrollLeft = scrolled;
-    paintFilms();
+    // (Ce qui avait les touches a été refait, ou déplacé dans la piste : elles vont à ce qui est à sa place.)
+    if (inside && !(next.contains?.(focused) && page.document.activeElement === focused)) refocus(focused, next);
     slide(before);
     // (0.6.519) Its size fixed by the first video laid, free again once the last is taken away: said in its lists.
     if (live.format) sayFormat(live.format);
@@ -4884,6 +5016,9 @@ export function setupMontage({
     },
     get laneWidth() {
       return laneWidth;
+    },
+    get laneSide() {
+      return laneSide;
     },
     ...{ node, icon, button, page, api, live, busy, change, itemOf, lengthOf, recordOf, outputOf, pictureOf, span, total },
     ...{ longestFor, videoModels, workflowOf, modelFor, estimate, relist, argsOf, filmSize, tellElement, frameTo, takeFilm },
@@ -5276,6 +5411,7 @@ export function setupMontage({
       sourd = null;
       if (resized !== null) timers.clear(resized);
       resized = null;
+      taille?.disconnect();
       closeMenu();
       if (exporter?.menuOuvert) fermer(exporter.menuOuvert);
       exporter = null;

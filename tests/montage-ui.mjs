@@ -753,17 +753,17 @@ test('the volume of a sound stays in the hand while it is slid; let go, the time
   // What it says follows: its figure. (0.6.459, Bobine Pro, B01) The sound on its track says its length, no longer its
   // volume.
   assert.deepEqual([sound().volume, f.said('montage-pop-figure'), find(soundPieces(f)[0], 'montage-piece-length')[0].textContent, volume.style['--fill']], [0.4, ['40 %'], '30.00 s', '0.2']);
-  // Let go: drawn as it now is, the same bar keeps the keys.
+  // Let go: said as it now is, on the same timeline; the same bar keeps the keys.
   volume.focus();
   volume.onchange();
-  assert.notEqual(f.get('montage-timeline')[0], timeline);
+  assert.equal(f.get('montage-timeline')[0], timeline);
   assert.deepEqual([f.slider('Volume').value, f.focused()], ['40', f.slider('Volume')]);
   await f.later();
   assert.deepEqual([f.saves().length, f.saves()[0].body.montage.sounds[0].volume], [1, 0.4]);
 });
 
 test('the keys stay with the bobine: what is drawn again under the focus gets it back (0.6.138)', async () => {
-  // (A take clicked was drawn again and left the page with the focus: the next key went nowhere.)
+  // (A take clicked was drawn again and left the page with the focus: the next key went nowhere. It stays there now.)
   const f = await setup().open();
   for (const at of [0, 1, 2]) f.get('montage-take')[at].ondblclick();
   const plan = at => f.ui.state().montage.plans[at],
@@ -771,7 +771,7 @@ test('the keys stay with the bobine: what is drawn again under the focus gets it
     pressed = f.plans()[0];
   pressed.focus();
   pressed.onclick();
-  assert.notEqual(f.plans()[0], pressed);
+  assert.equal(f.plans()[0], pressed);
   assert.equal(f.focused(), f.plans()[0]);
   // Alt and an arrow, twice: the take goes on with the focus as it moves.
   for (const place of [1, 2]) {
@@ -830,6 +830,47 @@ test('a sound slides along its track, and stops on a cut of the bobine when it i
   // An image has one edge to pull: its length.
   f.get('montage-take')[2].ondblclick();
   assert.deepEqual(find(f.plans()[1], 'montage-grip').map(grip => grip.className), ['montage-grip is-end']);
+});
+
+test('seul ce qui bouge change : un plan tiré ou raccourci ne refait aucun autre élément de la bande', async () => {
+  const f = await setup().open();
+  for (const at of [0, 1, 2, 3]) f.get('montage-take')[at].ondblclick();
+  const parts = () => [f.get('montage-timeline')[0], ...f.lanes(), ...f.get('bobine-barre'), ...f.get('montage-ruler')],
+    named = () => new Map([...f.plans(), ...soundPieces(f)].map(piece => [piece.dataset.id, piece])),
+    before = [parts(), named(), f.get('montage-tick')],
+    same = () => {
+      assert.ok(parts().every((part, at) => part === before[0][at]));
+      assert.ok(f.get('montage-tick').every((tick, at) => tick === before[2][at]));
+      for (const [id, piece] of named()) assert.equal(piece, before[1].get(id), id);
+    },
+    [first, second] = f.ui.state().montage.plans.map(plan => plan.id);
+  // Tiré par-dessus le suivant : les deux changent de place, dans la bande aussi.
+  f.press(f.plans()[0], 10);
+  f.pointer.move(120);
+  same();
+  assert.deepEqual(f.plans().slice(0, 2).map(piece => piece.dataset.id), [second, first]);
+  assert.deepEqual(f.plans().map(piece => piece.style.left), f.ui.state().montage.plans.map(plan => pc(plan.at, 30)));
+  f.pointer.up();
+  // (Le son a suivi son plan : la bande montre 40 s, sa règle est redite.)
+  before[2] = f.get('montage-tick');
+  // Raccourci par son bord : sa largeur, sa longueur et sa bulle le disent, ce sont les mêmes éléments.
+  f.press(find(f.plans()[1], 'is-end')[0], 0);
+  f.pointer.move(-50);
+  same();
+  const kept = f.ui.state().montage.plans[1];
+  assert.deepEqual([kept.id, kept.to], [first, 3]);
+  assert.deepEqual([f.plans()[1].style.width, f.lengths()[1], f.plans()[1].title], [`calc(${pc(3, 40)} - 2px)`, '03.00 s', 'Prise 1 · 03.00 s']);
+  f.pointer.up();
+  // Repris : ses gestes partent d'où il est maintenant, pas d'où il a été fait.
+  f.press(find(f.plans()[1], 'is-end')[0], 0);
+  f.pointer.move(-50);
+  assert.equal(f.ui.state().montage.plans[1].to, 1);
+  f.pointer.up();
+  // Ce qu'il montre change (rempli, sans bandes) : lui seul est refait.
+  f.ui.select(first);
+  const again = named();
+  f.button('Remplir le cadre').onclick();
+  assert.deepEqual([...named()].filter(([id, piece]) => piece !== again.get(id)).map(([id]) => id), [first]);
 });
 
 test('(0.6.820) the time of the bobine aimed at tells the Studio, a take chosen or flown over does not', async () => {
