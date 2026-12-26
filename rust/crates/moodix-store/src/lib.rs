@@ -18,6 +18,8 @@
 //! - `changements` : ce que l'agent a changé sur le disque dans une conversation, gardé à côté d'elles pour le défaire.
 //! - `programmes` : les programmes que l'agent laisse tourner, leur sortie dans le dossier de leur conversation.
 //! - `lectures` : la même question posée à chaque fichier, une réponse par fichier, et le tableau qu'elles font.
+//! - `recherche` : retrouver une ancienne conversation par ses mots, et celles qu'un message semble reprendre.
+//! - `souvenirs` : ce que Moodix retient de ce que l'utilisateur dit, et ce qu'il en a rappelé au modèle dans chaque conversation.
 //! - `taches` : le plan de travail du modèle pendant un tour, gardé avec son dernier message.
 //!
 //! Dépend de `moodix-core`.
@@ -31,6 +33,7 @@ pub mod arrivees;
 mod base;
 pub mod bilan;
 pub mod changements;
+pub mod colle;
 pub mod compact;
 pub mod conversations;
 pub mod corbeille;
@@ -47,11 +50,13 @@ pub mod preferences;
 pub mod prises;
 pub mod programmes;
 pub mod projets;
+pub mod recherche;
 pub mod refaire;
 pub mod reglages;
 pub mod reprise;
 pub mod session_maj;
 pub mod sous_agents;
+pub mod souvenirs;
 pub mod suite;
 pub mod taches;
 pub mod texte;

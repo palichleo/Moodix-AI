@@ -93,6 +93,8 @@ pub struct Interieur {
     pub programmes: moodix_outils::programmes::Programmes,
     /// Les lectures qui avancent : la même question posée à chaque fichier.
     pub lectures_en_fond: crate::routes::lectures::Suivies,
+    /// Un message de plus à lire pour la mémoire, ou un modèle qui peut le lire.
+    pub a_retenir: crate::routes::memoire::Reveil,
     /// Les résultats de créations que leur conversation attend de recevoir, une réponse s'y faisant.
     pub(crate) arrives: Arc<crate::routes::traces::arrives::Arrives>,
 }

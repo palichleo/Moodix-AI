@@ -807,6 +807,7 @@ fn envoyer_emplacements(etat: &Etat) {
         "donnees": e.donnees,
         "modeles": e.modeles,
         "besoin": taille_en_mots(besoin),
+        "dictee": taille_en_mots(crate::parcours::POIDS_DICTEE),
         "refuse": refuse,
         "disque": montre.map(|(disque, besoin_ici, libre, total)| json!({
             "nom": disque,

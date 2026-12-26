@@ -134,6 +134,8 @@ pub struct Etape {
     pub web: Option<crate::web::PageLue>,
     /// La recherche sur le web (genre `cherche` seulement : l'outil `websearch`).
     pub recherche: Option<crate::web::Recherche>,
+    /// Les anciennes conversations trouvées (genre `cherche`) ou celle lue (genre `lit`) : l'outil `recall`.
+    pub anciennes: Option<crate::recherche::vues::Anciennes>,
     /// La maquette montrée (genre `montre` seulement : l'outil `preview`).
     pub apercu: Option<crate::apercus::vue::Vue>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait ; rien : elle l'a fait.
@@ -163,6 +165,7 @@ impl Etape {
             compact: None,
             web: None,
             recherche: None,
+            anciennes: None,
             apercu: None,
             issue: None,
             code: None,
@@ -232,6 +235,12 @@ impl Etape {
         self
     }
 
+    /// Avec les anciennes conversations trouvées ou lue ; laissées de côté pour une étape d'un autre genre.
+    pub fn avec_anciennes(mut self, anciennes: Option<crate::recherche::vues::Anciennes>) -> Etape {
+        self.anciennes = anciennes.filter(|anciennes| anciennes.genre() == self.genre);
+        self
+    }
+
     /// Avec la maquette montrée ; laissée de côté pour une étape d'un autre genre.
     pub fn avec_apercu(mut self, apercu: Option<crate::apercus::vue::Vue>) -> Etape {
         self.apercu = apercu.filter(|_| self.genre == Genre::Montre);
@@ -249,6 +258,10 @@ impl Etape {
         }
         if let (Some(recherche), Some(objet)) = (&self.recherche, json.as_object_mut()) {
             objet.insert("recherche".into(), recherche.json());
+        }
+        if let (Some(anciennes), Some(objet)) = (&self.anciennes, json.as_object_mut()) {
+            let (champ, valeur) = anciennes.champ();
+            objet.insert(champ.into(), valeur);
         }
         if let (Some(apercu), Some(objet)) = (&self.apercu, json.as_object_mut()) {
             objet.insert("apercu".into(), apercu.json());
@@ -285,6 +298,7 @@ impl Etape {
         let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
         let web = valeur.get("web").and_then(crate::web::PageLue::lire);
         let recherche = valeur.get("recherche").and_then(crate::web::Recherche::lire);
+        let anciennes = crate::recherche::vues::Anciennes::lire(valeur);
         let apercu = valeur.get("apercu").and_then(crate::apercus::vue::Vue::lire);
         let issue = valeur.get("issue").and_then(Value::as_str).and_then(Issue::depuis);
         let code = valeur
@@ -308,6 +322,7 @@ impl Etape {
                 .avec_compact(compact)
                 .avec_web(web)
                 .avec_recherche(recherche)
+                .avec_anciennes(anciennes)
                 .avec_apercu(apercu)
                 .avec_issue(issue, code)
                 .avec_appel(appel)

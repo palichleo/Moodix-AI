@@ -1046,6 +1046,9 @@ pub async fn au_lancement(etat: &Etat) {
             crate::routes::systeme::dire_statut(&lui);
             // Ouvert ou fermé : la carte où la prochaine création se fera n'est plus la même (deux cartes ou plus).
             let chat = lui.moteurs.chat.etat_seul();
+            if chat != avant && chat == EtatModele::Ready {
+                lui.a_retenir.sonner();
+            }
             if chat != avant && matches!(chat, EtatModele::Ready | EtatModele::Stopped) {
                 let cartes = lui.moteurs.cartes.clone();
                 tokio::spawn(async move { cartes.suivre_le_chat().await });

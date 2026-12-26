@@ -70,6 +70,20 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     // Une lecture porte sur les fichiers de cet ordinateur, et la conversation reprise n'en a pas.
     ("lectures", None),
     ("fichiers_lus", None),
+    // L'ancien Moodix ne retenait rien.
+    ("souvenirs", None),
+    ("rappels", None),
+    ("a_retenir", None),
+    // Les passages des conversations reprises s'écrivent à la fin, avec leurs numéros d'ici.
+    ("passages", None),
+    ("passages_a_faire", None),
+    ("passages_mots", None),
+    ("passages_mots_config", None),
+    ("passages_mots_content", None),
+    ("passages_mots_data", None),
+    ("passages_mots_docsize", None),
+    ("passages_mots_idx", None),
+    ("indices", None),
 ];
 
 /// Ce qui est nouveau, calculé avant tout ajout : `nouvelles_<parent>` tient les clés absentes de la base vivante.
@@ -159,6 +173,7 @@ fn ajouter(connexion: &mut Connection, chemin: &Path) -> Result<(), Probleme> {
                 .execute_batch(&format!("DROP TABLE temp.nouvelles_{parent};"))
                 .sql()?;
         }
+        crate::recherche::index::inscrire_ce_qui_manque(&transaction)?;
         transaction.commit().sql()
     })();
     let detache = connexion.execute("DETACH DATABASE r", []).sql();

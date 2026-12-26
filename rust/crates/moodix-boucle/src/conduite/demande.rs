@@ -4,7 +4,9 @@
 use serde_json::{Map, Value, json};
 
 use super::Conduite;
+use crate::anciennes::avec_les_indices;
 use crate::tour::Compteurs;
+use moodix_agent::compaction::vue::vue;
 use moodix_agent::corps::LECTURES_PAR_TOUR;
 use moodix_agent::reflexion::Reflexion;
 use moodix_agent::transcription;
@@ -32,12 +34,21 @@ impl Conduite {
     ) -> Value {
         let donnees = self.donnees();
         let consignes = self.consignes.clone().unwrap_or_default();
+        let transcrits = |vus: &[Value]| transcription::messages_de_la_page(vus, Some(&consignes), false, "");
+        // Ce qui a été rappelé avec un message se lit à sa fin, à chaque passage, puis son indice ; l'application, elle, lit ce
+        // que l'utilisateur a écrit.
+        let mut portes = messages.to_vec();
+        let rappele = moodix_agent::rappels::poser_sur_les_messages(&mut portes, &self.rappels);
         // Ce que le modèle relit : la conversation, allégée là où elle l'a été (identique sinon).
-        let vus = moodix_agent::compaction::vue::vue(messages);
+        let vus = vue(&avec_les_indices(&portes, &self.memoire.indices));
         let mut demande = Map::new();
         if moodix_agent::compaction::niveau_quatre::dernier_resume(messages).is_some() {
             demande.insert(moodix_agent::corps::ENTIERE.into(), json!(messages));
+        } else if rappele || !self.memoire.indices.is_empty() {
+            let ecrits = transcrits(&vue(messages));
+            demande.insert(moodix_agent::corps::ENTIERE.into(), Value::Array(ecrits));
         }
+        moodix_agent::rappels::confier(&mut demande, &self.rappels);
         // Les consignes d'un sous-agent sont celles de l'agent et de son genre, ajoutées avec ses outils
         // (`agent::ajouter`) : rien de celles de la création.
         let messages = if self.famille.is_some() {
@@ -46,7 +57,7 @@ impl Conduite {
             tous.extend(vus.iter().cloned());
             tous
         } else {
-            transcription::messages_de_la_page(&vus, Some(&consignes), false, "")
+            transcrits(&vus)
         };
         demande.insert("messages".into(), Value::Array(messages));
         // Un modèle distant a sa propre force (celle de sa connexion) : le niveau du modèle local ne le concerne pas.
@@ -101,7 +112,7 @@ impl Conduite {
         let Some(budget) = budget else {
             return LECTURES_PAR_TOUR;
         };
-        let relus = moodix_agent::compaction::vue::vue(&self.messages);
+        let relus = vue(&self.messages);
         let estimation = moodix_agent::compaction::estimation::messages(&relus);
         let taille = self.suivi.corrige(estimation) + self.suivi.fixe();
         let image = self

@@ -2,6 +2,7 @@
  * Les images et les vidéos jointes à un message : leurs vignettes, leur « #ref », leur copie gardée au départ.
  */
 import { isVideo } from '../../chat-videos.mjs';
+import { suiviDesColles } from './colles.mjs';
 import { dataBlob } from '../../images.mjs';
 import { imageReference, taper, withoutReference, withReference } from '../../reference-tokens.mjs';
 import { rememberCopy } from '../../session-copies.mjs';
@@ -23,6 +24,7 @@ export function userContent(text, images) {
 
 export function piecesJointes(moodix) {
   const { $, state, node, icon, api, notice, prepareImages, updateControls, busyHere } = moodix;
+  const colles = suiviDesColles();
   /** « Retirer » : la pièce `index` de `state[liste]` quitte le message, son « #ref » aussi. Elle reste dans le projet. */
   function retirer(nom, liste, index, reference) {
     const bouton = node('button');
@@ -183,6 +185,7 @@ export function piecesJointes(moodix) {
       event.target.value = '';
       addFiles(files);
     };
+    colles.ecouter($('prompt'));
     $('prompt').onpaste = event => {
       // Cells of Excel (a paragraph of Word) come with a picture of themselves: their text is what is pasted, the
       // picture is not joined as a reference in its place (0.6.331). A picture alone (a screenshot) still is.
@@ -212,5 +215,5 @@ export function piecesJointes(moodix) {
     for (const sorte of ['dragover', 'drop'])
       document.addEventListener(sorte, event => texteDansUneSaisie(event) || event.preventDefault());
   }
-  return { addFiles, renderAttachments, writeReference, storeAttachments, ecouterLesFichiers };
+  return { addFiles, renderAttachments, writeReference, storeAttachments, ecouterLesFichiers, colles };
 }

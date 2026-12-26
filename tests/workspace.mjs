@@ -15,6 +15,7 @@ test('la puce dit le dossier, et le menu chaque accord retenu', () => {
   assert.equal(accordDit({ genre: 'site', commande: 'docs.rs' }), 'Pages de docs.rs');
   assert.equal(accordDit({ genre: 'site', commande: '' }), '');
   assert.equal(accordDit({ genre: 'recherche', commande: '' }), 'Chercher sur le web');
+  assert.equal(accordDit({ genre: 'conversations', commande: '' }), 'Chercher dans vos conversations');
   assert.equal(accordDit({ genre: 'inconnu' }), '');
 });
 

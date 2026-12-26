@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tokio::task::AbortHandle;
 
-use super::connexions::hote_de;
+use super::connexions::{hote_de, mot_d_effort};
 use super::flux::{self, Flux, Morceau};
 use super::js::{chaine, court, entier_sur, lire_json, plusieurs_appels, texte_du_contenu, vrai, vrai_de};
 use super::reseau::{self, LecteurSse, Lu, TRENTE_SECONDES};
@@ -1268,9 +1268,7 @@ impl CompteChatGpt {
                         | Value::Array(_)
                         | Value::Object(_)) => autre.get("effort").and_then(Value::as_str),
                     })
-                    .filter(|niveau| {
-                        (1..=16).contains(&niveau.len()) && niveau.bytes().all(|octet| octet.is_ascii_lowercase())
-                    })
+                    .filter(|niveau| mot_d_effort(niveau))
                     .map(str::to_string)
                     .collect();
                 let vision = match element.get("input_modalities") {

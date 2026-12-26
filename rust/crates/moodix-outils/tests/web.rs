@@ -161,7 +161,11 @@ async fn lire(boite: &Boite, arguments: Value, accord: &dyn Accord) -> (Rendu, b
 async fn texte(boite: &Boite, arguments: Value, accord: &dyn Accord) -> String {
     match lire(boite, arguments, accord).await.0 {
         Rendu::Texte(texte) => texte,
-        Rendu::Image { .. } | Rendu::Commande { .. } | Rendu::Ecriture { .. } | Rendu::Apercu { .. } => {
+        Rendu::Image { .. }
+        | Rendu::Commande { .. }
+        | Rendu::Ecriture { .. }
+        | Rendu::Conversations { .. }
+        | Rendu::Apercu { .. } => {
             panic!("pas un texte")
         }
     }
@@ -532,7 +536,11 @@ async fn chercher(boite: &Boite, requete: &str, accord: &dyn Accord) -> (String,
         .unwrap();
     match sortie.rendu {
         Rendu::Texte(texte) => (texte, sortie.echoue),
-        Rendu::Image { .. } | Rendu::Commande { .. } | Rendu::Ecriture { .. } | Rendu::Apercu { .. } => {
+        Rendu::Image { .. }
+        | Rendu::Commande { .. }
+        | Rendu::Ecriture { .. }
+        | Rendu::Conversations { .. }
+        | Rendu::Apercu { .. } => {
             panic!("pas un texte")
         }
     }

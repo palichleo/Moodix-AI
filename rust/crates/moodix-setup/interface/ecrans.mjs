@@ -86,7 +86,7 @@ export const ECRANS = {
           dossier(T.programme, 'programme'),
           dossier(T.donnees, 'donnees'),
           dossier(T.modeles, 'modeles'),
-          reglage(T.dictee, 'dictee', T.dicteeDetail, dictee => envoyer({ type: 'place', dictee })),
+          reglage(T.dictee, 'dictee', l.dictee, dictee => envoyer({ type: 'place', dictee })),
           etat.depart?.bureau && reglage(T.raccourci, 'bureau'),
           ancien,
           etat.creation && !etat.creation.oui && rang({ nom: T.creation, dessous: etat.creation.detail, classe: 'pale' }),

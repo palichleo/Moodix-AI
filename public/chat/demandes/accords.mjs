@@ -30,6 +30,9 @@ export function titreDe(demande) {
       return 'Autoriser la lecture de cette page ?';
     case 'recherche':
       return 'Autoriser cette recherche ?';
+    // Chercher dans vos conversations, ou en ouvrir une : le serveur dit ses phrases (titre, pourquoi, toujoursDit).
+    case 'conversations':
+      return String(demande.titre ?? '');
     case 'envoi':
       return 'Autoriser l’envoi de ces fichiers ?';
     case 'lecture':
@@ -60,7 +63,9 @@ export function objetDe(demande) {
   if (demande.genre === 'envoi') return envoiDit(demande);
   // D'une page, l'adresse entière : le site seul ne dit pas ce qui est lu.
   const objet = String((demande.genre === 'web' && demande.adresse) || demande.detail || '').replace(/\s+$/, '');
-  return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: demande.genre !== 'recherche' };
+  const conversations = demande.genre === 'conversations',
+    verbe = conversations ? (demande.ouvre ? 'Lire' : 'Chercher') : (VERBES[demande.genre] ?? 'Écrire');
+  return { verbe, lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: !conversations && demande.genre !== 'recherche' };
 }
 
 /**
@@ -79,6 +84,7 @@ function raisonDite(demande) {
   if (demande.continue === true) return [raisonDite({ ...demande, continue: false }), 'Continuera après la réponse, jusqu’à ce que vous l’arrêtiez.'].filter(Boolean).join(' ');
   if (demande.kind === 'continuer') return `Moodix a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
   if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
+  if (demande.genre === 'conversations') return String(demande.pourquoi ?? '');
   switch (demande.raison) {
     case 'commande':
       // (Quand le serveur ne voit pas d'effacement, il peut y en avoir un : rien ne dit le contraire.)
@@ -113,6 +119,7 @@ export function phraseDe(demande) {
 
 /** Ce que « Toujours autoriser » retiendrait, d'après le serveur ; '' : il n'y en a pas. */
 export function toujoursDit(demande) {
+  if (demande.genre === 'conversations') return String(demande.toujoursDit ?? '');
   switch (demande.toujours) {
     case 'commande': {
       const { lignes } = objetDe(demande);

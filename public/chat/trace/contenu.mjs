@@ -7,6 +7,9 @@
  *   jauge     `{compact, vivante}`                   un allègement de la conversation
  *   image     `{image, legende}`                     une image regardée
  *   cle       `{}`                                   la limite gratuite d'Exa : où mettre sa clé
+ *   rappel    `{souvenirs}`                          ce que le modèle savait en commençant
+ *   souvenir  `{etape}`                              un souvenir retenu : d'où il vient, et ses gestes
+ *   conversations `{conversations}`                  vos anciennes conversations retrouvées, chacune son passage
  *   attente   `{appel}`                              le contenu est au serveur, à lire
  * Le texte est celui que le modèle a lu ; seules les phrases que Moodix y ajoute pour lui sont dites en français.
  */
@@ -193,6 +196,8 @@ function recherche({ recherche: faite, contenu }) {
       }));
   return sites.length ? [{ sorte: 'sites', sites }] : [];
 }
+/** Une recherche dans vos conversations, ou la lecture de l'une d'elles, qui a rapporté de quoi les montrer. */
+export const aSesConversations = etape => Boolean(!etape.issue && (etape.conversations || etape.conversation));
 /** Une page ou une recherche ratée : sa raison, puis l'erreur exacte que le modèle a lue. */
 const ratee = erreur => [{ sorte: 'prose', paragraphes: [raisonDite(erreur) + '.'] }, enErreur(erreur)];
 
@@ -201,6 +206,13 @@ const ratee = erreur => [{ sorte: 'prose', paragraphes: [raisonDite(erreur) + '.
  * se fait encore) se lit au serveur.
  */
 export function contenuDit(etape) {
+  // Tout est déjà dans l'étape : rien à lire au serveur.
+  if (etape.genre === 'rappelle') return [{ sorte: 'rappel', souvenirs: etape.souvenirs }];
+  if (etape.genre === 'retient') return [{ sorte: 'souvenir', etape }];
+  if (aSesConversations(etape)) {
+    const conversations = etape.conversations ?? [etape.conversation];
+    return conversations.length ? [{ sorte: 'conversations', conversations }] : [];
+  }
   if (etape.issue === 'refuse' || !DEDANS[etape.genre]) return [];
   const blocs = DEDANS[etape.genre](etape);
   if (etape.contenu || !etape.appel || etape.vivante) return blocs;

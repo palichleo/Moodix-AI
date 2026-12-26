@@ -47,6 +47,7 @@ impl Conduite {
             }
             // Ce que l'utilisateur a écrit pendant la réponse part avant la prochaine réponse du modèle.
             self.livrer().await?;
+            self.chercher_l_indice().await;
             if self.suite_a_taire() {
                 self.silencieux = true;
             }
@@ -66,6 +67,7 @@ impl Conduite {
             // Ce que l'allègement sait de cette conversation vaut pour ce modèle. Le moteur relit tout de toute façon
             // (rythme continu) : ce qui ne fait rien perdre est retiré avant chaque passage.
             self.suivi.pour(&vue.nom);
+            self.rappeler(vue.fenetre).await;
             if self.suivi.continu() {
                 self.nettoyer();
             }
@@ -75,6 +77,7 @@ impl Conduite {
             let muet = self.silencieux || briefing || sans_reflexion;
             let reflechit = !muet && !distant && self.donnees().demande.thinking.reflechit();
             self.changer(|d| {
+                d.dehors = vue.fournisseur.dehors().to_string();
                 d.compteurs.sans_reflexion = false;
                 d.texte.clear();
                 d.raisonnement.clear();

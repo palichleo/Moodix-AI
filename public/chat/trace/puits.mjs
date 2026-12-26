@@ -4,6 +4,8 @@
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { jauge } from './jauge.mjs';
+import { conversationsRetrouvees } from './retrouve.mjs';
+import { rappel, souvenir } from './souvenir.mjs';
 import { enLigne } from './web.mjs';
 
 const auBas = element => element.scrollHeight - element.scrollTop - element.clientHeight < 4;
@@ -69,6 +71,9 @@ const DESSINS = {
     },
   },
   jauge: { faire: jauge },
+  rappel,
+  souvenir,
+  conversations: conversationsRetrouvees,
   image: {
     faire({ image, legende }) {
       return noeud('div', { classe: 'image-lue' }, noeud('img', { src: image.view || image.image_url?.url, alt: legende, decoding: 'async' }));

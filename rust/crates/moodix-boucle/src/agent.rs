@@ -8,6 +8,7 @@
 use serde_json::{Value, json};
 
 use moodix_core::Code;
+use moodix_outils::anciennes;
 use moodix_outils::apercu::Aveugle;
 use moodix_outils::{Boite, FinDeCommande, Rendu};
 use moodix_store::apercus::vue::{Etat, Gardee, Vue};
@@ -27,7 +28,9 @@ pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) 
             liste.extend(outils.iter().cloned());
         }
         objet.insert("tool_choice".into(), json!("auto"));
-        objet.insert("parallel_tool_calls".into(), json!(true));
+        // `recall` seul, l'Agent éteint : ce que la création permet ne change pas.
+        let plusieurs = !crate::anciennes::lui_seul(boite);
+        objet.insert("parallel_tool_calls".into(), json!(plusieurs));
         if !boite.consignes().is_empty()
             && let Some(systeme) = objet
                 .get_mut("messages")
@@ -110,13 +113,33 @@ pub fn vise(boite: &Boite, nom: &str, ecrit: &str) -> String {
 pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
         "read" | "webfetch" => Some(Genre::Lit),
-        "glob" | "grep" | "websearch" => Some(Genre::Cherche),
+        "glob" | "grep" | "websearch" | "recall" => Some(Genre::Cherche),
         "write" | "edit" | "move" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
         "preview" => Some(Genre::Montre),
         "stop_program" => Some(Genre::Arrete),
         _ => None,
     }
+}
+
+/// L'étape de l'appel `outil(ecrit)` : `recall` cherche, ou lit la conversation qu'il ouvre.
+pub fn genre_de_l_appel(outil: &str, ecrit: &str) -> Option<Genre> {
+    let ouvre =
+        || moodix_outils::arguments::lire(ecrit).is_ok_and(|saisis| saisis.get("open").is_some_and(|n| !n.is_null()));
+    if outil == anciennes::NOM && ouvre() {
+        return Some(Genre::Lit);
+    }
+    genre(outil)
+}
+
+/// Le résumé de l'étape d'un appel fait : ce qu'il visait, ou le nom de la conversation qu'il a ouverte.
+pub fn resume(sortie: &moodix_outils::Sortie) -> &str {
+    if let Rendu::Conversations { titre, .. } = &sortie.rendu
+        && !titre.is_empty()
+    {
+        return titre;
+    }
+    &sortie.detail
 }
 
 /// Un appel de `outil` ne fait que lire : ceux qui se suivent dans une réponse se font ensemble.
@@ -154,7 +177,11 @@ pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
             }
             page.extrait = Some(corps.to_string());
         }
-        Rendu::Image { .. } | Rendu::Commande { .. } | Rendu::Ecriture { .. } | Rendu::Apercu { .. } => {}
+        Rendu::Image { .. }
+        | Rendu::Commande { .. }
+        | Rendu::Ecriture { .. }
+        | Rendu::Conversations { .. }
+        | Rendu::Apercu { .. } => {}
     }
     page.tenue()
 }
@@ -171,7 +198,11 @@ pub fn issue(rendu: &Rendu, echoue: bool, refuse: bool) -> Option<(Issue, Option
             FinDeCommande::Code(code) => Some((Issue::Echec, *code)),
             FinDeCommande::Delai => Some((Issue::Delai, None)),
         },
-        Rendu::Texte(_) | Rendu::Ecriture { .. } | Rendu::Image { .. } | Rendu::Apercu { .. } => None,
+        Rendu::Texte(_)
+        | Rendu::Ecriture { .. }
+        | Rendu::Image { .. }
+        | Rendu::Conversations { .. }
+        | Rendu::Apercu { .. } => None,
     }
 }
 

@@ -19,6 +19,7 @@ export function demarrage(moodix) {
   /** Ce que le serveur dit des projets, des conversations et des réponses, d'où qu'elles viennent. */
   function ecouterLesConversations() {
     state.fil.ecouter('projets', ({ projects }) => moodix.projectUI.recevoir(projects));
+    state.fil.ecouter('memoire', evenement => moodix.memoireUI.recevoir(evenement));
     state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace, retire, toutes, projet }) => {
       // Tout l'historique mis à la corbeille d'une autre fenêtre : les onglets qui ne sont pas à l'écran partent avec lui.
       if (toutes) {

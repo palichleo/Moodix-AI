@@ -4,6 +4,7 @@
 import { withVideos } from '../../chat-videos.mjs';
 import { thinkingLevel } from '../../model-choice.mjs';
 import { copiesDe } from '../../tours.mjs';
+import { textesColles } from './colles.mjs';
 import { userContent } from './joindre.mjs';
 
 export function dicteeDuChat(moodix) {
@@ -60,7 +61,9 @@ export function dicteeDuChat(moodix) {
     void (async () => {
       try {
         const content = userContent(withVideos(sent.text, videos), await storeAttachments(images, id)),
-          message = { role: 'user', content };
+          colle = moodix.colles?.prendre(sent.text, sent.text) ?? [],
+          message = { role: 'user', content, ...(colle.length ? { colle } : {}) };
+        sent.colles = textesColles(sent.text, colle);
         const read = await (
           await api('tours', {
             conversationId: id,

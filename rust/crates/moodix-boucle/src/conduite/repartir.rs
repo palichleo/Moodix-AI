@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Boucle, Services, remise, sous_agents, suite};
+use super::{Boucle, Services, memoire, remise, sous_agents, suite};
 use crate::changements::note::est_une_note;
 use moodix_agent::transcription::appels_fermes;
 use moodix_core::evenements::Genre as GenreEvenement;
@@ -154,7 +154,8 @@ impl Boucle {
             }
         };
         sous_agents::suivre(&vivants, &conversation, &restent);
-        Ok(json!({ "id": conversation, "messages": super::a_garder(&restent), "revision": revision }))
+        let messages = memoire::avec_les_etapes(&self.services.base, &conversation, super::a_garder(&restent)).await;
+        Ok(json!({ "id": conversation, "messages": messages, "revision": revision }))
     }
 
     /// Écrit la conversation, le dit aux pages ouvertes, et rend sa révision.

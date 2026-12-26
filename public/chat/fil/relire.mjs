@@ -4,6 +4,8 @@
 import { splitVideos } from '../../chat-videos.mjs';
 import { noeud } from '../../composants/noeud.mjs';
 import { placeDuFil, remettreLaPlace } from '../../fenetre/reprise.mjs';
+import { rangDe } from '../../memoire/fil.mjs';
+import { textesColles } from '../saisie/colles.mjs';
 import { imageReference } from '../../reference-tokens.mjs';
 import { aboutTakes, callNote, isCreation, ouvreUnTour, spokenText, STUDIO_LINE } from '../../transcript.mjs';
 import { estUneLecture } from '../lectures.mjs';
@@ -11,17 +13,19 @@ import { estUnSousAgent, resultatDe } from '../sous-agents.mjs';
 import { tourGarde } from '../trace/appels.mjs';
 
 export function savedUser(message) {
-  if (typeof message.content === 'string') return { ...splitVideos(message.content), images: [] };
+  // Ce qui y avait été collé, lu sur son texte tel qu'il est gardé : « Modifier » le remet dans la saisie.
+  const colles = brut => (message.colle?.length ? { colles: textesColles(brut, message.colle) } : {});
+  if (typeof message.content === 'string') return { ...splitVideos(message.content), images: [], ...colles(message.content) };
+  const texte = message.content
+    .filter(part => part.type === 'text')
+    .map(part => part.text)
+    .join('\n')
+    // What userContent writes for pictures alone, for the model (0.6.338): read back as words of the user,
+    // it was in the bubble that showed the picture alone, and in the box after « Modifier ».
+    .replace(/^Décris les images\.$/, '');
   return {
-    ...splitVideos(
-      message.content
-        .filter(part => part.type === 'text')
-        .map(part => part.text)
-        .join('\n')
-        // What userContent writes for pictures alone, for the model (0.6.338): read back as words of the user,
-        // it was in the bubble that showed the picture alone, and in the box after « Modifier ».
-        .replace(/^Décris les images\.$/, ''),
-    ),
+    ...splitVideos(texte),
+    ...colles(texte),
     images: message.content
       .filter(part => part.type === 'image_url')
       .map((part, index) => ({
@@ -74,7 +78,11 @@ export function relecture(moodix) {
         } else {
           const view = assistantMessage(reply, { aLaMain });
           // Tout ce que la conversation garde de ce tour : sa ligne et sa trace, telles qu'elles étaient à sa fin.
-          if (!reply) view.trace.relire(tourGarde(messages, index));
+          if (!reply) {
+            view.trace.relire(tourGarde(messages, index));
+            // La place du message auquel elle répond : c'est par elle que ses souvenirs la retrouvent.
+            view.trace.situer?.(rangDe(messages, messages.findLastIndex((autre, i) => i < index && ouvreUnTour(autre, i, messages))));
+          }
           reply = view;
           views.set(index, view);
           // A call the model wrote as text is not shown, as while a reply arrives.

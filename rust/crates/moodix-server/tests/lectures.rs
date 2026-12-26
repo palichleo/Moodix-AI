@@ -132,6 +132,10 @@ async fn faux_modele(vu: Partage) -> String {
                     }
                     let corps = json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": "Mes notes" } }] });
                     (200, "application/json", corps.to_string())
+                } else if consigne.starts_with("You keep the memory of Moodix") {
+                    let rien = json!({ "role": "assistant", "content": "{\"keep\": []}" });
+                    let corps = json!({ "choices": [{ "index": 0, "message": rien }] });
+                    (200, "application/json", corps.to_string())
                 } else if messages.is_empty() {
                     (
                         200,

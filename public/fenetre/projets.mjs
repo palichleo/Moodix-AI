@@ -17,6 +17,7 @@
  *   ouverte(id), ouvrir(id), commencer(projet), tenu(), refus()   refus : pourquoi rien ne se déplace ni ne se supprime
  *   creer(nom), nommerProjet(id, nom), supprimerProjet(id), enProjet(dossier)
  *   nommer(id, nom), deplacer(id, projet), supprimer(id), numeros(id, projet)   numeros : la phrase, ou ''
+ *   chercher(mots)       [{ conversation, extrait: [[texte, trouvé]] }]     dans ce qui a été dit ; sans lui, les noms seuls
  *   dire(texte), montre()
  */
 import { bouton, boutonIcone } from '../composants/bouton.mjs';
@@ -26,6 +27,7 @@ import { eteindre, eteint, icone, noeud } from '../composants/noeud.mjs';
 import { basculer, fermer, ouvertIci, panneau } from '../composants/panneau.mjs';
 import { signe } from '../composants/signe.mjs';
 import { wholeWhenCut } from '../help-tips.mjs';
+import { rechercheDite } from './recherche-dite.mjs';
 import { surPlace } from './surplace.mjs';
 
 /** Les conversations montrées sous un projet, avant « Voir les autres ». */
@@ -53,13 +55,22 @@ export function montrees(conversations, { tout = false, ouverte = () => false } 
 
 /**
  * Chaque projet et celles de ses conversations dont le nom contient `cherche` (déjà sans accents ; vide : toutes).
- * `toutes` : la recherche en trouve assez peu pour les montrer sans « Voir les autres ».
+ * `toutes` : la recherche en trouve assez peu pour les montrer sans « Voir les autres ». `dites` : les conversations où
+ * cela a été dit, la meilleure d'abord ; celles que leur nom ne montrait pas vont `apres`, et les projets qu'elles seules
+ * amènent sous les autres : une réponse qui arrive ne déplace pas une ligne déjà lue.
  */
-export function trouver(projets, conversationsDe, cherche) {
+export function trouver(projets, conversationsDe, cherche, dites = []) {
+  const rang = new Map(dites.map((id, place) => [id, place]));
   const groupes = projets.map(un => {
     const siennes = conversationsDe(un.id);
-    return { un, trouvees: cherche ? siennes.filter(une => nu(une.nom).includes(cherche)) : siennes };
+    if (!cherche) return { un, trouvees: siennes, apres: [] };
+    return {
+      un,
+      trouvees: siennes.filter(une => nu(une.nom).includes(cherche)),
+      apres: siennes.filter(une => rang.has(une.id) && !nu(une.nom).includes(cherche)).sort((a, b) => rang.get(a.id) - rang.get(b.id)),
+    };
   });
+  if (cherche) groupes.sort((a, b) => Number(!a.trouvees.length) - Number(!b.trouvees.length));
   return { groupes, toutes: Boolean(cherche) && groupes.reduce((somme, { trouvees }) => somme + trouvees.length, 0) <= TROUVEES };
 }
 
@@ -107,6 +118,10 @@ export function poserProjets(hote) {
         action: async () => {
           eteindre(garder, 'En cours');
           eteindre(oui, 'En cours');
+          // Sa place parmi les lignes de sa sorte, avant qu'elle parte.
+          const sorte = cle.startsWith('p:') ? 'projet' : 'une',
+            avant = [...vu.liste.querySelectorAll('.projets-ligne')],
+            place = avant.slice(0, avant.indexOf(rang)).filter(une => une.classList.contains(sorte)).length;
           try {
             await action();
           } catch (erreur) {
@@ -115,6 +130,11 @@ export function poserProjets(hote) {
           if (!vu) return;
           vu.question = null;
           dessiner(cle);
+          // Partie avec ce qu'elle nommait : le clavier passe à celle qui prend sa place, sinon à la dernière.
+          const lignes = [...vu.liste.querySelectorAll('.projets-ligne')];
+          if (lignes.some(une => une.dataset.cle === cle)) return;
+          const memes = lignes.filter(une => une.classList.contains(sorte));
+          dessiner((memes[place] ?? memes.at(-1))?.dataset.cle);
         },
       }),
       rang = ligne(cle, 'projets-question', noeud('span', { texte }), garder, oui);
@@ -181,13 +201,15 @@ export function poserProjets(hote) {
     );
     return rang;
   }
-  function conversation(une) {
+  /** `extrait` : le passage où les mots cherchés ont été dits, en morceaux `[texte, trouvé]`. */
+  function conversation(une, extrait) {
     const cle = 'c:' + une.id;
     const autre = speciale(cle);
     if (autre) return autre;
     const ouverte = hote.ouverte(une.id),
       dit = hote.dit(une.id),
       nom = noeud('span', { classe: 'coupe', texte: une.nom }),
+      passage = extrait && noeud('span', { classe: 'projets-extrait coupe' }, ...extrait.map(([texte, trouve]) => (trouve ? noeud('b', { texte }) : texte))),
       corps = noeud(
         'button',
         { classe: 'projets-corps', type: 'button', 'aria-current': ouverte ? 'true' : null },
@@ -195,10 +217,13 @@ export function poserProjets(hote) {
         nom,
         noeud('span', { classe: 'projets-case' }, dit.vignette && image(une.id, dit.vignette)),
         noeud('span', { classe: 'projets-case projets-signe' }, dit.signe && piece(`s:${une.id}:${dit.signe}`, () => signe(dit.signe))),
+        passage,
       ),
-      rang = ligne(cle, 'une', corps);
+      rang = ligne(cle, passage ? 'une avec-extrait' : 'une', corps);
+    // Un nom ou un passage coupé se lit en entier au survol.
     corps.addEventListener('pointerover', () => {
-      if (nom.scrollWidth > nom.clientWidth + 1) corps.dataset.tip = une.nom;
+      const coupes = [nom, passage].filter(un => un && un.scrollWidth > un.clientWidth + 1);
+      if (coupes.length) corps.dataset.tip = coupes.map(un => un.textContent).join(' · ');
       else delete corps.dataset.tip;
     });
     corps.onclick = () => {
@@ -290,11 +315,14 @@ export function poserProjets(hote) {
       haut = liste.scrollTop,
       cherche = nu(vu.cherche),
       lignes = [],
-      { groupes, toutes } = trouver(hote.projets(), hote.conversations, cherche);
+      dites = (cherche && vu.dites?.resultats()) || { trouvees: [], attend: false },
+      extraits = new Map(dites.trouvees.map(une => [une.conversation, une.extrait])),
+      { groupes, toutes } = trouver(hote.projets(), hote.conversations, cherche, [...extraits.keys()]);
     vu.saisie = null;
     vu.gardees = new Map();
-    for (const { un, trouvees } of groupes) {
-      if (cherche && !trouvees.length) continue;
+    const montree = une => conversation(une, extraits.get(une.id));
+    for (const { un, trouvees, apres } of groupes) {
+      if (cherche && !trouvees.length && !apres.length) continue;
       const cle = 'v:' + un.id,
         tout = toutes || vu.tout.has(cle),
         { liste: vues, reste, suivante } = montrees(trouvees, { tout, ouverte: hote.ouverte });
@@ -303,15 +331,19 @@ export function poserProjets(hote) {
           'section',
           { classe: 'projets-groupe', 'aria-label': un.nom },
           projet(un),
-          ...vues.map(conversation),
+          ...vues.map(montree),
           reste > 0 && !toutes && autres(cle, autresDites(reste), tout, 'c:' + suivante.id),
+          ...apres.map(montree),
           ...(un.defaut && !cherche ? travaux() : []),
         ),
       );
     }
     liste.replaceChildren(...lignes);
     vu.pieces = vu.gardees;
-    vu.vide.hidden = lignes.length > 0;
+    // « Rien trouvé » seulement quand le serveur a répondu : d'ici là, rien.
+    vu.vide.textContent = cherche ? 'Rien trouvé.' : 'Aucune conversation';
+    vu.vide.classList.toggle('projets-rien', Boolean(cherche));
+    vu.vide.hidden = lignes.length > 0 || dites.attend;
     liste.scrollTop = haut;
     if (vu.saisie) return vu.saisie.commencer();
     const rang = (vers ?? tenait) && [...liste.querySelectorAll('.projets-ligne')].find(une => une.dataset.cle === (vers ?? tenait));
@@ -357,6 +389,7 @@ export function poserProjets(hote) {
         recherche: true,
         ecrit: texte => {
           vu.cherche = texte;
+          vu.dites?.taper(texte);
           vu.question = vu.nomme = null;
           dessiner();
         },
@@ -368,7 +401,8 @@ export function poserProjets(hote) {
     element.append(recherche, liste, vide, bas);
     element.addEventListener('keydown', fleches);
     document.body.append(element);
-    vu = { element, liste, vide, pied: bas, recherche: recherche.saisie, cherche: '', tout: new Set(), question: null, nomme: null, menu: false, attend: false, pieces: new Map(), gardees: new Map() };
+    const dites = hote.chercher ? rechercheDite({ chercher: hote.chercher, arrivee: () => vu?.dites === dites && redessiner() }) : null;
+    vu = { element, liste, vide, pied: bas, recherche: recherche.saisie, cherche: '', dites, tout: new Set(), question: null, nomme: null, menu: false, attend: false, pieces: new Map(), gardees: new Map() };
     pied();
     dessiner();
     basculer(element, ancre, {
@@ -400,15 +434,11 @@ export function poserProjets(hote) {
     evenement.preventDefault();
     corps[ici < 0 ? (pas > 0 ? 0 : corps.length - 1) : Math.max(0, Math.min(corps.length - 1, ici + pas))].focus();
   }
-  return {
-    ouvrir,
-    fermer: clore,
-    ouvert: () => Boolean(vu),
-    /** Ce qu'il montre a changé (une prise faite, un nom changé ailleurs) : redessiné, sauf ce qu'on est en train d'y faire. */
-    redessiner() {
-      if (!vu) return;
-      if (vu.menu) vu.attend = true;
-      else if (!vu.nomme && !vu.question) dessiner();
-    },
-  };
+  /** Ce qu'il montre a changé (une prise faite, un nom changé ailleurs) : redessiné, sauf ce qu'on est en train d'y faire. */
+  function redessiner() {
+    if (!vu) return;
+    if (vu.menu) vu.attend = true;
+    else if (!vu.nomme && !vu.question) dessiner();
+  }
+  return { ouvrir, fermer: clore, ouvert: () => Boolean(vu), redessiner };
 }

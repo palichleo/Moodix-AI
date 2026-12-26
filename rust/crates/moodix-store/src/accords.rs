@@ -34,10 +34,13 @@ pub enum Retenu {
     Site(String),
     /// Chercher sur le web (demandé au niveau « Toujours demander »).
     Recherche,
+    /// Chercher dans les autres conversations avec un modèle en ligne (demandé au niveau « Toujours demander »).
+    Conversations,
 }
 
 /// Les genres retenus sans commande.
-const SANS_COMMANDE: [Retenu; 6] = [
+const SANS_COMMANDE: [Retenu; 7] = [
+    Retenu::Conversations,
     Retenu::Recherche,
     Retenu::LectureDehors,
     Retenu::LecturePartout,
@@ -60,6 +63,7 @@ impl Retenu {
             Retenu::EcritureDossier(_) => "ecriture-dossier",
             Retenu::Site(_) => "site",
             Retenu::Recherche => "recherche",
+            Retenu::Conversations => "conversations",
         }
     }
 
@@ -74,7 +78,8 @@ impl Retenu {
             | Retenu::EcritureDedans
             | Retenu::EcritureDehors
             | Retenu::EcriturePartout
-            | Retenu::Recherche => "",
+            | Retenu::Recherche
+            | Retenu::Conversations => "",
         }
     }
 

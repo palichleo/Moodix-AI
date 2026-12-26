@@ -157,3 +157,55 @@
   color: var(--gris-2);
   text-decoration: line-through;
 }
+
+/* Un souvenir : d'où il vient, puis où il sert et ses gestes. */
+.souvenir > .prose {
+  padding-bottom: 8px;
+}
+.souvenir-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px 10px 4px;
+}
+.souvenir-gestes > :is(.choix, .souvenir-vide) {
+  margin-right: auto;
+}
+.souvenir-ecrit {
+  padding: 10px 12px 8px;
+}
+.souvenir-champ input {
+  font-size: var(--t-base);
+}
+.souvenir-avant {
+  gap: 4px;
+}
+.souvenir-avant > .moins {
+  color: #77746d;
+  text-decoration: line-through;
+}
+/* Ce que le modèle savait en commençant, et où chacun sert. */
+.souvenir-liste {
+  gap: 6px;
+  margin: 0;
+  list-style: none;
+}
+.souvenir-liste > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  color: var(--ivoire);
+}
+.souvenir-ou {
+  flex: none;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+/* Vos conversations retrouvées : un nom long se coupe. */
+.sites.conversations > button {
+  max-width: 100%;
+}
+.sites.conversations > button > .coupe {
+  min-width: 0;
+}

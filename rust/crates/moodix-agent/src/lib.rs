@@ -34,6 +34,7 @@ pub mod politiques;
 pub mod prises;
 pub mod prompt_mince;
 pub mod question;
+pub mod rappels;
 pub mod references;
 pub mod reflexion;
 pub mod remarques;

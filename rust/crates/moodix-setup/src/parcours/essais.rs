@@ -126,6 +126,16 @@ fn la_place_s_additionne_par_disque() {
     assert_eq!(place(&choix, 100, 5)[0].1, 100 + PLACE_LLAMA + PLACE_FFMPEG + 5);
 }
 
+/// Ce que l'installeur annonce pour la dictée est ce que ses fichiers pèsent, à un pour cent près.
+#[test]
+fn la_dictee_pese_ce_que_pesent_ses_fichiers() {
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner/downloads.json");
+    let sources: serde_json::Value = serde_json::from_slice(&std::fs::read(sources).unwrap()).unwrap();
+    let siens = [moodix_engines::dictee::MODELE, moodix_engines::dictee::PROJECTEUR];
+    let poids: u64 = siens.iter().map(|nom| sources[nom]["size"].as_u64().unwrap()).sum();
+    assert!(POIDS_DICTEE.abs_diff(poids) < poids / 100, "{poids}");
+}
+
 /// Fermée une fois le programme posé, l'installation garde ce qui reste ; l'installeur rouvert finit cela seulement, et la
 /// note part avec la dernière chose faite.
 #[tokio::test]

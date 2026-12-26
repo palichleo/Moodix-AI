@@ -4,6 +4,7 @@
 use super::{Vivant, appel_ecrit};
 use crate::etapes::{Ouverte, debut_de_pensee, premiere_ligne};
 use moodix_store::etapes::{Genre, Issue, Lignes};
+use moodix_store::recherche::vues::Anciennes;
 use serde_json::Value;
 
 impl Vivant {
@@ -42,6 +43,9 @@ impl Vivant {
         }
         if nom == moodix_outils::web::chercher::NOM {
             self.etape_recherche(crate::agent::recherche_en_cours(vise));
+        }
+        if nom == moodix_outils::anciennes::NOM && genre == Genre::Cherche {
+            self.etape_anciennes(Some(Anciennes::Trouvees(Vec::new())));
         }
     }
 
@@ -170,6 +174,18 @@ impl Vivant {
             .as_mut()
         {
             ouverte.recherche = Some(recherche.tenue());
+        }
+    }
+
+    /// Les anciennes conversations que l'étape en cours a trouvées, ou celle qu'elle a lue.
+    pub(super) fn etape_anciennes(&self, anciennes: Option<Anciennes>) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.anciennes = anciennes;
         }
     }
 

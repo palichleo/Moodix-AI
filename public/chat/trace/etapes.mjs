@@ -5,6 +5,7 @@
  * Elles viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
  * gardés quand la conversation est rouverte.
  */
+import { compte, jourDit, lieuxDits, OU_DIT, perdue, remplacee } from '../../memoire/mots.mjs';
 import { ouvreUnTour } from '../../transcript.mjs';
 import { tailles } from './jauge.mjs';
 import { rangementDe, rangementDit } from './rangement.mjs';
@@ -27,6 +28,9 @@ const GENRES = {
   delegue: ['agents', 'Confie', 'Confié', 'Confier'],
   // Un outil qui n'existe pas : le modèle l'a appelé, rien n'a été fait.
   inconnu: ['lance', 'Appelle', 'Appelé', 'Appeler'],
+  // La mémoire : ce qui était su en commençant, et ce que la réponse en a retenu.
+  rappelle: ['signet', 'Rappelle', 'Rappelé', 'Rappeler'],
+  retient: ['signet', 'Retient', 'Retenu', 'Retenir'],
 };
 const REGARDE = ['Regarde', 'Regardé', 'Regarder'],
   RANGE = ['Range', 'Rangé', 'Ranger'];
@@ -38,10 +42,10 @@ const PAS_VOUS = ['son tour', 'la fin de la création'];
 
 export const estConnu = genre => Object.hasOwn(GENRES, genre ?? '');
 /** Un fichier image que le modèle regarde. */
-export const estUneImage = etape => etape?.genre === 'lit' && !etape.web && IMAGE.test(etape.resume ?? '');
+export const estUneImage = etape => etape?.genre === 'lit' && !etape.web && !etape.conversation && IMAGE.test(etape.resume ?? '');
 /** Des références (« #ref1 ») ou des prises (« PRISE 3 », « Prise · son modèle ») qu'il regarde. */
 const REGARDEES = /^(?:#(?:ref|img|vid)\d+|PRISE \d+|Prise(?: ·|$))/;
-const estRegardee = etape => etape.genre === 'lit' && !etape.web && REGARDEES.test(etape.resume ?? '');
+const estRegardee = etape => etape.genre === 'lit' && !etape.web && !etape.conversation && REGARDEES.test(etape.resume ?? '');
 
 /** Une durée : « < 1 s », « 4 s », « 1 min 12 ». */
 export function dureeDite(ms) {
@@ -69,6 +73,23 @@ export function etapeLue(etape) {
   if (!lue.issue && typeof erreur === 'string' && erreur) lue.issue = /^the user did not allow/.test(erreur) ? 'refuse' : 'echec';
   if (nombre(etape.plus) !== null && nombre(etape.moins) !== null) Object.assign(lue, { plus: etape.plus, moins: etape.moins });
   if (Array.isArray(etape.appels)) lue.appels = etape.appels.filter(appel => typeof appel === 'string');
+  return avecSaMemoire(lue, etape);
+}
+const avecTexte = valeur => typeof objet(valeur)?.id === 'string' && typeof valeur.texte === 'string';
+/** Ce qu'une étape tient de la mémoire ; rien pour un rappel ou un souvenir qui n'a rien à montrer. */
+function avecSaMemoire(lue, etape) {
+  if (etape.genre === 'rappelle') {
+    const souvenirs = Array.isArray(etape.souvenirs) ? etape.souvenirs.filter(avecTexte) : [];
+    return souvenirs.length ? { ...lue, souvenirs } : null;
+  }
+  if (etape.genre === 'retient') {
+    if (!avecTexte(etape.souvenir)) return null;
+    for (const nom of ['fait', 'avant']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
+    return { ...lue, souvenir: etape.souvenir };
+  }
+  // Une recherche dans vos conversations, ou la lecture de l'une d'elles : elles à la place des sites.
+  if (etape.genre === 'cherche' && Array.isArray(etape.conversations)) lue.conversations = etape.conversations.filter(objet);
+  if (etape.genre === 'lit' && objet(etape.conversation)) lue.conversation = etape.conversation;
   return lue;
 }
 
@@ -151,6 +172,7 @@ export function cheminDit(chemin, dossier = '') {
 /** Une étape sur un fichier, avec ce que sa ligne en montre (`vise`) quand ce n'est pas son chemin entier. */
 export function avecSonChemin(etape, dossier) {
   if (!etape || !['lit', 'cherche', 'ecrit', 'montre'].includes(etape.genre) || etape.web || etape.recherche) return etape;
+  if (etape.conversations || etape.conversation) return etape;
   const range = rangementDe(etape);
   if (range) {
     const entier = rangementDit(range),
@@ -169,6 +191,10 @@ const surUneLigne = texte => {
 
 /** Ce que l'étape vise, sur une ligne. */
 export function objetDit(etape) {
+  if (etape.genre === 'retient') return etape.souvenir.texte;
+  if (etape.genre === 'rappelle') return compte(etape.souvenirs.length);
+  if (etape.conversations) return ['vos conversations', etape.resume.split(/\s+/).filter(Boolean).join(', ')].filter(Boolean).join(' : ');
+  if (etape.conversation) return etape.conversation.titre || etape.resume;
   if (etape.genre === 'attend') return [etape.accord ? 'votre accord' : etape.reponse ? 'votre réponse' : '', surUneLigne(etape.resume)].filter(Boolean).join(' · ');
   if (etape.genre === 'allege') return 'la conversation';
   if (etape.genre === 'inconnu') return 'un outil qui n’existe pas';
@@ -202,6 +228,14 @@ function boutDit(etape) {
   if (etape.issue === 'arrete') return avec('Arrêté');
   if (etape.issue) return etape.genre === 'inconnu' ? 'Échec' : avec('Échec');
   if (etape.genre === 'allege' && etape.compact) return tailles(etape.compact);
+  // La mémoire dit où cela sert, et les conversations combien, ou de quand : pas un temps.
+  if (etape.genre === 'retient') return etape.lieu ?? OU_DIT[etape.souvenir.ou] ?? '';
+  if (etape.genre === 'rappelle') return lieuxDits(etape.souvenirs);
+  if (etape.conversations) {
+    const nombre = etape.conversations.length;
+    return nombre ? `${nombre} ${nombre > 1 ? 'conversations' : 'conversation'}` : 'Aucune conversation';
+  }
+  if (etape.conversation) return jourDit(etape.conversation.le);
   if (estUneRecherche(etape)) return avec(trouves(etape.recherche));
   if (etape.genre === 'montre' && etape.apercu) return avec(montree(etape.apercu));
   if (etape.genre === 'ecrit' && etape.plus + etape.moins > 0) return [etape.plus && `+${etape.plus}`, etape.moins && `−${etape.moins}`].filter(Boolean).join(' ');
@@ -217,16 +251,17 @@ export function ligneDite(etape) {
   const [icone, fais, fait, faire] = GENRES[etape.genre],
     range = rangementDe(etape),
     [present, passe, infinitif] = range ? RANGE : estUneImage(etape) || estRegardee(etape) ? REGARDE : [fais, fait, faire],
-    signe = etape.genre === 'attend' ? (vousAttend(etape) ? 'a-vous' : 'a-venir') : (SIGNES[etape.issue] ?? '');
+    signe = etape.genre === 'attend' ? (vousAttend(etape) ? 'a-vous' : 'a-venir') : (SIGNES[etape.issue] ?? ''),
+    perdu = etape.genre === 'retient' && perdue(etape);
   return {
-    icone: signe ? '' : etape.web || etape.recherche ? 'web' : icone,
+    icone: signe ? '' : etape.web || etape.recherche ? 'web' : etape.conversation ? 'bulle' : icone,
     signe,
-    verbe: etape.vivante ? present : etape.issue === 'refuse' ? infinitif : passe,
+    verbe: perdu ? (remplacee(etape) ? 'Remplacé' : 'Oublié') : etape.avant ? 'Changé' : etape.vivante ? present : etape.issue === 'refuse' ? infinitif : passe,
     objet: objetDit(etape),
     entier: !etape.vise ? '' : range ? rangementDit(range) : etape.resume,
     bout: boutDit(etape),
     fort: Boolean(signe) && signe !== 'a-venir',
-    barre: etape.issue === 'refuse',
+    barre: etape.issue === 'refuse' || perdu,
   };
 }
 
@@ -244,7 +279,8 @@ export const traitDe = etape =>
 /** La bulle d'un trait : « Lancé · npm test · Échec · 2 s · code 1 ». Une pensée ne dit que son temps : son texte est dans la trace. */
 export function bulle(etape) {
   const { verbe, objet: vise, bout } = ligneDite(etape);
-  return [verbe, etape.genre === 'pense' ? '' : vise, bout, motifDit(etape)].filter(Boolean).join(' · ');
+  // (Un souvenir retenu n'a pas de temps : « Retenu · le site vouvoie ».)
+  return [verbe, etape.genre === 'pense' ? '' : vise, etape.genre === 'retient' ? '' : bout, motifDit(etape)].filter(Boolean).join(' · ');
 }
 
 /** Les messages de Moodix du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */

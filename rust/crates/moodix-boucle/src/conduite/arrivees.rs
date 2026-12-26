@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex as MutexAsync;
 
 use super::debut::{commencer_avec, remettre_les_copies};
+use super::memoire::{self, ARappeler};
 use super::vivant::une_reponse_en_cours;
 use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant};
 use crate::evenement::EvenementTour;
@@ -141,6 +142,9 @@ impl Conduite {
         let bilan = self.finir_le_bloc();
         self.livres = true;
         let arrives = messages_de(&pris);
+        let neufs = memoire::a_retenir(&arrives);
+        self.changer(|donnees| donnees.a_retenir += neufs);
+        self.a_rappeler = ARappeler::Donner;
         self.manques.arrives(arrives.len());
         self.messages.extend(arrives);
         // Après une création, le modèle est rappelé sans rien montrer : jamais pour répondre à quelqu'un.

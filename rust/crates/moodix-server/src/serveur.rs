@@ -297,6 +297,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         dessins: routes::apercus::dessins::Dessins::default(),
         programmes,
         lectures_en_fond: routes::lectures::Suivies::default(),
+        a_retenir: routes::memoire::Reveil::default(),
         arrives: std::sync::Arc::default(),
         dossiers,
         base,
@@ -317,7 +318,9 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::moteurs::au_lancement(&etat).await;
     routes::creation::au_lancement(&etat, &monde).await;
     routes::tours::au_lancement(&etat).await;
+    routes::memoire::au_lancement(&etat);
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
+    tokio::spawn(routes::recherche::remplir_en_fond(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     // `controle` : lancé pour une fenêtre ; elle le reprend en se rouvrant, et l'arrête en se fermant.
     let dit = json!({

@@ -37,6 +37,7 @@ use moodix_outils::changements::Temoin;
 use moodix_outils::sous_agent::Fin;
 use moodix_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, plan};
 use moodix_store::etapes::{Genre, Issue};
+use moodix_store::recherche::vues::Anciennes;
 use moodix_store::reglages::{self, Cle};
 
 /// Les lectures d'une réponse qui se font ensemble, au plus.
@@ -239,7 +240,11 @@ pub(super) fn adresse_dite(messages: &[Value], demande: &Demande) -> bool {
     match demande.genre {
         Demandee::Web => crate::vues::vue(messages, &demande.detail),
         Demandee::Lecture => crate::vues::serveur_nomme(messages, &demande.chemin),
-        Demandee::Ecriture | Demandee::Commande | Demandee::Recherche | Demandee::Envoi { .. } => false,
+        Demandee::Ecriture
+        | Demandee::Commande
+        | Demandee::Recherche
+        | Demandee::Envoi { .. }
+        | Demandee::Conversations { .. } => false,
     }
 }
 
@@ -267,6 +272,8 @@ fn lire_ensemble(
         .zip(ecrits)
         .zip(refaits)
         .take_while(|((appel, _), _)| nom_vise(appel).is_some_and(|nom| crate::agent::ne_fait_que_lire(&nom)))
+        // Chacun à son tour : l'accord donné au premier vaut pour les suivants.
+        .filter(|((appel, _), _)| nom_vise(appel).is_none_or(|nom| nom != moodix_outils::anciennes::NOM))
         .filter(|(_, refait)| refait.is_none())
         .map(|(lecture, _)| lecture)
         .take(LECTURES_ENSEMBLE)
@@ -430,7 +437,7 @@ impl Conduite {
             }
             // Le plan n'est pas une étape : il se montre à part (son appel reste noté comme les autres).
             let nom = crate::agent::outil_vise(&boite, outil).unwrap_or_else(|| outil.to_string());
-            let etape = crate::agent::genre(&nom);
+            let etape = crate::agent::genre_de_l_appel(&nom, ecrit);
             let delegue = delegues.iter().any(|(autre, _)| *autre == id);
             if delegue && partis.delegue.is_some() {
                 self.vivant.etape_reprise(partis.delegue.take());
@@ -527,9 +534,12 @@ impl Conduite {
                         fait = &mut en_cours => break fait?,
                         Some(demande) = demandes.recv() => match demande {
                             // Une lecture dont ce n'est pas le tour : ce que la règle décide l'est aussitôt ; ce qui
-                            // vous est demandé l'est à son tour, une question à la fois.
+                            // vous est demandé l'est à son tour, une question à la fois. Sauf chercher dans vos
+                            // conversations : un seul accord vaut pour toute la réponse, et l'appel dont c'est le tour attend
+                            // peut-être celui-là même.
                             DemandeALaConduite::Accord(accord)
-                                if accord.lecture.as_ref().is_some_and(|autre| *autre != id) =>
+                                if !matches!(accord.demande.genre, Demandee::Conversations { .. })
+                                    && accord.lecture.as_ref().is_some_and(|autre| *autre != id) =>
                             {
                                 if let Some(accorde) = self.decidee_d_avance(&accord.demande).await {
                                     // Une page part vers son site : après un arrêt, elle n'est pas redemandée. Un fichier
@@ -596,10 +606,13 @@ impl Conduite {
                         sortie.echoue,
                     ));
                 }
+                if let Rendu::Conversations { vue, .. } = &sortie.rendu {
+                    self.vivant.etape_anciennes(Anciennes::lire(vue));
+                }
                 if let Some((issue, code)) = crate::agent::issue(&sortie.rendu, sortie.echoue, refuse) {
                     self.vivant.etape_issue(issue, code);
                 }
-                self.vivant.etape_finie(Some(&sortie.detail));
+                self.vivant.etape_finie(Some(crate::agent::resume(&sortie)));
             } else if delegues.last().is_some_and(|(derniere, _)| *derniere == id) {
                 self.vivant.etape_finie(None);
             }
@@ -623,6 +636,7 @@ impl Conduite {
                 Rendu::Texte(texte)
                 | Rendu::Commande { texte, .. }
                 | Rendu::Ecriture { texte, .. }
+                | Rendu::Conversations { texte, .. }
                 | Rendu::Apercu { texte, image: None, .. } => self.resultat_texte(&id, texte),
                 Rendu::Image { adresse, texte } => {
                     images.push(image_lue(&id, &texte, &adresse));
@@ -775,7 +789,13 @@ impl Conduite {
 
     /// L'étape d'un outil qui a demandé un accord : il fait maintenant ce qu'il a demandé.
     fn etape_de_l_outil(&self, demande: &Demande, appel: &str) {
-        let Some(genre) = crate::agent::genre(&demande.outil) else {
+        let ouvre = demande.genre == Demandee::Conversations { ouvre: true };
+        let genre = if ouvre {
+            Some(Genre::Lit)
+        } else {
+            crate::agent::genre(&demande.outil)
+        };
+        let Some(genre) = genre else {
             return;
         };
         self.vivant.etape_de_l_appel(genre, &demande.detail, appel);
@@ -864,7 +884,7 @@ impl Conduite {
             situee.lieu = match demande.genre {
                 Quoi::Lecture | Quoi::Commande | Quoi::Envoi { .. } => revu.lieu(&demande.chemin),
                 Quoi::Ecriture => revu.lieu_d_ecriture(&demande.chemin),
-                Quoi::Web | Quoi::Recherche => demande.lieu,
+                Quoi::Web | Quoi::Recherche | Quoi::Conversations { .. } => demande.lieu,
             };
             if let Some(liste) = &mut situee.deplacements {
                 for (chemin, lieu) in &mut liste.endroits {
@@ -909,6 +929,9 @@ impl Conduite {
                 return None;
             }
         };
+        if accords::reste_ici(&fournisseur, demande) {
+            return Some(Decision::Accorde);
+        }
         let projet = self.projet.clone();
         let lu = self
             .services
@@ -1048,12 +1071,11 @@ impl Conduite {
         {
             // La conversation principale lance des sous-agents ; un sous-agent n'a que les outils de son genre.
             Ok(boite) => {
-                self.agent = boite
-                    .map(|boite| match &self.famille {
-                        Some(famille) => super::sous_agents::boite_du_genre(boite, famille.genre),
-                        None => moodix_outils::avec_les_sous_agents(boite),
-                    })
-                    .map(std::sync::Arc::new)
+                let boite = boite.map(|boite| match &self.famille {
+                    Some(famille) => super::sous_agents::boite_du_genre(boite, famille.genre),
+                    None => moodix_outils::avec_les_sous_agents(boite),
+                });
+                self.agent = self.avec_les_anciennes(boite).await.map(std::sync::Arc::new)
             }
             Err(probleme) => tracing::warn!("Outils d'agent non donnés : {probleme}"),
         }

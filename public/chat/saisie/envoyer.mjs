@@ -2,11 +2,13 @@
  * L'envoi d'un message : ce qui le retient, ce qui part au serveur, et ce que devient le fil s'il n'aboutit pas.
  */
 import { withVideos } from '../../chat-videos.mjs';
+import { rangDe } from '../../memoire/fil.mjs';
 import { beforeSending } from '../../model-ready.mjs';
 import { withoutCopies } from '../../session-copies.mjs';
 import { saysGo, saysYes } from '../../studio-explain.mjs';
 import { conversationTitle } from '../../transcript.mjs';
 import { savedUser } from '../fil/relire.mjs';
+import { textesColles } from './colles.mjs';
 import { archiveMessages, CREATION_VERBS } from '../tour.mjs';
 import { userContent } from './joindre.mjs';
 
@@ -170,7 +172,10 @@ export function envoi(moodix) {
       $('messages').replaceChildren();
       renderTranscript(avant);
     }
-    let history = [...avant, { role: 'user', content }];
+    // Ce qui a été collé et l'est resté part avec le message (`colle`) ; un message renvoyé garde le sien.
+    const colle = refaire ? refaire.colle : answer === null ? moodix.colles?.prendre($('prompt').value, text) : event.colle,
+      demande = { role: 'user', content, ...(colle?.length ? { colle } : {}) };
+    let history = [...avant, demande];
     const userView = userMessage(text, images, videos);
     state.conversationInstructions ??= state.messages.length ? '' : state.globalInstructions || '';
     // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
@@ -189,6 +194,7 @@ export function envoi(moodix) {
       reasoning = '',
       complete = false,
       usedTool = false;
+    view.trace.situer?.(rangDe(history, history.length - 1));
     // (21/12) Son tour dans le registre, plus un travail de la page (state.work) : une autre conversation reçoit son
     // message pendant celui-ci. Son arrêt, son modèle attendu et sa fin sont les siens. Pas encore au serveur
     // (`atServer`) : la page écrit encore la conversation.
@@ -244,6 +250,7 @@ export function envoi(moodix) {
         messages: state.saveHistory ? null : withoutCopies(refaire ? state.messages : avant),
         regenerer: Boolean(refaire),
         content,
+        colle: demande.colle,
         projectId: talk().projectId,
         screen,
         lookedBefore,
@@ -305,7 +312,7 @@ export function envoi(moodix) {
         userView.remove();
         view.article.remove();
         // The videos joined come back with it (the text kept their « #ref », not their chip).
-        remettreDansLaSaisie(talkId, { text, images, videos });
+        remettreDansLaSaisie(talkId, { text, images, videos, colles: textesColles(text, colle) });
         // Kept on the disk as the last message of the conversation, said where its thread ends (0.6.103):
         // « Annuler le message en attente » on its first message brought the welcome back.
         unsentNote();
@@ -313,7 +320,7 @@ export function envoi(moodix) {
         // Its conversation set aside meanwhile (0.6.81): the draft goes back there, not in the one shown.
         userView.remove();
         view.article.remove();
-        remettreDansLaSaisie(talkId, { text, images, videos });
+        remettreDansLaSaisie(talkId, { text, images, videos, colles: textesColles(text, colle) });
       }
       if (!canceled && !blocage && !enAttente) notice(error.message || 'La connexion a été interrompue.');
     } finally {
@@ -322,7 +329,7 @@ export function envoi(moodix) {
       // registre jusqu'à sa fin (plus bas) : sa conversation attend encore.
       tour.atServer = false;
       const nothing = complete && !output && !reasoning && !usedTool;
-      if (!stale && !enAttente && !intacte) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), parti: !tour.aPartir, content, view, text, images, videos });
+      if (!stale && !enAttente && !intacte) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), parti: !tour.aPartir, content, colle: demande.colle, view, text, images, videos });
       // (Arrêtée au moment où sa création finissait, sa prise est là ; coupée avec Moodix, elle se refait.)
       if (state.creations.aRedessiner(holderOf(talkId).messages ?? [])) redessiner(talkId);
       // The conversation this turn was in: another may be opened before its name is asked.

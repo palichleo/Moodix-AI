@@ -37,6 +37,9 @@ pub enum Genre {
     Programme,
     /// La même question posée à chaque fichier : la lecture avance, attend, se met en pause ou finit.
     Lecture,
+    /// Ce qu'une réponse a retenu (`conversation`, `rang` de son message, `etapes`), ou la liste des souvenirs à relire
+    /// (`liste`).
+    Memoire,
 }
 
 impl Genre {
@@ -55,6 +58,7 @@ impl Genre {
             Genre::Maquettes => "maquettes",
             Genre::Programme => "programme",
             Genre::Lecture => "lecture",
+            Genre::Memoire => "memoire",
         }
     }
 }

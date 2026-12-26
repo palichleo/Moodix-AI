@@ -29,6 +29,10 @@
 //! Une recherche sur le web (`websearch`) : la requête part chez le service de recherche, pas chez un site choisi par
 //! une page. Libre, sauf à « Toujours demander », où « Toujours autoriser » retient « chercher » pour le projet.
 //!
+//! Chercher dans vos autres conversations (`recall`) : ce qui est trouvé part chez le modèle. Libre pour un modèle de cet
+//! ordinateur ou de la maison, à tous les niveaux (`reste_ici`) ; avec un service en ligne, demandé à « Toujours demander », où
+//! « Toujours autoriser » le retient pour le projet.
+//!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
 //! demander » pour un service sur Internet. « Toujours autoriser » retient pour le projet, quel que soit le
 //! fournisseur, ce que la demande dit (une commande exacte, lire ou écrire dans le dossier de ce fichier hors du
@@ -40,6 +44,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use moodix_core::Code;
+use moodix_core::textes::texte;
 use moodix_outils::deplacer::Deplacements;
 use moodix_outils::ecrit::Ecrit;
 use moodix_outils::{Demande, Genre, Lieu, workspace};
@@ -100,6 +106,11 @@ impl Fournisseur {
         }
     }
 
+    /// Où part ce qui lui est envoyé : sa clé ; vide quand rien ne quitte la maison.
+    pub fn dehors(&self) -> &str {
+        if self.proche { "" } else { &self.cle }
+    }
+
     /// Son niveau tant que l'utilisateur ne l'a pas réglé.
     pub fn defaut(&self) -> Niveau {
         if self.proche {
@@ -127,6 +138,8 @@ pub enum Raison {
     SeLance,
     /// Ces fichiers partent chez le service en ligne qui répond.
     Envoi,
+    /// Des passages d'autres conversations partent chez lui.
+    Conversations,
 }
 
 impl Raison {
@@ -139,6 +152,7 @@ impl Raison {
             Raison::Adresse => "adresse",
             Raison::SeLance => "se-lance",
             Raison::Envoi => "envoi",
+            Raison::Conversations => "conversations",
         }
     }
 }
@@ -185,6 +199,7 @@ impl Question {
                 Genre::Web => "web",
                 Genre::Recherche => "recherche",
                 Genre::Envoi { .. } => "envoi",
+                Genre::Conversations { .. } => "conversations",
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
@@ -206,6 +221,12 @@ impl Question {
         }
         if let Genre::Envoi { fichiers } = self.genre {
             json["fichiers"] = json!(fichiers);
+        }
+        if let Genre::Conversations { ouvre } = self.genre {
+            json["ouvre"] = json!(ouvre);
+            json["titre"] = json!(texte(Code::AccordConversationsTitre, &[]));
+            json["pourquoi"] = json!(texte(Code::AccordConversationsPourquoi, &[]));
+            json["toujoursDit"] = json!(texte(Code::AccordConversationsToujours, &[]));
         }
         if self.supprime {
             json["supprime"] = json!(true);
@@ -306,6 +327,11 @@ fn page(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision {
     }
 }
 
+/// Ce que la demande veut lire ne quitte pas la maison : rien à demander, quel que soit le niveau.
+pub fn reste_ici(fournisseur: &Fournisseur, demande: &Demande) -> bool {
+    fournisseur.proche && matches!(demande.genre, Genre::Conversations { .. })
+}
+
 /// La règle, et pour une page ou un serveur du réseau : `vue`, son adresse est déjà dans la conversation (`vues`).
 pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     if niveau == Niveau::ToutAutoriser {
@@ -381,6 +407,10 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
             demander(demande, Raison::Niveau, Retenu::Recherche, false, retenus)
         }
         (Genre::Recherche, _) => Decision::Accorde,
+        (Genre::Conversations { .. }, _) if toujours_demander => {
+            demander(demande, Raison::Conversations, Retenu::Conversations, false, retenus)
+        }
+        (Genre::Conversations { .. }, _) => Decision::Accorde,
         // Des centaines de fichiers d'un coup : demandé chaque fois, même dans le Workspace, et jamais retenu.
         (Genre::Envoi { .. }, _) => Decision::Demander(Question {
             genre: demande.genre,

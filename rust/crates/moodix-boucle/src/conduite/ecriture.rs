@@ -9,6 +9,7 @@ use crate::tour::{Effet, EtatTour};
 use moodix_agent::transcription;
 use moodix_core::evenements::Genre as GenreEvenement;
 use moodix_core::{Code, Probleme};
+use moodix_store::souvenirs::a_retenir;
 use moodix_store::{Sql, conversations, tours};
 
 impl Conduite {
@@ -84,6 +85,10 @@ impl Conduite {
         // La conversation d'un sous-agent dit sa parenté dès qu'elle est écrite : jamais montrée seule.
         let parente = self.famille.as_ref().map(|f| (f.parent.clone(), f.appel.clone()));
         let sous_agent = parente.is_some();
+        // Finie, ses messages sont à lire par la mémoire : inscrits ici, un arrêt de Moodix n'en perd aucun.
+        let a_retenir = if etat.fini() { donnees.a_retenir } else { 0 };
+        let dehors = donnees.dehors.clone();
+        let rendu = self.rendu;
         // Aucun message ne l'a lancée : une suite ne fait jamais revenir une conversation effacée.
         let de_suite = !donnees.suites.is_empty();
         let ecrite = self
@@ -121,6 +126,9 @@ impl Conduite {
                 if let (Some((parent, appel)), Some(_)) = (&parente, &resume) {
                     moodix_store::sous_agents::poser(&transaction, &ligne.conversation, parent, appel)?;
                 }
+                if a_retenir > 0 && resume.is_some() && moodix_store::souvenirs::allumee(&transaction)? {
+                    a_retenir::inscrire(&transaction, &ligne.conversation, a_retenir, rendu, &dehors)?;
+                }
                 tours::ecrire(&transaction, &ligne)?;
                 moodix_store::arrivees::effacer(&transaction, &effaces)?;
                 if let Some(depot) = rapport {
@@ -152,6 +160,9 @@ impl Conduite {
         }
         if let Some(resume) = &ecrite {
             self.revision = resume.get("revision").and_then(Value::as_i64);
+        }
+        if a_retenir > 0 {
+            self.services.modeles.a_retenir();
         }
         if let Some(resume) = ecrite.as_ref().filter(|_| !sous_agent) {
             self.services.fil.publier(

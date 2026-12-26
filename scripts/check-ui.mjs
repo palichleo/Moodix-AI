@@ -9142,6 +9142,117 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       }, { soon: true },
     );
   }
+  /** (25/12) La mémoire : une ligne arrive sans rien déplacer, ses gestes au clavier, le bloc et la page des Paramètres. */
+  async function memoireSteps() {
+    const MEMOIRE = '7c1d9f2a-4b0e-4f3a-9a57-2c6f0e1b8d41';
+    const SOUVENIRS = [
+      { id: 'm1', texte: 'Préfère les réponses courtes.', ou: 'conversation', projet: 'inbox', conversation: MEMOIRE, titre: 'La mémoire', dit: 'Réponds court.', le: new Date().toISOString(), oublie: false },
+      { id: 'm2', texte: 'Travaille avec deux cartes.', ou: 'partout', projet: null, conversation: null, titre: null, dit: 'J’ai deux cartes.', le: '2026-12-03T10:00:00Z', oublie: false },
+    ];
+    // Le serveur de la mémoire est imité dans la page : ce que la page en montre est ce que ces étapes regardent.
+    const imiter = () =>
+      js(`(() => {
+        const vrai = window.fetch.bind(window), souvenirs = ${JSON.stringify(SOUVENIRS)};
+        window.fetch = (adresse, demande) => {
+          const route = String(adresse).split('/api/')[1] ?? '';
+          if (!route.startsWith('memoire')) return vrai(adresse, demande);
+          const corps = demande?.body ? JSON.parse(demande.body) : null, un = souvenirs.find(un => un.id === corps?.id);
+          const geste = route.split('/')[1];
+          if (geste === 'deplacer') un.ou = corps.ou;
+          if (geste === 'oublier' || geste === 'remettre') un.oublie = geste === 'oublier';
+          const lu = geste ? { souvenir: { ...un } } : { allumee: true, possible: true, souvenirs };
+          return Promise.resolve(new Response(JSON.stringify(lu), { headers: { 'Content-Type': 'application/json' } }));
+        };
+        return true;
+      })()`);
+    const entree = async () => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+      await wait(250);
+    };
+    const viser = selecteur => js(`(() => { const e = document.querySelector(${JSON.stringify(selecteur)}); e?.focus(); return document.activeElement === e && Boolean(e); })()`);
+    const reponse = `[...document.querySelectorAll('#messages .message.assistant')].at(-1)`;
+    const places = `JSON.stringify([...document.querySelectorAll('#messages .message')].map(message => { const corps = message.querySelector('.message-body, .bubble') ?? message, b = corps.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }))`;
+    await development('history/save', { id: MEMOIRE, messages: [{ role: 'user', content: 'Réponds court.' }, { role: 'assistant', content: 'D’accord.' }], incomplete: false, projectId: 'inbox' });
+    await development('history/rename', { id: MEMOIRE, title: 'La mémoire' });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await run('Mémoire : une conversation ouverte', async () => {
+      await send('Page.reload');
+      await wait(2000);
+      await imiter();
+      await click('#chat-open');
+      await click('#thread-pill');
+      const nom = `[...document.querySelectorAll('.projets-corps .coupe')].find(nom => nom.textContent === 'La mémoire')`;
+      if (!(await until(() => js(`Boolean(${nom})`), 4000))) return false;
+      return js(`(${nom}.closest('button').click(), true)`);
+    }, () => js(`${reponse}?.textContent.includes('D’accord.') === true`), { within: 4000 });
+    let avant = '';
+    await run('Mémoire : un souvenir arrive sur une réponse finie, rien ne bouge, son signet le dit', async () => {
+      await wait(600);
+      avant = await js(places);
+      return js(`(${reponse}.trace.memoire([{ genre: 'retient', ms: 0, resume: '', fait: 'retenu', souvenir: ${JSON.stringify(SOUVENIRS[0])} }]), true)`);
+    }, async () => {
+      const apres = await js(places),
+        signet = await js(`(() => { const s = ${reponse}.querySelector('.tete-signet'); return s && !s.hidden ? s.dataset.tip : ''; })()`);
+      return apres === avant && signet === 'Préfère les réponses courtes.';
+    });
+    await run('Mémoire : la ligne au clavier, les endroits aux flèches (« Ce projet » grisé sauté)', async () => {
+      await viser('#messages .message.assistant:last-of-type .tete');
+      await entree();
+      await js(`(${reponse}.querySelector('.etape > .ligne').focus(), true)`);
+      await entree();
+      await js(`(${reponse}.querySelector('.souvenir [role="radio"][aria-checked="true"]').focus(), true)`);
+      await key('ArrowRight', 'ArrowRight', 39);
+      return true;
+    }, () => js(`document.activeElement?.textContent === 'Partout' && document.activeElement.getAttribute('aria-checked') === 'true' &&
+      ${reponse}.querySelector('.etape > .ligne .ligne-bout').textContent === 'Partout'`), { within: 2000 });
+    const bouton = mot => `[...${reponse}.querySelectorAll('.souvenir-gestes button')].find(b => b.textContent === '${mot}')`;
+    await run('Mémoire : « Oublier » barre la ligne et passe à « Remettre », au clavier', async () => {
+      await js(`(${bouton('Oublier')}.focus(), true)`);
+      await entree();
+      return true;
+    }, () => js(`document.activeElement?.textContent === 'Remettre' && ${reponse}.querySelector('.ligne-verbe').textContent === 'Oublié'`), { within: 2000 });
+    await run('Mémoire : « Remettre » rend la ligne et ses gestes', async () => {
+      await entree();
+      return true;
+    }, () => js(`${reponse}.querySelector('.ligne-verbe').textContent === 'Retenu' && Boolean(${bouton('Corriger')})`), { within: 2000 });
+    await run('Mémoire : le bloc des Paramètres dit combien, « Ouvrir » mène à la liste', async () => {
+      await click('#settings-open');
+      await until(() => js(`document.getElementById('settings').open`), 3000);
+      await click('#settings-tab-ai');
+      if (!(await until(() => js(`document.getElementById('memoire-compte').textContent === '2 · le dernier à l’instant'`), 3000))) return false;
+      return click('#memoire-ouvrir');
+    }, () => js(`document.querySelectorAll('#memoire-liste li[data-souvenir]').length === 2 && document.querySelector('#memoire-liste li[data-souvenir]').checkVisibility()`), { within: 2000 });
+    await run('Mémoire : « … » au clavier, Échap rend le clavier au bouton', async () => {
+      await viser('#memoire-liste [data-role="gestes"]');
+      await entree();
+      // (Le menu s’ouvre sur l’endroit coché.)
+      if (!(await until(() => js(`Boolean(document.querySelector('.menu-lignes')) && document.activeElement.closest('[role="menu"]') !== null && document.activeElement.getAttribute('aria-checked') === 'true'`), 2000))) return false;
+      await key('Escape', 'Escape', 27);
+      return true;
+    }, () => js(`!document.querySelector('.menu-lignes') && document.getElementById('settings').open && document.activeElement?.dataset.role === 'gestes'`), { within: 2000 });
+    await run('Mémoire : « Tout oublier » demande, « Garder » a le clavier', async () => {
+      await viser('#memoire-liste [data-role="tout"]');
+      await entree();
+      return true;
+    }, () => js(`document.activeElement?.textContent === 'Garder' && document.getElementById('memoire-liste').textContent.includes('Oublier les 2 souvenirs ?')`), { within: 2000 });
+    await run('Mémoire : Échap garde, les Paramètres restent', async () => {
+      await key('Escape', 'Escape', 27);
+      return true;
+    }, () => js(`document.getElementById('settings').open && document.activeElement?.textContent === 'Tout oublier'`), { within: 2000 });
+    const chercher = mots => js(`(() => { const saisie = document.getElementById('settings-search'); saisie.value = ${JSON.stringify(mots)}; saisie.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await run('Mémoire : la recherche des Paramètres la trouve', () => chercher('souvenir'), () =>
+      js(`[...document.querySelectorAll('.settings-found-name')].some(nom => nom.textContent === 'Mémoire')`), { within: 2000 });
+    await chercher('');
+    // (Échap revient d’abord de la page « Mémoire » à « Moodix AI », puis referme.)
+    await run('Mémoire : les Paramètres refermés', async () => {
+      await key('Escape', 'Escape', 27);
+      await wait(300);
+      await key('Escape', 'Escape', 27);
+      return true;
+    }, () => js(`!document.getElementById('settings').open`), { within: 3000 });
+    await send('Page.reload');
+    await wait(2000);
+  }
   async function conversationCorner() {
     const sizes = [
       [1280, 720],
@@ -15524,6 +15635,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await objects();
   // (0.6.602) The pill of the conversation and its small window.
   await conversationCorner();
+  // (25/12) La mémoire à l’écran.
+  await memoireSteps();
   }
   if (part(4)) {
   await studioKept({ elsewhere: true, object: true });

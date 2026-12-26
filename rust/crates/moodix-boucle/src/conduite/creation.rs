@@ -499,7 +499,7 @@ impl Conduite {
             dirigee
         };
         // L'Agent allumé, seuls les outils de création partent : lire, chercher, écrire et lancer une commande restent.
-        let agent = self.agent.is_some();
+        let agent = self.agent_allume();
         self.changer(|d| {
             d.note = note;
             if issue.refusee || issue.echouee || issue.arretee || d.compteurs.iterations >= tours_max {
@@ -978,7 +978,7 @@ impl Conduite {
             }
             let erreur = texte(&fini, "error");
             return Ok(Issue {
-                contenu: mots::echouee(&erreur, self.agent.is_some()),
+                contenu: mots::echouee(&erreur, self.agent_allume()),
                 echouee: true,
                 erreur,
                 refaire: fini.get("refaire").filter(|r| r.is_object()).cloned(),

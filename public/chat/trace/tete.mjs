@@ -22,6 +22,8 @@ export function vitessesLues(timings) {
 
 export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
   const signe = noeud('span', { classe: 'tete-signe' }),
+    // Le signet : la réponse a retenu ou changé quelque chose ; sa bulle le dit.
+    marque = noeud('span', { classe: 'tete-signet', role: 'img', hidden: true }, icone('signet', 'petite')),
     traits = frise(),
     charge = noeud('span', { classe: 'tete-charge', hidden: true }),
     duree = noeud('span', { classe: 'tete-duree' }),
@@ -36,7 +38,7 @@ export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
       'button',
       { type: 'button', classe: 'tete', 'aria-expanded': 'false', 'aria-description': 'Voir ou cacher ce que Moodix a fait', onclick: ouvrir },
       signe,
-      noeud('span', { classe: 'tete-nom' }, noeud('span', { classe: 'coupe', texte: nom }), icone('chev', 'petite')),
+      noeud('span', { classe: 'tete-nom' }, noeud('span', { classe: 'coupe', texte: nom }), icone('chev', 'petite'), marque),
       traits.element,
       charge,
       duree,
@@ -50,9 +52,22 @@ export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
     if (valeur !== null && part.nombre.textContent !== valeur) part.nombre.textContent = valeur;
   }
 
+  marque.addEventListener?.('animationend', () => marque.classList.remove('naissant'));
+
   return {
     element,
     frise: traits,
+    /** `textes` : les souvenirs de la réponse (aucun : pas de signet) ; `arrive` : il vient d'être pris, il descend à sa place. */
+    signet(textes, arrive = false) {
+      const dit = textes.join(' ');
+      if (dit && marque.hidden && arrive) marque.classList.add('naissant');
+      if (!dit) marque.classList.remove('naissant');
+      else if (marque.dataset.tip !== dit) {
+        marque.dataset.tip = dit;
+        marque.setAttribute('aria-label', 'Retenu : ' + dit);
+      }
+      marque.hidden = !dit;
+    },
     /** `vivante` : elle travaille ; `ouvrable` : il y a une trace à ouvrir ; `ms` : son temps, ou null. */
     dire({ vivante, ouvrable, ouverte, ms }) {
       if (vit !== vivante) {

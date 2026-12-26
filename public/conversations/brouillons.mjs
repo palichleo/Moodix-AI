@@ -36,7 +36,9 @@ export function brouillons(moodix) {
    * (21/12) Ce que vous aviez écrit, remis dans la saisie avant ce qui y est déjà : celle à l'écran (`ici`), sinon le
    * brouillon de la conversation `talkId`, qui revient avec elle.
    */
-  function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [] }, ici = shownHere(talkId)) {
+  function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [], colles = [] }, ici = shownHere(talkId)) {
+    // Ce qui y avait été collé le reste.
+    moodix.colles?.reprendre(colles);
     const avant = typed => [text, typed].filter(Boolean).join('\n\n');
     if (ici) {
       $('prompt').value = avant($('prompt').value);
@@ -64,6 +66,7 @@ export function brouillons(moodix) {
         text: rendus.map(asked => asked.text).filter(Boolean).join('\n\n'),
         images: rendus.flatMap(asked => asked.images),
         videos: rendus.flatMap(asked => asked.videos ?? []),
+        colles: rendus.flatMap(asked => asked.colles ?? []),
       },
       ici,
     );

@@ -74,6 +74,9 @@ fn main() -> ExitCode {
         ("chaque_conversation_retrouve_sa_place", || {
             chaque_conversation_retrouve_sa_place().boxed_local()
         }),
+        ("la_question_de_la_memoire_garde_sa_place", || {
+            la_question_de_la_memoire_garde_sa_place().boxed_local()
+        }),
         ("le_moteur_tombe_pendant_une_lecture_a_plusieurs", || {
             le_moteur_tombe_pendant_une_lecture_a_plusieurs().boxed_local()
         }),
@@ -1092,6 +1095,55 @@ async fn vue_de_la_lecture(lance: &Lance, conversation: &str) -> Value {
     vues.json()["lectures"][0].clone()
 }
 
+/// Sans la mémoire : ses questions prennent une place aussi, et l'essai compte celles des conversations.
+async fn sans_la_memoire(lance: &Lance) {
+    let coupee = demander(lance, "POST", "/api/preferences", "{\"memory\":false}").await;
+    assert_eq!(coupee.statut, 200, "{}", coupee.texte());
+}
+
+/// La question posée après chaque réponse revient toujours à la même place : elle n'en prend qu'une aux conversations, jamais
+/// celle où l'utilisateur vient de parler. Au modèle de cet ordinateur, la forme de sa réponse est imposée.
+async fn la_question_de_la_memoire_garde_sa_place() {
+    let lieu = Lieu::new("question");
+    let lance = lieu.lancer().await;
+    let plus = json!({ "gabarit": { "pense": true }, "jetons": 5000 });
+    let dossier = chat_a_places(&lieu, &lance, true, plus).await;
+    assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+    let demandes = || -> (Vec<Value>, Vec<Value>) {
+        let journal = std::fs::read_to_string(dossier.join("demandes.jsonl")).unwrap_or_default();
+        let lignes = journal
+            .lines()
+            .map(|ligne| serde_json::from_str::<Value>(ligne).unwrap());
+        lignes.partition(|demande| {
+            demande["messages"][0]["content"]
+                .to_string()
+                .contains("You keep the memory")
+        })
+    };
+    for qui in 1..=3 {
+        let conversation = format!("aaaaaaaa-0000-4000-8000-00000000000{qui}");
+        let message = json!({ "conversationId": conversation, "message": { "role": "user", "content": "Bonjour." } });
+        let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+        assert_eq!(parti.statut, 202, "{}", parti.texte());
+        attendre_que("la question posée, et sa place rendue", async || {
+            let posees = demandes().0.len();
+            let en_cours = lance.etat.file.en_cours();
+            if posees >= qui && en_cours.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{posees} {en_cours:?}"))
+            }
+        })
+        .await;
+    }
+    let (questions, reponses) = demandes();
+    let places = |demandes: &[Value]| demandes.iter().map(|un| un["id_slot"].clone()).collect::<Vec<_>>();
+    assert_eq!(places(&questions[..3]), [1, 1, 1]);
+    assert_eq!(places(&reponses), [0, 2, 3]);
+    assert_eq!(questions[0]["response_format"]["json_schema"]["name"], "keep");
+    arreter(lance).await;
+}
+
 /// Des conversations qui se suivent, chacune à la place où le modèle l'a déjà lue : la première la retrouve après trois neuves,
 /// et une de plus prend celle qui a servi il y a le plus longtemps. Une création garde celle où l'utilisateur a parlé en
 /// dernier. Rouvert, le modèle l'a toujours, et une autre qui revient ne la lui prend pas.
@@ -1100,6 +1152,7 @@ async fn chaque_conversation_retrouve_sa_place() {
     let lance = lieu.lancer().await;
     let plus = json!({ "gabarit": { "pense": true }, "jetons": 5000 });
     let dossier = chat_a_places(&lieu, &lance, true, plus).await;
+    sans_la_memoire(&lance).await;
     assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
     let lignes = |nom: &str| -> Vec<Value> {
         let journal = std::fs::read_to_string(dossier.join(nom)).unwrap_or_default();
@@ -1145,8 +1198,13 @@ async fn chaque_conversation_retrouve_sa_place() {
 async fn le_debut_se_lit_au_repos_et_sert_aux_suivantes() {
     let lieu = Lieu::new("debut");
     let lance = lieu.lancer().await;
+    // Une ancienne conversation : `recall` est là dès la première. Sans elle, il arrive à la deuxième, et le début change une fois.
+    let ancienne = json!({ "id": "aaaaaaaa-0000-4000-8000-000000000009", "projectId": "inbox", "messages": [{ "role": "user", "content": "Avant." }] });
+    let gardee = demander(&lance, "POST", "/api/history/save", &ancienne.to_string()).await;
+    assert_eq!(gardee.statut, 200, "{}", gardee.texte());
     let plus = json!({ "gabarit": { "pense": true }, "decoupe": true, "jetons": 5000 });
     let dossier = chat_a_places(&lieu, &lance, true, plus).await;
+    sans_la_memoire(&lance).await;
     assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
     let notes = || -> Vec<Value> {
         let journal = std::fs::read_to_string(dossier.join("slots.jsonl")).unwrap_or_default();

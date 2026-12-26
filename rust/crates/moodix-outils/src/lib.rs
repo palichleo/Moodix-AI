@@ -36,6 +36,7 @@
 //! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-net` (le web).
 
 pub mod accord;
+pub mod anciennes;
 pub mod apercu;
 pub mod appel;
 pub mod arguments;

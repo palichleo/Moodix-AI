@@ -404,6 +404,16 @@ pub struct Donnees {
     /// Un sous-agent que plus aucune réponse n'attend.
     #[serde(default, deserialize_with = "si_lisible", skip_serializing_if = "Option::is_none")]
     pub fond: Option<Fond>,
+    /// Les messages que l'utilisateur a écrits dans ce tour : la mémoire les lira quand il finira.
+    #[serde(default, skip_serializing_if = "aucun")]
+    pub a_retenir: usize,
+    /// Le service en ligne qui y a répondu (`accords::Fournisseur::dehors`) ; vide : rien n'a quitté la maison.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dehors: String,
+}
+
+fn aucun(nombre: &usize) -> bool {
+    *nombre == 0
 }
 
 #[cfg(test)]

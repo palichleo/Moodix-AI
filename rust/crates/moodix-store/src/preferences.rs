@@ -19,7 +19,7 @@ const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
 const FILTRES: [&str; 3] = ["diffusion", "lumiere", "centre"];
 pub const WATERMARKS: [&str; 3] = ["aucun", "eclipse", "eclipse-nom"];
 const LIGNES: [&str; 2] = ["generation", "llm"];
-const CLES: [&str; 5] = ["saveHistory", "room", "watermark", "gpus", "recentModels"];
+const CLES: [&str; 6] = ["saveHistory", "memory", "room", "watermark", "gpus", "recentModels"];
 /// Les derniers modèles de chat utilisés, au plus.
 pub const RECENTS_MAX: usize = 5;
 
@@ -211,6 +211,9 @@ pub fn relire(enregistrees: Option<&Value>) -> Value {
     if let Some(garder) = enregistrees.get("saveHistory").and_then(Value::as_bool) {
         preferences.insert("saveHistory".into(), json!(garder));
     }
+    if let Some(retenir) = enregistrees.get("memory").and_then(Value::as_bool) {
+        preferences.insert("memory".into(), json!(retenir));
+    }
     if let Some(piece) = enregistrees.get("room").and_then(Value::as_object) {
         preferences.insert("room".into(), salle(piece));
     }
@@ -251,6 +254,9 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
     if demande.get("saveHistory").is_some_and(|garder| !garder.is_boolean()) {
         return Err(Probleme::new(Code::ChoixHistoriqueInvalide));
     }
+    if demande.get("memory").is_some_and(|retenir| !retenir.is_boolean()) {
+        return Err(Probleme::new(Code::PreferencesInvalides));
+    }
     if let Some(piece) = demande.get("room") {
         let Some(piece) = piece.as_object() else {
             return Err(Probleme::new(Code::ReglagesInterfaceInvalides));
@@ -274,6 +280,12 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
 /// Si l'historique est gardé.
 pub fn garde_l_historique(preferences: &Value) -> bool {
     preferences.get("saveHistory").and_then(Value::as_bool).unwrap_or(true)
+}
+
+/// Si Moodix se souvient d'une conversation à l'autre : oui tant que l'utilisateur ne l'a pas éteint, et jamais sans
+/// l'historique.
+pub fn se_souvient(preferences: &Value) -> bool {
+    garde_l_historique(preferences) && preferences.get("memory").and_then(Value::as_bool).unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -394,5 +406,16 @@ mod essais {
             relire(Some(&json!({"theme": "jour", "saveHistory": false, "setup": "done"}))),
             json!({"saveHistory": false})
         );
+    }
+
+    #[test]
+    fn la_memoire_est_allumee_tant_qu_on_ne_l_eteint_pas_et_jamais_sans_l_historique() {
+        let neuves = relire(None);
+        assert!(se_souvient(&neuves));
+        let eteinte = changer(&neuves, json!({"memory": false}).as_object().unwrap()).unwrap();
+        assert!(!se_souvient(&relire(Some(&eteinte))));
+        let sans_historique = changer(&neuves, json!({"saveHistory": false}).as_object().unwrap()).unwrap();
+        assert!(!se_souvient(&sans_historique));
+        assert!(changer(&neuves, json!({"memory": "non"}).as_object().unwrap()).is_err());
     }
 }

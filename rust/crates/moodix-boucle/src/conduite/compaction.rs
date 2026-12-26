@@ -96,7 +96,7 @@ impl Conduite {
 
     /// Les outils dont un vieux résultat peut partir : ceux de l'agent, jamais le plan.
     fn effacables(&self) -> Vec<String> {
-        match &self.agent {
+        match self.agent.as_ref().filter(|_| self.agent_allume()) {
             Some(boite) => boite
                 .outils()
                 .iter()
@@ -105,7 +105,11 @@ impl Conduite {
                 .filter(|nom| nom != moodix_outils::plan::NOM && nom != moodix_outils::sous_agent::NOM)
                 .collect(),
             // La capacité Agent éteinte pour ce tour, la conversation garde peut-être leurs appels.
-            None => moodix_outils::NOMS.map(String::from).to_vec(),
+            None => moodix_outils::NOMS
+                .iter()
+                .chain([&moodix_outils::anciennes::NOM])
+                .map(|nom| (*nom).to_string())
+                .collect(),
         }
     }
 
@@ -221,6 +225,9 @@ impl Conduite {
             budget.cible
         );
         self.ecrire(EtatTour::Modele, None, true).await?;
+        if fait.resume {
+            self.redire(modele.vue.fenetre).await;
+        }
         Ok(true)
     }
 

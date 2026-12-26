@@ -206,6 +206,14 @@ async fn la_jauge_compte_les_consignes_apres_un_resume_et_les_outils_de_l_agent(
         sans_agent + 2_000 < entiere,
         "{sans_agent} sans l'agent, {entiere} avec"
     );
+    // Une autre conversation où chercher : `recall` part aussi, et se compte.
+    let autre = json!({ "id": "11111111-2222-4333-8444-555555555555", "projectId": "inbox", "messages": [court] });
+    assert_eq!(poster(&lance, "/api/history/save", autre).await.0, 200);
+    let avec_recall = jauge(json!([consignes, court])).await;
+    assert!(
+        (sans_agent + 100..sans_agent + 600).contains(&avec_recall),
+        "{sans_agent} puis {avec_recall}"
+    );
 }
 
 #[tokio::test]

@@ -4,13 +4,15 @@
  */
 import { noeud, icone } from '../../composants/noeud.mjs';
 import { signe } from '../../composants/signe.mjs';
-import { contenuDit } from './contenu.mjs';
+import { aSesConversations, contenuDit } from './contenu.mjs';
 import { ligneDite, motifDit } from './etapes.mjs';
 import { puits } from './puits.mjs';
 import { estUnePage, estUneRecherche } from './web.mjs';
 
 /** Y a-t-il à lire derrière cette ligne ? */
 export function seLit(etape) {
+  if (etape.genre === 'rappelle' || etape.genre === 'retient') return true;
+  if (aSesConversations(etape)) return Boolean(etape.conversation || etape.conversations.length);
   if (etape.issue === 'refuse') return false;
   if (etape.genre === 'pense') return Boolean(etape.texte);
   if (etape.genre === 'allege') return Boolean(etape.compact);
@@ -60,7 +62,7 @@ export function ligneDEtape({ outils, clic = null }) {
     lecture = null;
 
   const ouvrante = () => !clic && seLit(etape),
-    aLire = () => Boolean(!etape.contenu && etape.appel && !etape.vivante);
+    aLire = () => Boolean(!etape.contenu && etape.appel && !etape.vivante && !aSesConversations(etape));
   /** Le contenu de son appel, encore au serveur. */
   function charger() {
     const { appel, genre } = etape;
@@ -105,7 +107,7 @@ export function ligneDEtape({ outils, clic = null }) {
       }
       const contenu = etape.contenu ?? null;
       // Refait seulement quand ce qu'elle dit a changé : elle est redite chaque seconde.
-      const cle = [etape.vivante, etape.issue, etape.texte?.length, etape.recus, JSON.stringify([etape.web, etape.recherche, etape.compact])].join('|');
+      const cle = [etape.vivante, etape.issue, etape.texte?.length, etape.recus, JSON.stringify([etape.web, etape.recherche, etape.compact]), JSON.stringify([etape.souvenirs, etape.souvenir, etape.avant, etape.fait, etape.lieu, etape.ici, etape.conversations, etape.conversation])].join('|');
       if (blocs.length && (vu?.cle !== cle || vu.contenu !== contenu)) {
         vu = { cle, contenu };
         dedans.dire(blocs);

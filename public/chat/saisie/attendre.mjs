@@ -3,6 +3,7 @@
  */
 import { thinkingLevel } from '../../model-choice.mjs';
 import { texteDe as texteEnAttente } from '../attente.mjs';
+import { textesColles } from './colles.mjs';
 
 export function messagesQuiAttendent(moodix) {
   const {
@@ -46,35 +47,38 @@ export function messagesQuiAttendent(moodix) {
       tour = turnOf(talkId),
       film = state.view !== 'studio',
       instructions = state.conversationInstructions ?? '',
-      text = $('prompt').value.trim();
+      text = $('prompt').value.trim(),
+      colle = moodix.colles?.prendre($('prompt').value, text) ?? [],
+      message = { role: 'user', content: text, ...(colle.length ? { colle } : {}) },
+      remettre = () => remettreDansLaSaisie(talkId, { text, colles: textesColles(text, colle) });
     // Vidée tout de suite : « Entrée » une deuxième fois n'envoie rien de plus.
     $('prompt').value = '';
     updateControls();
     // Le message d'avant n'est pas encore au serveur : celui-ci passerait devant lui.
     if (tour?.aPartir) await Promise.race([tour.recu, tour.ended]);
     // Arrêtée, ou finie sans être partie : il n'attend pas avec elle, il part juste après elle.
-    if (tour?.controller.signal.aborted || (tour?.aPartir && turnOf(talkId) !== tour)) return envoyerApres(tour, talkId, text);
+    if (tour?.controller.signal.aborted || (tour?.aPartir && turnOf(talkId) !== tour)) return envoyerApres(tour, talkId, text, colle, remettre);
     let lu;
     try {
       lu = await (
         await api('tours', {
           conversationId: talkId,
           project: holderOf(talkId).projectId || state.projectId || 'inbox',
-          message: { role: 'user', content: text },
+          message,
           ...(film ? { film: true } : {}),
           thinking: thinkingLevel(state.thinking),
           instructions,
         })
       ).json();
     } catch (error) {
-      remettreDansLaSaisie(talkId, { text });
+      remettre();
       return notice(error.message);
     }
     if (lu?.enAttente) state.arrivees.ajouter(lu.enAttente);
     // La réponse a fini entre-temps : ce message en commence une, suivie comme celles que des messages en attente
     // relancent.
     else if (lu?.id) {
-      state.arrivees.ajouter({ id: `tour-${lu.id}`, conversationId: talkId, message: { role: 'user', content: text } });
+      state.arrivees.ajouter({ id: `tour-${lu.id}`, conversationId: talkId, message });
       // (21/12) Son tour encore là (il finit) : il la suit à sa fin. La réponse d'une autre conversation ne compte pas.
       if (!answering(talkId)) void suivreLaSuite(talkId);
     }
@@ -85,14 +89,14 @@ export function messagesQuiAttendent(moodix) {
    * Écrit juste après « Arrêter » : le message part dès que la réponse de `tour` a fini, seul (ce qu'elle rend à la saisie y
    * reste). Une autre conversation ouverte entre-temps : il attend dans la saisie de la sienne.
    */
-  async function envoyerApres(tour, talkId, text) {
+  async function envoyerApres(tour, talkId, text, colle, remettre) {
     await tour.ended;
     await tour.relue;
     const libre = () => shownHere(talkId) && !answering(talkId);
     // (Le serveur se dit libre juste après elle. Retenu plus longtemps par autre chose, le message ne partirait pas.)
     for (let essai = 0; essai < 20 && libre() && state.sendHeld; essai++) await new Promise(fin => setTimeout(fin, 150));
-    if (!libre() || state.sendHeld) return remettreDansLaSaisie(talkId, { text });
-    await moodix.sendMessage({ preventDefault() {}, answer: text });
+    if (!libre() || state.sendHeld) return remettre();
+    await moodix.sendMessage({ preventDefault() {}, answer: text, colle });
   }
   /**
    * (21/12) Une réponse finie avec des messages en attente : le serveur en lance une nouvelle avec eux. Ils quittent leur

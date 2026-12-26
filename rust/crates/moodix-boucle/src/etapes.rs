@@ -25,6 +25,8 @@ pub struct Ouverte {
     pub web: Option<moodix_store::web::PageLue>,
     /// La recherche sur le web qui se fait (`websearch`), puis ses résultats.
     pub recherche: Option<moodix_store::web::Recherche>,
+    /// Les anciennes conversations trouvées, ou celle lue (`recall`).
+    pub anciennes: Option<moodix_store::recherche::vues::Anciennes>,
     /// La maquette montrée (`preview`) ; dite juste avant sa fin.
     pub apercu: Option<moodix_store::apercus::vue::Vue>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
@@ -55,6 +57,7 @@ impl Ouverte {
             compact: None,
             web: None,
             recherche: None,
+            anciennes: None,
             apercu: None,
             issue: None,
             accord: false,
@@ -103,6 +106,7 @@ impl Ouverte {
             .avec_compact(self.compact.clone())
             .avec_web(self.web.clone())
             .avec_recherche(self.recherche.clone())
+            .avec_anciennes(self.anciennes.clone())
             .avec_apercu(self.apercu.clone())
             .avec_issue(
                 self.issue.map(|(issue, _)| issue),

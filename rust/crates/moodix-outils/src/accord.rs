@@ -3,7 +3,8 @@
 //! l'écran. Sans elle (`Refus`), tout ce qui demande un accord est refusé.
 //!
 //! Ce que les outils demandent (21/12, les Autorisations) : une lecture hors du Workspace (ou sans Workspace) ; toute
-//! écriture, dans le Workspace compris ; toute commande ; toute page du web lue ; toute recherche sur le web. Lire dans le Workspace ne se demande
+//! écriture, dans le Workspace compris ; toute commande ; toute page du web lue ; toute recherche sur le web, ou dans les autres
+//! conversations. Lire dans le Workspace ne se demande
 //! jamais : le choisir, c'est l'autoriser.
 
 use std::path::PathBuf;
@@ -35,6 +36,9 @@ pub enum Genre {
     /// Lire tous ces fichiers par le modèle en ligne qui répond (`ask_each_file`) : ils partent chez lui. `detail` est leur
     /// dossier.
     Envoi { fichiers: usize },
+    /// Chercher dans les autres conversations de l'utilisateur (`recall`), ou en ouvrir une : ce qu'elles disent part chez le
+    /// modèle qui répond. `detail` : les mots cherchés, ou le nom de la conversation.
+    Conversations { ouvre: bool },
 }
 
 impl Genre {
@@ -46,7 +50,8 @@ impl Genre {
             Genre::Commande => "execute",
             Genre::Web => "fetch",
             Genre::Recherche => "search",
-            Genre::Envoi { .. } => "read",
+            Genre::Envoi { .. } | Genre::Conversations { ouvre: true } => "read",
+            Genre::Conversations { ouvre: false } => "search",
         }
     }
 }

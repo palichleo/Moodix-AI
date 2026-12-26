@@ -176,7 +176,7 @@ impl Boite {
 
     /// La liste `tools` de la demande au modèle.
     pub fn pour_le_modele(&self) -> Vec<Value> {
-        self.outils.iter().map(|outil| outil.spec().pour_le_modele()).collect()
+        self.outils.iter().map(|outil| outil.pour_le_modele()).collect()
     }
 
     /// L'outil `nom` : le nom exact, puis sans tenir compte de la casse, puis un nom d'un autre outil.

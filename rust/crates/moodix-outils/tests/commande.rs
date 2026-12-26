@@ -97,6 +97,7 @@ async fn rendu(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<(
         | Rendu::Commande { .. }
         | Rendu::Ecriture { .. }
         | Rendu::Image { .. }
+        | Rendu::Conversations { .. }
         | Rendu::Apercu { .. }) => {
             panic!("ni une commande finie ni un échec : {autre:?}")
         }

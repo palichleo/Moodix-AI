@@ -43,7 +43,12 @@ const fn preset(id: &'static str, nom: &'static str, adresse: &'static str, cle:
 
 /// Les fournisseurs de la liste : une connexion chacun, leur nom et leur adresse fixés.
 pub const FOURNISSEURS: [&str; 3] = ["chatgpt", "claude", "openrouter"];
-/// Les forces de réflexion qu'un fournisseur peut prendre, de la plus faible à la plus forte.
+/// La forme d'une force de réflexion : un mot court en minuscules. Lesquelles un modèle prend, c'est la liste de son
+/// fournisseur qui le dit ; un mot neuf (« ultra ») est gardé comme les autres.
+pub fn mot_d_effort(mot: &str) -> bool {
+    (1..=16).contains(&mot.len()) && mot.bytes().all(|octet| octet.is_ascii_lowercase())
+}
+/// Les forces connues, de la plus faible à la plus forte : pour prendre la plus faible d'un modèle.
 pub const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 /// Ce qu'un modèle distant garde en tête, quand rien ne le dit : la taille la plus courante.
 pub const CONTEXTE_DISTANT: u64 = 131_072;
@@ -311,7 +316,7 @@ pub fn connexion_de(saisie: &Value) -> Result<(Option<Uuid>, Champs), Probleme> 
     };
     let effort = match present("effort") {
         None => String::new(),
-        Some(Value::String(effort)) if effort.is_empty() || EFFORTS.contains(&effort.as_str()) => effort.clone(),
+        Some(Value::String(effort)) if effort.is_empty() || mot_d_effort(effort) => effort.clone(),
         Some(_) => return Err(Probleme::new(Code::DistantEffortInvalide)),
     };
     // ChatGPT et Claude sont où leur fournisseur est ; les autres, où on les dit.

@@ -364,6 +364,7 @@ fn continue_(rendu: Rendu) -> (u32, String) {
         | Rendu::Commande { .. }
         | Rendu::Ecriture { .. }
         | Rendu::Image { .. }
+        | Rendu::Conversations { .. }
         | Rendu::Apercu { .. }) => panic!("elle ne continue pas : {autre:?}"),
     }
 }

@@ -130,7 +130,7 @@ export function setupRemoteModels({
     keyHint();
     const where = host(fields.url.value);
     const leaves =
-      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''} et les références montrées au modèle ` +
+      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''}, les références montrées au modèle, les souvenirs utiles et ce que Moodix AI lit dans vos fichiers ` +
       `partent chez ${where}. La clé reste sur cet ordinateur.`;
     $('api-privacy').textContent = !where
       ? ''

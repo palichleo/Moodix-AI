@@ -46,6 +46,13 @@ pub enum Rendu {
         adresse: String,
         texte: String,
     },
+    /// D'anciennes conversations (le modèle lit ce texte), pour l'application : ce que l'étape en montre, et le nom de celle qui a
+    /// été ouverte.
+    Conversations {
+        texte: String,
+        vue: Value,
+        titre: String,
+    },
     /// Une maquette montrée (le modèle lit ce texte, et en voit l'`image` s'il l'a demandée), pour l'application.
     Apercu {
         texte: String,
@@ -62,6 +69,7 @@ impl Rendu {
             | Rendu::Commande { texte, .. }
             | Rendu::Ecriture { texte, .. }
             | Rendu::Image { texte, .. }
+            | Rendu::Conversations { texte, .. }
             | Rendu::Apercu { texte, .. } => texte,
         }
     }
@@ -72,6 +80,7 @@ impl Rendu {
             | Rendu::Commande { texte, .. }
             | Rendu::Ecriture { texte, .. }
             | Rendu::Image { texte, .. }
+            | Rendu::Conversations { texte, .. }
             | Rendu::Apercu { texte, .. } => texte,
         }
     }
@@ -148,6 +157,10 @@ pub fn texte(arguments: &Value, cle: &str) -> String {
 
 pub trait Outil: Send + Sync {
     fn spec(&self) -> &Spec;
+    /// L'outil tel qu'il part dans la demande.
+    fn pour_le_modele(&self) -> Value {
+        self.spec().pour_le_modele()
+    }
     /// Une ligne pour la demande d'accord et le journal.
     fn decrire(&self, arguments: &Value) -> String;
     /// Lancé avec des arguments déjà réparés et vérifiés d'après le schéma.

@@ -29,10 +29,12 @@ pub mod llama;
 pub mod machine;
 pub mod maquette;
 pub mod medias;
+pub mod memoire;
 pub mod modeles;
 pub mod moteur_python;
 pub mod moteurs;
 pub mod programmes;
+pub mod recherche;
 mod references;
 mod reglage_agent;
 pub mod systeme;
@@ -82,6 +84,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(installation::routes())
         .merge(programmes::routes())
         .merge(lectures::routes())
+        .merge(memoire::routes())
         .merge(web::routes());
     #[cfg(debug_assertions)]
     let routes = routes.merge(essai::routes());

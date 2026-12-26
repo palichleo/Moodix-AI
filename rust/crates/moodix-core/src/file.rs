@@ -93,6 +93,8 @@ pub enum Genre {
     LectureFichiers,
     /// Le nom d'une conversation, demandé au modèle en fond.
     Titre,
+    /// Ce qu'il y a à retenir dans un message, demandé au modèle en fond.
+    Memoire,
     /// Ce que toutes les conversations lisent d'abord, lu d'avance par le modèle, en fond.
     Debut,
     ChargementModeleChat,

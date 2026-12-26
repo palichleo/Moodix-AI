@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { etatDeLEnvoi } from '../public/chat/envoi.mjs';
+import { savedUser } from '../public/chat/fil/relire.mjs';
 import { tourParLeServeur } from '../public/tours.mjs';
 
 const LIBRE = { connecte: true, moteur: 'ready', dictee: { occupe: false } },
@@ -48,4 +49,23 @@ test('un message jamais parti que le fil montre est dit au serveur, qui le garde
   assert.equal(await part([vous('Un ?'), moodix]), false);
   assert.equal(await part([vous('Un ?'), moodix, { ...vous('Une note.'), internal: true }]), false);
   assert.equal(await part([vous('Un ?'), moodix, vous('Deux ?')], { regenerer: true }), false);
+});
+
+test('ce qui était collé part avec le message (`message.colle`), et un message lu le garde pour la saisie', async () => {
+  const part = async plus => {
+    let corps;
+    const api = async (route, demande) => {
+      if (route === 'tours') corps = demande;
+      throw new Error('assez');
+    };
+    const rien = new Proxy(() => rien, { get: (_, nom) => (nom === 'then' ? undefined : nom === Symbol.iterator ? function* () {} : rien) });
+    await tourParLeServeur({ api, fil: { ecouter: () => () => {} }, ui: rien, view: rien, signal: new AbortController().signal, poser() {}, history: [{ role: 'user', content: 'Lis ceci' }], content: 'Lis ceci', ...plus }).catch(() => {});
+    return corps.message;
+  };
+  assert.deepEqual(await part({ colle: [[4, 8]] }), { role: 'user', content: 'Lis ceci', colle: [[4, 8]] });
+  assert.deepEqual(await part({}), { role: 'user', content: 'Lis ceci' });
+  const garde = { role: 'user', content: 'Lis ceci', colle: [[4, 8]] };
+  assert.deepEqual(savedUser(garde).colles, ['ceci']);
+  assert.deepEqual(savedUser({ ...garde, content: [{ type: 'text', text: 'Lis ceci' }] }).colles, ['ceci']);
+  assert.equal('colles' in savedUser({ role: 'user', content: 'Lis ceci' }), false);
 });

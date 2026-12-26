@@ -54,6 +54,7 @@ pub fn routes() -> Router<Etat> {
         // Les conversations.
         .route("/api/history", lecture(historique))
         .route("/api/history/trash", lecture(corbeille_historique))
+        .route("/api/history/search", lecture(super::recherche::chercher))
         .route("/api/history/{conversation}", lecture(conversation))
         .route("/api/history/save", ecriture(enregistrer))
         .route("/api/history/rename", ecriture(renommer))
@@ -544,7 +545,13 @@ async fn conversation(State(etat): State<Etat>, Path(id): Path<String>) -> Resul
     let historique = etat.dossiers.historique.clone();
     let fiche = etat
         .base
-        .faire(move |connexion| conversations::lire(connexion, &historique, &id))
+        .faire(move |connexion| {
+            let mut fiche = conversations::lire(connexion, &historique, &id)?;
+            if let Some(messages) = fiche["messages"].as_array_mut() {
+                moodix_store::souvenirs::etapes::poser(connexion, &id, messages)?;
+            }
+            Ok(fiche)
+        })
         .await?;
     ok(&vue_historique(&etat, fiche))
 }
@@ -699,6 +706,7 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
     // Les autres fenêtres la retirent de leur liste (sans révision : elle n'y est plus).
     if mise {
         etat.fil.publier(Evenement::Conversation, json!({ "id": id }));
+        super::memoire::dire_la_liste(&etat);
         super::file::dire(&etat).await;
     }
     ok(&json!({ "deleted": id, "trashed": mise }))
@@ -715,6 +723,9 @@ async fn rendre(State(etat): State<Etat>, requete: Request) -> Resultat {
         .faire(move |connexion| corbeille::rendre_conversation(connexion, &session, Some(&demande), &onglet))
         .await?;
     dire_la_conversation(&etat, &resume);
+    // Ses messages encore à lire par la mémoire le seront.
+    etat.a_retenir.sonner();
+    super::memoire::dire_la_liste(&etat);
     // Ce qu'elle attendait de la file l'attend de nouveau.
     super::file::dire(&etat).await;
     ok(&json!({ "restored": id, "conversation": vue_historique(&etat, resume) }))
@@ -747,6 +758,7 @@ async fn effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
         })
         .await?;
     etat.moteurs.chat.oublier_la_conversation();
+    super::memoire::dire_la_liste(&etat);
     retirer_references(&etat, efface.as_deref().unwrap_or_default()).await;
     ok(&json!({ "erased": efface.is_some() }))
 }
@@ -785,6 +797,7 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
     }
     // Les autres fenêtres relisent leur liste, d'un seul mot : une par conversation, elles la reliraient mille fois.
     etat.fil.publier(Evenement::Conversation, json!({ "toutes": true }));
+    super::memoire::dire_la_liste(&etat);
     super::file::dire(&etat).await;
     ok(&json!({ "cleared": true, "trashed": mises }))
 }
@@ -962,6 +975,7 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
         .await?;
     super::file::dire(&etat).await;
     dire_les_projets(&etat).await?;
+    super::memoire::dire_la_liste(&etat);
     let vues: Vec<Value> = deplacees
         .into_iter()
         .map(|resume| vue_historique(&etat, resume))
@@ -1004,12 +1018,21 @@ async fn preferences_changer(State(etat): State<Etat>, requete: Request) -> Resu
         return Err(refus(Code::AttendreFinGeneration));
     }
     let des_cartes = corps.contains_key("gpus");
+    let de_la_memoire = corps.contains_key("memory") || corps.contains_key("saveHistory");
     let suivantes = reglages::changer(&etat.base, Cle::Preferences, move |avant| {
         preferences::changer(&preferences::relire(avant), &corps)
     })
     .await?;
     if suivantes.get("saveHistory") == Some(&Value::Bool(false)) {
         etat.moteurs.chat.oublier_la_conversation();
+    }
+    if !preferences::se_souvient(&suivantes) {
+        // Même la question en cours n'écrit plus rien.
+        let vider = |connexion: &mut _| moodix_store::souvenirs::a_retenir::vider(connexion);
+        etat.base.faire(vider).await?;
+    }
+    if de_la_memoire {
+        super::memoire::dire_la_liste(&etat);
     }
     // Les cartes graphiques : chaque moteur prend le choix à son démarrage suivant ; celui des créations, sans rien
     // à faire, aussitôt (le bloc n'est jamais tenu).

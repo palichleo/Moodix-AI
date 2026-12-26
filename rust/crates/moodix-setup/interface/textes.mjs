@@ -25,7 +25,6 @@ export const T = {
   donnees: 'Conversations et créations',
   modeles: 'Modèles',
   dictee: 'Dictée',
-  dicteeDetail: '2,7 Go',
   raccourci: 'Raccourci sur le Bureau',
   ancien: 'Ancien Moodix',
   ancienBulle: 'Pour reprendre ses conversations et ses prises, sans y toucher',

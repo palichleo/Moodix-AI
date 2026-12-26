@@ -71,10 +71,18 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 14,
         sql: include_str!("../migrations/0014.sql"),
     },
+    Migration {
+        version: 15,
+        sql: include_str!("../migrations/0015.sql"),
+    },
+    Migration {
+        version: 16,
+        sql: include_str!("../migrations/0016.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 14;
+pub const DERNIER: i64 = 16;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -113,8 +121,9 @@ impl Base {
         connexion
             .execute_batch(
                 // WAL : les lectures n'attendent pas les écritures. FULL : une écriture finie survit à une coupure.
+                // `secure_delete` : ce qui est effacé quitte le fichier ; sans lui, SQLite n'en libère que la place.
                 "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; \
-                 PRAGMA busy_timeout = 5000;",
+                 PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;",
             )
             .map_err(|erreur| illisible(chemin, erreur))?;
         migrer(&mut connexion, chemin, format, migrations)?;
@@ -186,6 +195,14 @@ impl<T> Sql<T> for rusqlite::Result<T> {
 
 fn format_de(connexion: &Connection) -> rusqlite::Result<i64> {
     connexion.query_row("PRAGMA user_version", [], |ligne| ligne.get(0))
+}
+
+/// Après un effacement pour de bon, une fois écrit : le journal de SQLite (`-wal`) garde les pages d'avant jusqu'à être vidé.
+/// Une erreur va au journal de Moodix : l'effacement, lui, est fait.
+pub fn vider_le_journal(connexion: &Connection) {
+    if let Err(erreur) = connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
+        tracing::warn!("journal de la base non vidé après un effacement : {erreur}");
+    }
 }
 
 /// La copie de la base faite avant de la faire passer du format `format` au suivant.

@@ -253,6 +253,8 @@ fn les_adresses_et_les_cles_ecrites() {
             .texte(),
         "Force de réflexion invalide."
     );
+    // Un mot que la liste d'un fournisseur propose s'enregistre, même inconnu de Moodix.
+    assert!(connexion_de(&json!({ "preset": "openai", "model": "m", "effort": "ultra" })).is_ok());
     assert_eq!(
         connexion_de(&json!({ "preset": "openai", "model": "m", "id": "ABC" }))
             .unwrap_err()

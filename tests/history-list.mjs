@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { corbeille } from '../public/conversations/corbeille.mjs';
+import { rechercheDite } from '../public/fenetre/recherche-dite.mjs';
 import { setupProjectNavigation, projectGroups, projectLabel, shortDate } from '../public/project-navigation.mjs';
 import { bulleDe } from '../public/fenetre/barre.mjs';
 import { RESUME, restauration } from '../public/conversations/restaurer.mjs';
@@ -41,6 +43,8 @@ function fixture(t, patch = {}) {
       if (route === 'agent/travaux') return Response.json(state.works ?? { path: '', travaux: [] });
       // (0.6.937) The takes of each conversation, read for the panel: what it shows, not what is done.
       if (route === 'takes/conversations') return Response.json({ conversations: state.takes ?? [] });
+      // La recherche dans ce qui a été dit (fenetre/recherche-dite.mjs).
+      if (route.startsWith('history/search')) return Response.json({ trouvees: state.trouvees?.(decodeURIComponent(route.split('?q=')[1])) ?? [] });
       calls.push([route, body]);
       // What a move would give the takes of a conversation (lib/takes.mjs).
       if (route.startsWith('takes/preview')) return Response.json(state.preview ?? { count: 4, first: 33, last: 36 });
@@ -55,7 +59,13 @@ function fixture(t, patch = {}) {
     // (21/12) The « + » of a project: a new tab in it.
     newTab: id => calls.push(['tab', id]),
     onMoved: (id, project) => (state.onglets = { ...state.onglets, [id]: project }),
-    removeConversation: item => calls.push(['delete', item.id]),
+    removeConversation: item => {
+      calls.push(['delete', item.id]);
+      // (Comme dans la page, quand l'essai le demande : elle sort de la liste, redessinée.)
+      if (!state.effacer) return;
+      state.historyItems = state.historyItems.filter(entry => entry.id !== item.id);
+      ui.render();
+    },
     setTitle: title => calls.push(['title', title]),
     notice: text => calls.push(['notice', text]),
     says: id => state.says?.[id] ?? { signe: '', vignette: '' },
@@ -341,7 +351,54 @@ test('the search of the panel finds only conversations, by their words, case and
   await search('project');
   assert.deepEqual(projects(), []);
   await search('chat');
-  assert.equal(shown().querySelector('.projets-vide').hidden, false);
+  // (25/12) « Rien trouvé. » une fois que le serveur a répondu : d'ici là, rien.
+  assert.equal(shown().querySelector('.projets-vide').hidden, true);
+  await attendre(200);
+  const empty = shown().querySelector('.projets-vide');
+  assert.deepEqual([empty.textContent, empty.hidden], ['Rien trouvé.', false]);
+});
+
+test('(25/12) la recherche du panneau trouve aussi ce qui a été dit : le passage sous le nom, les mots en clair, sans déplacer les noms', async t => {
+  const items = [
+    { id: 'a', title: 'Trouver un logo', projectId: 'project', createdAt: '2026-11-08' },
+    { id: 'b', title: 'Ranger les images', projectId: 'project', createdAt: '2026-11-09' },
+    { id: 'c', title: 'Un voyage', projectId: 'inbox', createdAt: '2026-11-07' },
+  ];
+  const demandes = [];
+  const passages = {
+    logo: [
+      { conversation: 'b', extrait: [['Le fichier ', false], ['logo', true], ['.png passe à 36 Ko', false]] },
+      { conversation: 'a', extrait: [['Trois idées de ', false], ['logo', true]] },
+      { conversation: 'c', extrait: [['Un ', false], ['logo', true], [' de gare', false]] },
+      // (Une conversation que la page ne liste pas : rien pour elle.)
+      { conversation: 'partie', extrait: [['logo', true]] },
+    ],
+  };
+  const { open, shown, projects, talks, search } = fixture(t, { historyItems: items, trouvees: mots => (demandes.push(mots), passages[mots]) });
+  open();
+  await search('lo');
+  await search('log');
+  await search('logo');
+  // Les noms tout de suite, sans attendre le serveur.
+  assert.deepEqual(talks().map(line => line.name), ['Trouver un logo']);
+  assert.deepEqual(demandes, []);
+  await attendre(200);
+  // Une seule demande, pour ce qui est tapé à la fin de la frappe.
+  assert.deepEqual(demandes, ['logo']);
+  assert.deepEqual(projects().map(line => line.name), ['A project', 'Default project']);
+  // Le nom trouvé reste à sa place, son passage dessous ; ce que le serveur seul trouve vient après.
+  assert.deepEqual(talks().map(line => line.name), ['Trouver un logo', 'Ranger les images', 'Un voyage']);
+  const premier = talks()[0].row;
+  assert.ok(premier.classList.contains('avec-extrait'));
+  assert.equal(premier.querySelector('.projets-extrait').textContent, 'Trois idées de logo');
+  assert.equal(premier.querySelector('.projets-extrait b').textContent, 'logo');
+  // Une lettre de plus : le passage d'avant reste tant qu'il porte encore les mots, sinon il part aussitôt.
+  await search('logo.');
+  assert.deepEqual(talks().map(line => line.name), ['Ranger les images']);
+  // La réponse pour ces mots-là remplace ce qui attendait.
+  await attendre(200);
+  assert.deepEqual(talks(), []);
+  assert.equal(shown().querySelector('.projets-vide').textContent, 'Rien trouvé.');
 });
 
 test('a conversation says in the panel what its tab says: its sign, its last picture; the folder of a project beside its name', t => {
@@ -907,4 +964,71 @@ test('« + » depuis l’accueil : les cartes récentes, dessinées pendant le c
   state.loadingHistory = false;
   ui.sync();
   assert.deepEqual(grisees(), [false, false]);
+});
+
+test('un seul signe se cherche quand son écriture en fait un mot (chinois, japonais, coréen), pas une lettre seule', () => {
+  const demandes = [],
+    dites = rechercheDite({ chercher: async mots => (demandes.push(mots), []), arrivee: () => {}, plusTard: faire => faire(), annuler: () => {} });
+  for (const lettre of ['a', 'é', 'я', 'ω', 'ש', '7', '.', '😀']) dites.taper(lettre);
+  assert.deepEqual(demandes, []);
+  // Un signe hors du premier plan d'Unicode compte pour un, comme les autres.
+  const signes = ['猫', '𠮷', 'ね', 'ネ', '집'];
+  for (const signe of signes) dites.taper(signe);
+  assert.deepEqual(demandes, signes);
+  dites.taper('ab');
+  assert.equal(demandes.at(-1), 'ab');
+});
+
+test('une conversation supprimée après sa question laisse le clavier à sa voisine, pas au vide', async t => {
+  const items = ['a', 'b', 'c'].map((id, rang) => ({ id, title: 'Titre ' + id, projectId: 'project', updatedAt: '2026-11-0' + (9 - rang) }));
+  const { open, talks, menu, asking, press } = fixture(t, { historyItems: items, effacer: true });
+  open();
+  const supprimer = async nom => {
+    await press(menu(talks().find(line => line.name === nom)).choice('Supprimer'));
+    const oui = leBouton(asking(), 'Supprimer');
+    oui.focus();
+    await press(oui);
+  };
+  const tenue = () => talks().find(line => line.row.contains(document.activeElement))?.name;
+  await supprimer('Titre b');
+  assert.equal(tenue(), 'Titre c', 'celle qui prend sa place');
+  await supprimer('Titre c');
+  assert.equal(tenue(), 'Titre a', 'sinon la dernière');
+});
+
+test('dans la Corbeille, au clavier, restaurer ou effacer garde le clavier : la ligne qui prend la place, sinon « Application »', async t => {
+  const { $ } = poserPage(t);
+  const page = document.createElement('div'),
+    retour = document.createElement('button'),
+    liste = $('history-trash-list');
+  page.setAttribute('data-settings-page', 'corbeille');
+  retour.className = 'settings-back';
+  page.append(retour, liste);
+  document.body.append(page);
+  let jetees = ['a', 'b', 'c'].map(id => ({ id, title: 'Titre ' + id, reason: 'user', deletedAt: '2026-12-25T10:00:00.000Z' }));
+  const { refreshTrash } = corbeille({
+    $,
+    state: { view: 'chat' },
+    node: (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text }),
+    api: async (route, body) => {
+      if (route !== 'history/trash') jetees = jetees.filter(une => une.id !== body.id);
+      return Response.json({ conversations: jetees });
+    },
+    notice: () => {},
+    refreshHistory: async () => {},
+  });
+  await refreshTrash();
+  const presser = async (titre, mot) => {
+    const bouton = leBouton(liste.children.find(rang => rang.textContent.includes(titre)), mot);
+    bouton.focus();
+    bouton.click();
+    await attendre(5);
+  };
+  const tenue = () => liste.children.find(rang => rang.contains(document.activeElement))?.textContent.match(/Titre \w/)[0];
+  await presser('Titre b', 'Restaurer');
+  assert.equal(tenue(), 'Titre c');
+  await presser('Titre c', 'Supprimer définitivement');
+  assert.equal(tenue(), 'Titre a');
+  await presser('Titre a', 'Restaurer');
+  assert.equal(document.activeElement, retour);
 });

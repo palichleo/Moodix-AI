@@ -794,6 +794,61 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--gris-2);
   font-size: var(--t-petit);
 }
+/* La page « Mémoire » : la liste de la Corbeille, un groupe par endroit. */
+#settings .souvenirs .souvenirs-liste {
+  display: contents;
+}
+#settings .souvenirs h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .souvenirs h3 > .icone {
+  width: 15px;
+  height: 15px;
+}
+#settings .souvenirs .souvenirs-note {
+  margin: 0;
+  color: var(--gris-1);
+}
+#settings .souvenirs .souvenir-de {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  transition: color var(--d-couleur);
+}
+#settings .souvenirs .souvenir-de:hover {
+  color: var(--ivoire);
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+#settings .souvenirs .history-trash-item > .bouton-icone {
+  margin-right: -6px;
+}
+#settings .souvenirs .oubliee .history-trash-title {
+  color: var(--gris-2);
+  text-decoration: line-through 1px;
+}
+#settings .souvenirs .souvenirs-autres {
+  min-height: 48px;
+  padding-block: 6px;
+}
+/* (Un mot nu s'aligne sur le texte au-dessus : sa marge intérieure revient.) */
+#settings .souvenirs :is(.souvenirs-autres, .reg-effacer) > .bouton.doux {
+  margin-left: -10px;
+}
+#settings .souvenirs .souvenir-champ {
+  margin: 2px 0 6px -11px;
+}
+#settings .souvenirs .souvenir-champ input {
+  font-size: var(--t-base);
+}
+#settings .souvenirs .settings-row-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
 #settings .engine-logs {
   max-height: calc(100vh - 240px);
   margin: 0;

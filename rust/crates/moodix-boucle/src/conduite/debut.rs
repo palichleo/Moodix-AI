@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex as MutexAsync;
 
+use super::memoire::{self, ARappeler};
 use super::vivant::{oublier_les_finis, une_reponse_en_cours};
 use super::{
     Commence, Conduite, Nouveau, Reponse, Services, Suivis, Verdict, Vivant, a_garder, arrivees, creation, regard,
@@ -224,6 +225,11 @@ async fn commencer_dedans(
     if rappel {
         message[moodix_store::suite::CHAMP] = json!(true);
     }
+    // Ce que l'utilisateur vient d'écrire : à lire par la mémoire quand la réponse finira. Régénéré, il l'a déjà été.
+    let a_retenir = match famille.is_none() && !nouveau.regenerer {
+        true => memoire::a_retenir(&boite.avant) + memoire::a_retenir(std::slice::from_ref(&message)),
+        false => 0,
+    };
     messages.extend(boite.avant);
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
@@ -264,6 +270,8 @@ async fn commencer_dedans(
         suites: suite.map(|suite| suite.appels).unwrap_or_default(),
         rappel,
         fond: None,
+        a_retenir,
+        dehors: String::new(),
     };
     let tour = Vivant::neuf(
         (id, conversation.clone()),
@@ -279,6 +287,10 @@ async fn commencer_dedans(
         messages,
         revision,
         livres: rappel,
+        a_rappeler: match a_retenir {
+            0 => ARappeler::Relire,
+            _ => ARappeler::Donner,
+        },
         ..Conduite::neuve(&services, tour, &vivants, &suivis)
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.

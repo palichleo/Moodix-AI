@@ -7,6 +7,7 @@
  * modèle commence, et la ferme quand ses mots commencent ; l'état suivant dit ce qu'il en est vraiment.
  */
 import { noeud } from '../../composants/noeud.mjs';
+import { lieuDit, perdue } from '../../memoire/mots.mjs';
 import { avecLeursAppels } from './appels.mjs';
 import { aSaLigne, ditParSonCadre, avecDelegations, avecLeursTextes, avecSonChemin, etapeLue, regroupees, vousAttend } from './etapes.mjs';
 import { ligneDEtape, seLit, seMontre } from './ligne.mjs';
@@ -18,7 +19,9 @@ const SORTIE_MAX = 64_000;
 /**
  * `outils` : `dossier()` (celui où Moodix travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
  * `iconeDuSite(site)`, `ouvrirExa()`, `dire(erreur)`, `sousAgent(appel)` (ce qu'elle montre d'un sous-agent : sa ligne, ses
- * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs) et `quandChange()`. `now` et `every` : l'horloge.
+ * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs) et `quandChange()`. Pour la
+ * mémoire : `ici()` (le projet de la conversation), `projets()`, `memoire` (les gestes d'un souvenir) et
+ * `ouvrirConversation(id)`. `now` et `every` : l'horloge.
  */
 export function traceDeReponse({
   nom,
@@ -30,10 +33,12 @@ export function traceDeReponse({
     return () => globalThis.clearInterval?.(minuterie);
   },
 }) {
+  // Un geste sur un souvenir : sa ligne le dit aussitôt.
+  const desLignes = { ...outils, souvenirChange: souvenir => changer(souvenir) };
   const tete = teteDeReponse({ nom, ouvrir: () => basculer() }),
     bloc = noeud('div', { classe: 'trace', hidden: true }),
     // (Elle disparaît quand la trace s'ouvre : le clavier passe à la ligne qui la referme.)
-    seule = ligneDEtape({ outils, clic: () => (basculer(), tete.element.focus({ preventScroll: true })) });
+    seule = ligneDEtape({ outils: desLignes, clic: () => (basculer(), tete.element.focus({ preventScroll: true })) });
   seule.element.hidden = true;
 
   let finies = [], // ce que le serveur a dit fini
@@ -53,7 +58,19 @@ export function traceDeReponse({
     directes = {}, // celles que les morceaux du moteur ont dites ici
     sens = '', // ce que fait le modèle : `lit`, `ecrit`, ou rien
     sortieDite = -Infinity, // quand la sortie d'une commande a été dessinée
-    arreter = null;
+    arreter = null,
+    // Les souvenirs de la réponse tels que le fil les a dits depuis : ils remplacent ceux que la conversation tenait.
+    retenus = null,
+    arrive = false, // un souvenir vient d'arriver : le signet descend à sa place
+    rang = null; // la place, dans la conversation, du message auquel elle répond
+  // Les souvenirs oubliés depuis : « Rappelé » ne les montre plus, comme à la réouverture.
+  const sortis = new Set();
+  const sansEux = etapes =>
+    etapes.flatMap(etape => {
+      if (etape.genre !== 'rappelle' || !sortis.size) return [etape];
+      const souvenirs = etape.souvenirs.filter(un => !sortis.has(un.id));
+      return souvenirs.length ? [{ ...etape, souvenirs }] : [];
+    });
   // Les lignes de la trace, par genre et rang : une étape finie garde la ligne qu'elle avait en se faisant.
   const lignes = new Map();
 
@@ -69,7 +86,19 @@ export function traceDeReponse({
     enCours && { ...enCours, ms: Math.max(0, now() - enCours.depuis), vivante: true, ...(enCours.genre === 'pense' ? { texte: pensee } : {}) };
   // (Ceux que l'étape en cours dit déjà n'y sont pas deux fois.)
   const deleguees = () => delegations.filter(({ appel }) => !enCours?.appels?.includes(appel));
-  const faites = () => avecLeursAppels(avecLeursTextes([...avecDelegations(finies, deleguees()), ...locales], textes), appels);
+  const sesRetenus = () => retenus ?? finies.filter(etape => etape?.genre === 'retient');
+  const avecSesRetenus = etapes => (retenus === null ? etapes : [...etapes.filter(etape => etape?.genre !== 'retient'), ...retenus]);
+  const faites = () => avecLeursAppels(avecLeursTextes([...avecSesRetenus(avecDelegations(finies, deleguees())), ...locales], textes), appels);
+  /** Où sert un souvenir se dit d'après le projet de cette conversation. */
+  const avecSonLieu = etape => {
+    if (etape.genre !== 'retient') return etape;
+    const ici = outils.ici?.() ?? '';
+    return { ...etape, ici, lieu: lieuDit(etape.souvenir, { ici, projets: outils.projets?.() }) };
+  };
+  function changer(souvenir) {
+    retenus = sesRetenus().map(etape => (etape.souvenir?.id === souvenir.id ? { ...etape, souvenir } : etape));
+    dessiner();
+  }
 
   function dessinerLaTrace(etapes) {
     const rangs = {},
@@ -78,8 +107,10 @@ export function traceDeReponse({
       if (etape.genre === 'delegue') {
         for (const appel of etape.appels ?? []) suite.push(...(outils.sousAgent?.(appel) ?? []));
       } else if (aSaLigne(etape)) {
-        const cle = `${etape.genre} ${(rangs[etape.genre] = (rangs[etape.genre] ?? 0) + 1)}`;
-        if (!lignes.has(cle)) lignes.set(cle, ligneDEtape({ outils }));
+        // Un souvenir garde sa ligne, ouverte ou non, quand un autre part avant lui.
+        const nom = etape.genre === 'retient' ? `retient ${etape.souvenir.id}` : etape.genre,
+          cle = `${nom} ${(rangs[nom] = (rangs[nom] ?? 0) + 1)}`;
+        if (!lignes.has(cle)) lignes.set(cle, ligneDEtape({ outils: desLignes }));
         suite.push([lignes.get(cle), etape]);
       }
     }
@@ -99,10 +130,14 @@ export function traceDeReponse({
     const dossier = outils.dossier?.() ?? '',
       fait = avecSonChemin(courante(), dossier),
       toutes = [...faites().map(etape => avecSonChemin(etape, dossier)), ...(fait ? [fait] : [])],
-      etapes = regroupees(toutes),
+      etapes = sansEux(regroupees(toutes)).map(avecSonLieu),
       ouvrable = etapes.some(etape => aSaLigne(etape) || etape.genre === 'delegue');
-    tete.frise.dire(etapes.filter(etape => etape.genre !== 'delegue' || etape.ms !== null), vivant);
+    // (Le rappel n'est pas un travail : pas de trait pour lui.)
+    tete.frise.dire(etapes.filter(etape => etape.genre !== 'rappelle' && (etape.genre !== 'delegue' || etape.ms !== null)), vivant);
     tete.dire({ vivante: vivant && !attendue(), ouvrable, ouverte, ms: temps() });
+    const gardes = vivant || ouverte ? [] : etapes.filter(etape => etape.genre === 'retient' && !perdue(etape));
+    tete.signet(gardes.map(etape => etape.souvenir.texte), arrive);
+    arrive = false;
     bloc.hidden = !(ouverte && ouvrable);
     if (!bloc.hidden) dessinerLaTrace(etapes);
     outils.maquettes?.(toutes.filter(etape => etape.genre === 'montre'), vivant);
@@ -232,8 +267,27 @@ export function traceDeReponse({
       direLesVitesses(lit ? 'lit' : 'ecrit');
     },
     charge: tete.charge,
+    /** La place du message auquel elle répond, parmi ceux que la conversation garde. */
+    situer(place) {
+      rang = place;
+    },
+    rang: () => rang,
+    /** Ses souvenirs, redits par le serveur après une question ou un geste : rien d'autre ne bouge ni ne se rouvre. */
+    memoire(etapes) {
+      retenus = etapes;
+      arrive = true;
+      dessiner();
+    },
+    /** Oubliés, `ids` (rien : tous) quittent ses « Rappelé ». */
+    oublier(ids) {
+      const avant = sortis.size;
+      for (const etape of [...faites(), courante()])
+        if (etape?.genre === 'rappelle') for (const { id } of etape.souvenirs) if (ids?.includes(id) ?? true) sortis.add(id);
+      if (sortis.size > avant) dessiner();
+    },
     /** Un tour relu dans sa conversation : tout ce qu'elle en garde. */
     relire(garde) {
+      retenus = null;
       finies = garde.etapes ?? [];
       textes = garde.pensees ?? [];
       appels = garde.appels ?? [];
@@ -244,6 +298,7 @@ export function traceDeReponse({
     /** La réponse est finie, ou arrêtée : `etapes`, celles qu'elle a gardées quand le serveur les dit. */
     finir(etapes) {
       if (vivant) compter();
+      arrive = vivant;
       vivant = false;
       if (Array.isArray(etapes)) {
         finies = etapes;

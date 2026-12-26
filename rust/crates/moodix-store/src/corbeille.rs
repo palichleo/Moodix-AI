@@ -1,5 +1,6 @@
 //! Les corbeilles, ce qui traverse plusieurs fiches : une conversation ou une prise effacée pour de bon ne laisse
-//! rien (« Il faut pas une seule trace de ce qui a été supprimé ») ; ce qui a attendu 30 jours part au lancement ;
+//! rien (« Il faut pas une seule trace de ce qui a été supprimé ») ; ce qui a attendu 30 jours part au lancement, les souvenirs
+//! oubliés aussi ;
 //! un projet supprimé envoie tout ce qui est à lui dans « Sans projet ».
 //!
 //! Chaque effacement est une transaction : la ligne, les prises, leurs numéros gardés seuls, leurs vignettes, et
@@ -14,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
-use crate::{Sql, conversations, journal, projets, vignettes};
+use crate::{Sql, conversations, journal, projets, souvenirs, vignettes};
 
 /// Ce qui part avec des prises effacées pour de bon et vit dans un autre domaine : les références tirées de leurs
 /// images (« Première image · PRISE 12 »), dont l'origine commence par ces préfixes (`references::retirer_par_origines`,
@@ -104,6 +105,7 @@ pub fn effacer_conversation(
     for une in effacee.sous_agents.iter().map(String::as_str).chain([id]) {
         conversations::effacer_dossier(dossiers.historique, une);
     }
+    crate::base::vider_le_journal(connexion);
     vider(connexion, session, dossiers, occupe);
     Ok(Some(origines(id, &parties)))
 }
@@ -128,6 +130,7 @@ pub fn effacer_prise(
     effacement::retenir(&transaction, &fichiers(&parties))?;
     autour(&transaction, dossiers, &conversation, &parties)?;
     transaction.commit().sql()?;
+    crate::base::vider_le_journal(connexion);
     vider(connexion, session, dossiers, occupe);
     Ok(Some(origines(&conversation, &parties)))
 }
@@ -189,6 +192,9 @@ pub fn purger(
             }
         }
     }
+    if souvenirs::gestes::purger(connexion, maintenant_ms)? > 0 {
+        crate::base::vider_le_journal(connexion);
+    }
     vider(connexion, session, dossiers, occupe);
     Ok((purgees, a_retirer))
 }
@@ -222,6 +228,7 @@ pub fn supprimer_projet(
         .sql()?;
         deplacees.push(resume);
     }
+    souvenirs::suivre::projet_supprime(&transaction, id)?;
     projets::retirer(&transaction, id)?;
     transaction.commit().sql()?;
     Ok(deplacees)
@@ -310,6 +317,9 @@ pub fn deplacer(
             },
         )
         .sql()?;
+    }
+    if avant != projet {
+        souvenirs::suivre::conversation_deplacee(&transaction, &id)?;
     }
     transaction.commit().sql()?;
     Ok(resume)

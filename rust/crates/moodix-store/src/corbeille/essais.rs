@@ -620,7 +620,15 @@ fn effacee_pour_de_bon_une_conversation_ne_laisse_rien_dans_aucune_table() {
                  INSERT INTO lectures (conversation, numero, question, colonnes, dossier, commencee_le)
                     VALUES ('{une}', 1, 'secret', '[]', 'd', 'x');
                  INSERT INTO fichiers_lus (conversation, numero, rang, chemin) VALUES ('{une}', 1, 0, 'secret');
-                 INSERT INTO arrivees (conversation, nouveau, depose_le) VALUES ('{une}', '{{}}', 'x');"
+                 INSERT INTO arrivees (conversation, nouveau, depose_le) VALUES ('{une}', '{{}}', 'x');
+                 INSERT INTO souvenirs (id, ou, conversation, rang, texte, dit, le)
+                    VALUES ('ici{rang}', 'conversation', '{une}', 0, 'secret', 'secret', 'x'),
+                           ('partout{rang}', 'partout', '{une}', 0, 'végétarien', 'secret', 'x');
+                 INSERT INTO rappels (conversation, rang, ordre, souvenir, ou, texte)
+                    VALUES ('{une}', 0, 0, 'ici{rang}', 'conversation', 'secret');
+                 INSERT INTO a_retenir (conversation, rang, le, dehors) VALUES ('{une}', 0, 'x', '');
+                 INSERT INTO passages_a_faire VALUES ('{une}');
+                 INSERT INTO indices VALUES ('{une}', 0, 0, 'x', '{id}', 1, 'secret', 'x');"
             ))
             .unwrap();
         fs::create_dir_all(monde.historique().join(une).join("programmes")).unwrap();
@@ -644,6 +652,14 @@ fn effacee_pour_de_bon_une_conversation_ne_laisse_rien_dans_aucune_table() {
     monde.jouer(Action::Effacer(0)).unwrap();
     let restent: Vec<_> = nommees(&monde).into_iter().filter(|une| !attendues(1)(une)).collect();
     assert!(restent.is_empty(), "il en reste : {restent:?}");
+    // Ce qui vaut ailleurs reste, sans la phrase ni le lien vers elle.
+    let restes = souvenirs::liste(&monde.base.tenir()).unwrap();
+    assert_eq!(restes.len(), 2);
+    assert!(
+        restes
+            .iter()
+            .all(|un| un.texte == "végétarien" && un.dit.is_empty() && un.conversation.is_none())
+    );
     for une in &siennes {
         assert!(!monde.historique().join(une).exists());
     }

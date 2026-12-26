@@ -6,6 +6,7 @@
 pub mod arrangeur;
 pub mod demande;
 pub mod maquette;
+pub mod memoire;
 pub mod orbite;
 pub mod plan;
 pub mod refaire;

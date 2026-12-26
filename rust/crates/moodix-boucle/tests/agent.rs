@@ -40,6 +40,8 @@ use moodix_store::Base;
 use moodix_store::accords::Retenu;
 use moodix_store::prises::Session;
 
+#[path = "agent/anciennes.rs"]
+mod anciennes;
 #[path = "agent/changements.rs"]
 mod changements;
 #[path = "agent/fond.rs"]
@@ -48,6 +50,8 @@ mod fond;
 mod longue;
 #[path = "agent/manques.rs"]
 mod manques;
+#[path = "agent/memoire.rs"]
+mod memoire;
 #[path = "agent/programmes.rs"]
 mod programmes;
 #[path = "agent/repartir.rs"]

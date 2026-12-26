@@ -147,6 +147,9 @@ codes! {
     ApercuVersionIntrouvable => "apercu-version-introuvable", 404;
     ApercuFichierTropLourd => "apercu-fichier-trop-lourd", 413;
     ApercuNonReecrit => "apercu-non-reecrit", 409;
+    AccordConversationsTitre => "accord-conversations-titre", 403;
+    AccordConversationsPourquoi => "accord-conversations-pourquoi", 403;
+    AccordConversationsToujours => "accord-conversations-toujours", 403;
     ApercuSansPage => "apercu-sans-page", 409;
     ApercuCachee => "apercu-cachee", 409;
     ApercuSansReponse => "apercu-sans-reponse", 504;
@@ -599,6 +602,14 @@ codes! {
     // Un message en attente (la boîte d'arrivée) : déjà parti au modèle, ou retiré.
     ArriveeDejaPartie => "arrivee-deja-partie", 409;
     ArriveeInvalide => "arrivee-invalide", 400;
+    // La mémoire (moodix-store, souvenirs) : ses gestes, et ce que la réflexion en dit.
+    SouvenirIntrouvable => "souvenir-introuvable", 404;
+    SouvenirRemplace => "souvenir-remplace", 409;
+    SouvenirTexteInvalide => "souvenir-texte-invalide", 400;
+    SouvenirPlaceInvalide => "souvenir-place-invalide", 400;
+    ConfirmerToutOublier => "confirmer-tout-oublier", 400;
+    UnSouvenir => "un-souvenir", 200;
+    DesSouvenirs => "des-souvenirs", 200;
     SousAgentFini => "sous-agent-fini", 409;
     // La table des modèles, les choix de l'utilisateur et le garde-fou (lib/model-*.mjs).
     AgentUsageInconnu => "agent-usage-inconnu", 400;

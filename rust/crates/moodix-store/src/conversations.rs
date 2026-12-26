@@ -516,6 +516,7 @@ pub fn enregistrer_dans(
     if let Some(garde) = gardee.as_ref() {
         let precedents = messages_de(connexion, &id)?;
         crate::lectures::suivre_la_conversation(connexion, &id, &precedents, &normalises)?;
+        crate::souvenirs::suivre::les_messages(connexion, &id, &precedents, &normalises)?;
         if retire_des_messages(&precedents, &normalises) {
             let avant = enregistrement(&id, garde, &precedents);
             connexion
@@ -582,12 +583,13 @@ pub fn enregistrer_dans(
 /// Les messages d'une conversation remplacés par `messages`. Seuls ceux qui changent s'écrivent : une réponse enregistre sa
 /// conversation à chaque pas, et une longue se réécrivait en entier.
 pub fn ecrire_messages(connexion: &Connection, id: &str, messages: &[Value]) -> Result<(), Probleme> {
-    connexion
+    let retires = connexion
         .execute(
             "DELETE FROM messages WHERE conversation = ?1 AND rang >= ?2",
             params![id, messages.len() as i64],
         )
         .sql()?;
+    let mut premier_change = (retires > 0).then_some(messages.len());
     let mut requete = connexion
         .prepare_cached(
             "INSERT INTO messages (conversation, rang, json) VALUES (?1, ?2, ?3)
@@ -595,9 +597,14 @@ pub fn ecrire_messages(connexion: &Connection, id: &str, messages: &[Value]) -> 
         )
         .sql()?;
     for (rang, message) in messages.iter().enumerate() {
-        requete.execute(params![id, rang as i64, message.to_string()]).sql()?;
+        let change = requete.execute(params![id, rang as i64, message.to_string()]).sql()?;
+        if change > 0 {
+            premier_change = Some(premier_change.map_or(rang, |premier| premier.min(rang)));
+        }
     }
-    Ok(())
+    premier_change.map_or(Ok(()), |premier| {
+        crate::recherche::index::suivre(connexion, id, messages, premier)
+    })
 }
 
 /// Les prises qu'une conversation garde (ses créations).
@@ -988,6 +995,7 @@ pub fn effacer(
         crate::arrivees::vider(connexion, une)?;
         crate::programmes::vider(connexion, une)?;
         crate::lectures::vider(connexion, une)?;
+        crate::souvenirs::suivre::conversation_effacee(connexion, une)?;
         // Les mots de ses réponses, le prompt de ses créations.
         for (table, colonne) in [
             ("tours", "conversation"),

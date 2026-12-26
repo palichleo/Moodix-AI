@@ -254,6 +254,30 @@
   padding: 8px 10px 12px;
   color: var(--gris-2);
 }
+.projets-rien {
+  padding: 10px 10px 14px 38px;
+}
+/* Trouvée dans ce qui a été dit : le passage sous le nom, les mots cherchés en clair. */
+.projets-ligne.avec-extrait,
+.projets-ligne.avec-extrait > .projets-corps {
+  height: 48px;
+}
+.projets-ligne.avec-extrait > .projets-corps {
+  grid-template-rows: 24px 20px;
+  align-content: center;
+}
+.projets-extrait {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  justify-self: start;
+  max-width: 100%;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+.projets-extrait > b {
+  color: var(--ivoire);
+  font-weight: 500;
+}
 /* En bas : un projet de plus. */
 .projets-pied {
   flex: none;

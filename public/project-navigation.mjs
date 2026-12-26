@@ -1,4 +1,5 @@
 import { poserProjets } from './fenetre/projets.mjs';
+import { memoireDuServeur } from './memoire/serveur.mjs';
 
 /**
  * The name a project is shown with. The conversations outside any project are « Default project »
@@ -228,10 +229,13 @@ export function setupProjectNavigation({
       // Those known until then.
     }
   }
+  const memoire = memoireDuServeur(api);
   const panel = poserProjets({
     tenu: () => Boolean(moving()),
     refus: () => (busy() ? HELD : ''),
     dire: text => notice(text),
+    // Sans historique, rien n'est gardé où chercher.
+    chercher: mots => (state.saveHistory ? memoire.chercher(mots) : Promise.resolve([])),
     montre: () => (void readTakes({ now: true }), void readWorks(), void readFolders()),
     projets: panelProjects,
     conversations: panelTalks,

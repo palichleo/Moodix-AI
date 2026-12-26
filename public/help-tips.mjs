@@ -18,9 +18,9 @@
  * as the pointer comes (this runs before the bubble looks): measured once drawn, it kept a bubble or lacked one as the
  * window changed width.
  */
-export function wholeWhenCut(element, cut = element) {
+export function wholeWhenCut(element, cut = element, entier = null) {
   element.addEventListener?.('pointerover', () => {
-    if (cut.scrollWidth > cut.clientWidth + 1) element.dataset.tip = cut.textContent;
+    if (cut.scrollWidth > cut.clientWidth + 1) element.dataset.tip = entier ?? cut.textContent;
     else delete element.dataset.tip;
   });
 }

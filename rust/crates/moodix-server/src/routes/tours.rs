@@ -427,6 +427,12 @@ fn formulation(etat: &Etat) -> Formulation {
     }
 }
 
+/// Le compte par lequel part ce qu'on demande chez cette connexion.
+pub(crate) fn compte(connexion: &moodix_distants::connexions::AvecCle) -> moodix_boucle::accords::Fournisseur {
+    let (cle, proche) = connexion.connexion.autorisation();
+    moodix_boucle::accords::Fournisseur { cle, proche }
+}
+
 /// Le modèle qui répondra maintenant, et ce que le texte en sait.
 pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, VueDuModele), Probleme> {
     let config = crate::routes::moteurs::config(etat).await?;
@@ -447,10 +453,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
                     "{}:{}",
                     connexion.connexion.champs.nom, connexion.connexion.champs.modele
                 ),
-                fournisseur: {
-                    let (cle, proche) = connexion.connexion.autorisation();
-                    moodix_boucle::accords::Fournisseur { cle, proche }
-                },
+                fournisseur: compte(&connexion),
             },
         ));
     }
@@ -477,6 +480,12 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
 impl Modeles for ModelesDuServeur {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         async move { modele_actuel(&self.etat()?).await }.boxed()
+    }
+
+    fn a_retenir(&self) {
+        if let Ok(etat) = self.etat() {
+            etat.a_retenir.sonner();
+        }
     }
 
     fn attendre_pret<'a>(
@@ -1007,15 +1016,17 @@ fn tokio_stream_de(
     futures_util::stream::poll_fn(move |contexte| reception.poll_recv(contexte))
 }
 
+/// Ce que la conversation de `demande` a reçu de la mémoire : il compte, le modèle le relit.
+async fn rappels_de(etat: &Etat, demande: &Value) -> Result<Vec<moodix_store::souvenirs::rappels::Rappel>, Probleme> {
+    let conversation = demande["conversationId"].as_str().unwrap_or_default().to_string();
+    etat.base
+        .faire(move |connexion| moodix_store::souvenirs::rappels::donnes(connexion, &conversation))
+        .await
+}
+
 /// `/api/context` : ce que la conversation occupe du contexte du modèle (la jauge de la boîte du chat).
 async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
     let mut demande = Value::Object(objet(requete).await?);
-    // La jauge compte ce que le modèle relit : la conversation allégée là où elle l'a été, les consignes et les outils.
-    if let Some(entiere) = demande.get("messages").cloned() {
-        let messages = entiere.as_array().map(Vec::as_slice).unwrap_or_default();
-        demande["messages"] = Value::Array(moodix_agent::compaction::vue::vue(messages));
-        demande[moodix_agent::corps::ENTIERE] = entiere;
-    }
     let config = crate::routes::moteurs::config(&etat).await?;
     let (capacite, sortie) = match etat.distants.modele.capacite() {
         Some(capacite) => (capacite, Sortie::Automatique),
@@ -1040,6 +1051,31 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
     if (!distant && etat.moteurs.chat.etat_seul() != EtatModele::Ready) || occupe {
         return Ok(json(StatusCode::OK, &indisponible()));
     }
+    // Ses outils et ses indices, comme pour un message ; illisibles (un Workspace disparu), le message part sans eux.
+    let ici = demande
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let projet = contexte::projet_de(&demande);
+    let boucle = etat.boucle();
+    let services = boucle.services();
+    let boite = services.modeles.agent(&projet, &ici).await.ok().flatten();
+    let boite = boite.map(moodix_outils::avec_les_sous_agents);
+    let (boite, memoire) = moodix_boucle::anciennes::donner(services, (&projet, &ici), boite).await;
+    // La jauge compte ce que le modèle relit : la conversation allégée là où elle l'a été, les consignes et les outils.
+    if let Some(entiere) = demande.get("messages").cloned() {
+        let mut messages = entiere.as_array().cloned().unwrap_or_default();
+        let rappels = rappels_de(&etat, &demande).await?;
+        moodix_agent::rappels::poser_sur_les_messages(&mut messages, &rappels);
+        demande["messages"] = Value::Array(moodix_agent::compaction::vue::vue(
+            &moodix_boucle::anciennes::avec_les_indices(&messages, &memoire.indices),
+        ));
+        demande[moodix_agent::corps::ENTIERE] = entiere;
+        if let Some(demande) = demande.as_object_mut() {
+            moodix_agent::rappels::confier(demande, &rappels);
+        }
+    }
     let (fournisseur, vue) = modele_actuel(&etat).await?;
     let catalogue = catalogue_du_chat(&etat).await?;
     let historique = reglages::lire(&etat.base, Cle::Preferences)
@@ -1062,21 +1098,10 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
     let Ok(mut construit) = construit else {
         return Ok(json(StatusCode::OK, &indisponible()));
     };
-    // Ceux de l'agent partent avec chaque message ; illisibles (un Workspace disparu), le message part sans eux.
-    let conversation = demande
-        .get("conversationId")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let boucle = etat.boucle();
-    let boite = boucle
-        .services()
-        .modeles
-        .agent(&contexte::projet_de(&demande), conversation)
-        .await;
-    if let Ok(Some(boite)) = boite {
-        let boite = moodix_outils::avec_les_sous_agents(boite);
+    if let Some(boite) = boite {
         moodix_boucle::agent::ajouter(&mut construit.charge, &mut construit.definitions, &boite);
     }
+    moodix_agent::rappels::poser_au_debut(&mut construit.charge, &demande);
     let compte = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         fournisseur.compter(&construit.charge),
@@ -1146,6 +1171,14 @@ impl Demander for PourUnPassage {
     }
 }
 
+/// Une des places du modèle est à un travail de fond qui la rend bientôt, même si une réponse tient l'autre.
+fn un_travail_bref_tient(etat: &Etat) -> bool {
+    let en_cours = etat.file.en_cours();
+    en_cours
+        .iter()
+        .any(|(genre, _)| matches!(genre, Genre::LectureFichiers | Genre::Memoire))
+}
+
 /// `/api/history/title` : le nom de la conversation en quatre mots au plus, demandé au modèle de chat.
 async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
@@ -1173,10 +1206,10 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let plus_tard = || Ok(json(StatusCode::OK, &json!({ "later": true })));
     let de_fond = DemandeDePlace::new(Genre::Titre, &cases_du_chat(&etat), true).de_rang(Rang::Fond);
     let place = match etat.file.prendre(de_fond.clone(), Politique::SiLibre).await {
-        // Une lecture la tient le temps d'un fichier : le nom passe avant le suivant.
-        Err(Refus::Occupe {
-            par: Genre::LectureFichiers,
-        }) => etat.file.prendre(de_fond, Politique::Attendre).await,
+        // Une lecture la tient le temps d'un fichier, la mémoire celui d'une question : le nom passe avant la suivante.
+        Err(Refus::Occupe { .. }) if un_travail_bref_tient(&etat) => {
+            etat.file.prendre(de_fond, Politique::Attendre).await
+        }
         prise => prise,
     };
     let Ok(place) = place else { return plus_tard() };

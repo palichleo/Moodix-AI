@@ -261,3 +261,25 @@ body > #chat-panel .ligne-bout {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Le signet, à droite de « MOODIX ⌄ » : la réponse a retenu ou changé quelque chose. Il arrive après elle. */
+.tete-signet {
+  display: flex;
+  color: var(--ivoire);
+}
+.tete-signet[hidden] {
+  display: none;
+}
+.tete-signet.naissant {
+  animation: signet-nait 0.4s var(--arrive) both;
+}
+@keyframes signet-nait {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+.tete-signet > .icone {
+  width: 14px;
+  height: 14px;
+}

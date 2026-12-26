@@ -60,6 +60,8 @@ async fn la_vue(etat: &Etat) -> Result<Map<String, Value>, Probleme> {
 
 /// La vue et l'état du serveur, comme la plupart de ces routes répondent.
 async fn vue_et_statut(etat: &Etat, mut avant: Map<String, Value>) -> Resultat {
+    // Le modèle qui répond a pu changer.
+    etat.a_retenir.sonner();
     avant.extend(la_vue(etat).await?);
     avant.insert("status".into(), crate::routes::systeme::statut(etat));
     Ok(json(StatusCode::OK, &Value::Object(avant)))

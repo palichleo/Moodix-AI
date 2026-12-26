@@ -354,6 +354,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if let Some(boite) = agent {
         crate::agent::ajouter(&mut charge, &mut definitions, boite);
     }
+    moodix_agent::rappels::poser_au_debut(&mut charge, &entree.demande);
     let offerts = noms_offerts(&definitions);
     let recherche = if !sans_appel && (outils_permis || agent.is_some()) {
         Recherche::AppelSur(&offerts)
@@ -620,6 +621,7 @@ pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u6
     if let Some(boite) = entree.agent.filter(|_| agent_permis) {
         crate::agent::ajouter(&mut charge, &mut definitions, boite);
     }
+    moodix_agent::rappels::poser_au_debut(&mut charge, &demande);
     if let Some(objet) = charge.as_object_mut() {
         objet.insert("max_tokens".into(), json!(sortie_max));
     }

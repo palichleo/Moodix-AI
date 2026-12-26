@@ -37,6 +37,8 @@ pub struct Vivant {
     pub(super) vitesses: Arc<std::sync::Mutex<Vitesses>>,
     /// Ses appels d'outil et ce que le modèle en a lu, pour qui les relit pendant qu'il tourne.
     pub(super) appels: std::sync::Mutex<crate::relire::Appels>,
+    /// Ce que Moodix lui a rappelé, et après combien de ses étapes.
+    pub(super) rappels: std::sync::Mutex<Vec<(usize, Value)>>,
     /// Sans historique, la conversation telle qu'il l'aurait écrite : la page la lit à sa fin, elle n'est nulle part ailleurs.
     pub(super) gardee: std::sync::Mutex<Option<Value>>,
 }
@@ -65,6 +67,7 @@ impl Vivant {
             debut,
             vitesses: Arc::default(),
             appels: std::sync::Mutex::default(),
+            rappels: std::sync::Mutex::default(),
             gardee: std::sync::Mutex::default(),
         };
         (Arc::new(vivant), reception)
@@ -90,6 +93,11 @@ impl Vivant {
             crate::bilan::du_tour(ecoule, etapes).ms
         };
         let mut vue = vue_du_tour(&self.id, &self.conversation, etat, donnees, en_cours, ms);
+        if let Some(etapes) = vue["etapes"].as_array_mut() {
+            for (apres, rappelle) in self.rappels().iter().rev() {
+                etapes.insert(etapes.len().min(*apres), rappelle.clone());
+            }
+        }
         if !etat.fini()
             && let Some(objet) = vue.as_object_mut()
             && let Some(vitesses) = self.vitesses_dites()
@@ -121,6 +129,10 @@ impl Vivant {
     /// Ses appels d'outil.
     pub(super) fn appels(&self) -> std::sync::MutexGuard<'_, crate::relire::Appels> {
         self.appels.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn rappels(&self) -> std::sync::MutexGuard<'_, Vec<(usize, Value)>> {
+        self.rappels.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Ajoute `message` à la conversation que ce tour tient, l'historique éteint.

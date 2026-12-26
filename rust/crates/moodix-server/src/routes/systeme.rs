@@ -176,10 +176,19 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
     Ok(json(StatusCode::ACCEPTED, &json!({ "stopping": true })))
 }
 
+/// Les travaux de la file qu'un arrêt couperait. Pas ce que personne ne voit et qui se refait au lancement suivant : un message
+/// que la mémoire lit, ce que le modèle lit d'avance.
+fn a_finir(etat: &Etat) -> Vec<TravailFile> {
+    let genres = etat.file.en_cours().into_iter().map(|(genre, _)| genre);
+    genres
+        .filter(|genre| !matches!(genre, TravailFile::Memoire | TravailFile::Debut))
+        .collect()
+}
+
 /// Quelque chose tourne qu'une relance couperait : un travail de la file, une réponse de Moodix AI (une commande de l'agent
 /// comprise, que la file ne connaît pas), un modèle qui se charge ou s'arrête.
 pub(crate) async fn occupe(etat: &Etat) -> bool {
-    !etat.file.en_cours().is_empty()
+    !a_finir(etat).is_empty()
         || matches!(
             etat.moteurs.chat.etat_seul(),
             EtatModele::Loading | EtatModele::Stopping
@@ -209,11 +218,7 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let toujours = demande.get("always") == Some(&Value::Bool(true));
     // « Redémarrer » arrête les agents en fond, la page l'a demandé avant ; pas quand autre chose le retient.
     let retenu = etat.arret.est_annulee()
-        || etat
-            .file
-            .en_cours()
-            .iter()
-            .any(|(genre, _)| *genre != TravailFile::ReponseChat)
+        || a_finir(&etat).iter().any(|genre| *genre != TravailFile::ReponseChat)
         || etat.boucle().repond(None).await;
     if toujours && !retenu {
         etat.boucle().arreter_ceux_en_fond(|_, _| true).await;

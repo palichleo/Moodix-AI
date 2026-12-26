@@ -181,6 +181,11 @@ export function filDuChat(moodix) {
     ouvrirExa: () => moodix.openExaKey(),
     dire: message => notice(message),
     sousAgent: appel => state.sousAgents?.dansLaTrace(appel) ?? [],
+    // La mémoire : le projet de la conversation dit où sert un souvenir, et ses gestes partent au serveur.
+    ici: () => moodix.holderOf?.(conversation)?.projectId || state.projectId || 'inbox',
+    projets: () => state.projects,
+    memoire: moodix.memoireUI?.gestes,
+    ouvrirConversation: id => moodix.memoireUI?.ouvrirConversation(id),
     // La trace s'ouvre là où l'on est : la ligne cliquée reste sous le pointeur, le fil ne retourne pas à sa fin.
     quandChange: () => {
       const area = $('chat-area');
@@ -205,6 +210,8 @@ export function filDuChat(moodix) {
       generations = parent && !parent.generations.children?.length ? parent.generations : placeVide();
     if (!parent) {
       article.append(...(aLaMain ? [] : [trace.tete]), trace.bloc, trace.seule);
+      // L'événement `memoire` du fil retrouve la trace d'une réponse par son article.
+      article.trace = trace;
       state.remises?.suit(article, trace);
       (host ?? $('messages')).append(article);
     }

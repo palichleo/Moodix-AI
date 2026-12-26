@@ -8,7 +8,7 @@ use tokio::sync::Mutex as MutexAsync;
 
 use super::debut::commencer;
 use super::vivant::{arreter_et_attendre, ms_du_bilan, vue_du_tour};
-use super::{Commence, Nouveau, Reponse, Services, Suivis, Vivant, creation};
+use super::{Commence, Nouveau, Reponse, Services, Suivis, Vivant, creation, memoire};
 use crate::tour::{Attente, Donnees, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_store::{conversations, tours};
@@ -53,6 +53,7 @@ impl Boucle {
             Commence::Tour(vivant, None) => vivant.vue(),
             Commence::Tour(vivant, Some(messages)) => {
                 let mut vue = vivant.vue();
+                let messages = memoire::avec_les_etapes(&self.services.base, &vivant.conversation, messages).await;
                 vue["conversation"] = json!({ "id": vivant.conversation, "messages": messages });
                 vue
             }
@@ -173,7 +174,11 @@ impl Boucle {
     /// Où en est un tour : vivant, ou relu dans la base.
     pub async fn lire(&self, id: &str) -> Result<Value, Probleme> {
         if let Some(vivant) = self.vivant(id).await {
-            return Ok(vivant.vue());
+            let vue = vivant.vue();
+            return match vivant.etat().fini() {
+                true => memoire::vue_finie(&self.services.base, vue, false).await,
+                false => Ok(vue),
+            };
         }
         let id = id.to_string();
         let ligne = self
@@ -185,7 +190,11 @@ impl Boucle {
         let etat = EtatTour::depuis(&ligne.etat).ok_or_else(|| Probleme::interne("état de tour inconnu"))?;
         let donnees: Donnees = serde_json::from_value(ligne.json).map_err(Probleme::interne)?;
         let ms = ms_du_bilan(&donnees);
-        Ok(vue_du_tour(&ligne.id, &ligne.conversation, etat, &donnees, None, ms))
+        let vue = vue_du_tour(&ligne.id, &ligne.conversation, etat, &donnees, None, ms);
+        match etat.fini() {
+            true => memoire::vue_finie(&self.services.base, vue, true).await,
+            false => Ok(vue),
+        }
     }
 
     /// « Interrompre » : le tour s'arrête aussitôt (la réponse en cours coupée, l'attente levée). Il venait de finir : ce

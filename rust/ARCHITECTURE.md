@@ -197,7 +197,8 @@ vignette 400 Ko, dictée `DICTATION_BYTES`, guide `GUIDE_MOST_BYTES`, référenc
 ## 4. La base
 
 Un fichier, `moodix.sqlite`, dans le dossier des données. WAL, `synchronous = FULL`, clés étrangères, attente de
-5 s. Le format est `PRAGMA user_version` ; `moodix-store/migrations/NNNN.sql`, une par format, chacune dans une
+5 s. `secure_delete`, et le journal vidé après un effacement pour de bon (`base::vider_le_journal`) : les mots effacés quittent
+le fichier. Le format est `PRAGMA user_version` ; `moodix-store/migrations/NNNN.sql`, une par format, chacune dans une
 transaction (ratée : la base reste au format d'avant). **Avant toute migration d'une base qui a déjà un format, une
 copie entière** (`moodix.sqlite.format-<n>.sauvegarde`, API de sauvegarde de SQLite). Une base d'un format plus
 récent que le programme est laissée telle quelle (erreur `base-trop-recente`). **Jusqu'à la première version livrée,
@@ -253,6 +254,16 @@ Le format 13 (`migrations/0013.sql`, 24/12/2026) : `programmes`, ceux que l'agen
 prend l'origine `programme`, l'avis de leur fin.
 Le format 14 (`migrations/0014.sql`, 24/12/2026) : `lectures` et `fichiers_lus`, la même question posée à chaque fichier (§ 7) ; parties
 avec leur conversation.
+Le format 15 (`migrations/0015.sql`, 25/12/2026) : la mémoire (§ 7). `souvenirs`, une ligne par chose dite ; `rappels`, ce que le
+modèle en a lu dans une conversation, tel quel et avec quel message ; `a_retenir`, les messages où il reste à chercher. Rien n'en
+est copié dans les messages.
+
+Le format 16 (`migrations/0016.sql`, 25/12/2026) : retrouver une ancienne conversation (`moodix-store/src/recherche.rs`, § 7). `passages` :
+un par échange, au numéro qui ne change jamais ; `passages_mots` : leurs mots, un index FTS5 dont `rowid` est
+`(fiche << 20) | echange`, pour compter les conversations d'un mot sans rien lire d'autre. `ecrire_messages` les suit dans sa
+transaction ; des déclencheurs en retirent une conversation effacée ou un sous-agent, et `secure-delete` leurs mots du fichier. La
+corbeille y reste, écartée à la recherche. `passages_a_faire` : celles d'avant, remplies en fond au lancement
+(`routes/recherche.rs`). `indices` : celles dites au modèle avec un message. `accords` accepte `conversations`.
 
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`moodix-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
@@ -292,7 +303,7 @@ l'ordre d'arrivée (un travail qui attend n'est jamais doublé par un autre de s
 attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `Politique::Attendre` prend son tour.
 
 **Le rang et les cases (24/12).** Une demande dit pour qui elle est (`Demande::de_rang`) : `Utilisateur`, ce qu'il attend (d'office) ;
-`Agent`, un sous-agent, que la réponse qui l'a lancé dure encore ou non ; `Fond`, ce qui sait se refaire (un fichier lu, un titre).
+`Agent`, un sous-agent, que la réponse qui l'a lancé dure encore ou non ; `Fond`, ce qui sait se refaire (un fichier lu, un titre, la question de la mémoire).
 - Le modèle de chat a des cases numérotées, une par réponse qu'il écrit à la fois, et toute demande qui lui est faite en prend une
   (`tours::cases_du_chat`, `Acces::Parmi`). Celui de cet ordinateur en a `Moteur::places()` ; un modèle distant, autant que sa cadence.
   Dès qu'il y en a deux, une reste au rang `Utilisateur` : s'il n'en tient aucune, personne d'autre ne prend celle où il est passé en
@@ -428,6 +439,8 @@ trop ancien, d'un autre lancement (un `lancement` changé) ou perdu en route : `
 
 Genres d'aujourd'hui : `etat` (ce que `/api/status` répond, au lancement puis à chaque changement). Chaque étape ajoute les siens (`conversation`, `prise`, `telechargement`, `tour`…), nommés en kebab-case.
 `lecture` : une lecture (§ 7), telle que `GET /api/lectures` la dit, trois fois par seconde au plus.
+`memoire` : ce qu'une réponse a retenu, quand cela change (`{conversation, rang, etapes}`, `rang` : celui du message de
+l'utilisateur), ou la liste des souvenirs à relire (`{liste: true}`).
 `programme` : un programme laissé en marche, tel que `GET /api/programmes` le dit, quand il part, change (une fois par
 seconde au plus) et finit.
 **`/api/status` reste, inchangé, jusqu'à l'étape 6** : la page continue de le demander ; l'étape 6 la fait passer au
@@ -694,6 +707,11 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   mot : deux `task` d'une réponse ne faisaient partir qu'un sous-agent. Un service peut mettre tous ses appels au même
   indice, ou les donner sans indice ni identifiant. Les résultats d'une réponse repartent à la suite, avant toute image
   lue : Claude l'exige. Essais : `moodix-boucle/tests/services.rs` (les trois services, par un faux service HTTP).
+- Les anciennes conversations (25/12, `anciennes.rs`) : l'outil `recall`, dernier de la liste, dans toute conversation de
+  l'utilisateur, l'Agent allumé ou non, quand la mémoire est allumée et qu'il y a une autre conversation ; jamais à un sous-agent.
+  L'indice, une ligne à la fin du message qui reprend les mots rares d'une ancienne conversation (`recherche/rarete.rs`), cherché
+  une fois au départ du message, gardé dans `indices`, posé dans la demande seulement : chaque demande commence par la précédente, à
+  l'octet près. En ligne au niveau « Toujours demander », `recall` se demande une fois par réponse et l'indice ne part pas.
 - Les lectures qui se suivent dans une réponse (`read`, `glob`, `grep`, `webfetch`, `websearch`) partent ensemble, 8 à
   la fois (22/12, `conduite/agent.rs`, `lire_ensemble`), comme les sous-agents ; chacune est attendue à son tour, donc
   étapes et résultats restent dans l'ordre des appels. Une écriture, une commande ou le plan attend ce qui le précède et
@@ -924,6 +942,27 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte. La réponse, elle, peut avoir raison de se répéter (un
   tableau, une page) : elle n'est arrêtée, et gardée, que si ses 4 000 derniers octets ne sont qu'un motif de 16 au plus (24/12,
   « //// » d'un calcul qui déraille), d'où que vienne le modèle ; de même dans les paramètres d'un appel d'outil, qui ne part alors pas.
+- La mémoire (25/12, `moodix_store::souvenirs`) : ce que l'utilisateur dit de lui ou de son projet sert dans les conversations
+  suivantes.
+  - Retenir : la fin d'une réponse inscrit, dans la même écriture (`conduite/ecriture.rs`), les messages qu'il a écrits dans ce tour ;
+    jamais ceux d'un sous-agent, d'un « Régénérer », d'une conversation hors de l'historique. Un seul veilleur
+    (`routes/memoire/veilleur.rs`), au rang `Fond`, pose au modèle de petites questions (`moodix_agent::passages::memoire`), une seule
+    chose à la fois : ce qui est neuf ; puis, s'il y a des souvenirs, quelle ligne est touchée, si elle est dite changée, si elle tient
+    encore, s'il y a autre chose à sa place, ce qu'elle devient. Demander autre chose cette fois, ou pour quelqu'un d'autre, ne change
+    aucun souvenir. Leurs textes sont mesurés : ils ne changent pas sans une mesure avant et après.
+  - Un message n'est lu que par un modèle de la maison, ou par le service en ligne qui y a déjà répondu (`a_retenir.dehors`) : en
+    choisir un autre ne lui envoie rien de ce qui attendait.
+  - Le modèle propose, le programme décide (`passages/memoire/verifier.rs`) : les mots viennent du message, collages et citations
+    cachés ; un secret ne passe pas ; un souvenir ne tombe que si plusieurs réponses le disent, et un changement qui ne se tient pas
+    ne remplace rien. Ni une page ni un résultat d'outil n'écrit un souvenir.
+  - Rappeler (`conduite/memoire.rs`, `moodix_agent::rappels`) : à la fin du premier message, 2 % de la fenêtre au plus ;
+    ensuite, à la fin de chaque nouveau message, ce qui a changé ailleurs. Donné une fois, au même endroit et avec les mêmes mots à
+    chaque passage : le moteur n'a rien à relire. Jamais dans les consignes : un modèle qui les lit avant ses outils (Glimmer) relisait
+    tout à la conversation suivante, à chaque souvenir de plus. Un résumé du début redit tout avec lui. Tout ce qui refait la demande d'une
+    conversation (`/api/context`, la demande d'un résumé) passe par ces fonctions. Un sous-agent n'en reçoit rien.
+  - Un souvenir n'est jamais une permission : aucun accord n'en lit.
+  - Les étapes `rappelle` et `retient` sont posées quand la page lit une conversation ou un tour, jamais écrites dans un message.
+    Essais : `moodix-server/tests/memoire.rs`, `moodix-boucle/tests/{boucle,agent}/memoire.rs`.
 
 ## 8. Erreurs, journal, arrêt, instance
 

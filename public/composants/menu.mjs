@@ -8,21 +8,25 @@
  * `action` ; null : un filet ; { intitule } : le nom d'un groupe. Au clavier : flèches, Début, Fin, la première lettre,
  * Entrée, Échap.
  */
+import { wholeWhenCut } from '../help-tips.mjs';
 import { eteint, eteindre, icone, noeud } from './noeud.mjs';
 import { fermer, ouvertIci, ouvrir, panneau, vientDeFermer } from './panneau.mjs';
 
 function ligne(une, menu) {
   if (!une) return noeud('hr');
   if (une.intitule) return noeud('p', { classe: 'intitule', texte: une.intitule });
+  const mot = noeud('span', { classe: 'menu-mot', texte: une.mot }, une.dit && noeud('span', { classe: 'menu-dit', texte: une.dit }));
   const element = noeud(
     'button',
     { type: 'button', role: une.choisi === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': une.choisi === undefined ? null : String(Boolean(une.choisi)), tabindex: -1 },
     une.icone && icone(une.icone),
-    noeud('span', { classe: 'menu-mot', texte: une.mot }, une.dit && noeud('span', { classe: 'menu-dit', texte: une.dit })),
+    mot,
     une.note && noeud('span', { classe: 'menu-note', texte: une.note }),
   );
   if (une.bulle) element.dataset.tip = une.bulle;
   if (une.eteint) eteindre(element, une.eteint);
+  // Coupé par la largeur du menu, il se lit en entier au survol ; une ligne qui a sa bulle ou sa raison la garde.
+  if (!une.bulle && !une.eteint) wholeWhenCut(element, mot, une.mot);
   element.onclick = () => {
     if (eteint(element)) return;
     fermer(menu);

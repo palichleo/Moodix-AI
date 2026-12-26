@@ -8,6 +8,8 @@
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
+#[path = "boucle/memoire.rs"]
+mod memoire;
 #[path = "boucle/suite.rs"]
 mod suite;
 #[path = "boucle/suite_devancee.rs"]
@@ -61,6 +63,8 @@ struct FauxModele {
     voit: AtomicBool,
     /// Il répond en ligne.
     distant: AtomicBool,
+    /// Son service, hors de la maison ; vide : il répond à la maison.
+    service: Mutex<&'static str>,
     /// En ligne, l'utilisateur sait que les copies partent chez son service.
     annonce: AtomicBool,
     /// Son service refuse toute demande qui porte une image (« ce modèle ne les voit pas »).
@@ -156,6 +160,13 @@ impl Modeles for FauxModeles {
         let vision = self.0.voit.load(Ordering::SeqCst);
         let local = !self.distant();
         let copies = local || self.0.annonce.load(Ordering::SeqCst);
+        let fournisseur = match *self.0.service.lock().unwrap() {
+            "" => moodix_boucle::accords::Fournisseur::local(),
+            cle => moodix_boucle::accords::Fournisseur {
+                cle: cle.into(),
+                proche: false,
+            },
+        };
         async move {
             Ok((
                 modele,
@@ -167,7 +178,7 @@ impl Modeles for FauxModeles {
                     sortie: Sortie::Choisie(4096),
                     fenetre: None,
                     nom: "faux".into(),
-                    fournisseur: moodix_boucle::accords::Fournisseur::local(),
+                    fournisseur,
                 },
             ))
         }

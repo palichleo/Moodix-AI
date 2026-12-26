@@ -85,6 +85,9 @@ fn seuls_les_messages_changes_s_ecrivent() {
         connexion.total_changes() - avant
     };
     lignes_ecrites(&messages);
+    // Son index compte à part (`recherche::essais::index`) : il attend son tour.
+    let attend = "INSERT INTO passages_a_faire SELECT id FROM conversations";
+    lieu.base.tenir().execute(attend, []).unwrap();
     // Un message de plus : lui, et la ligne de la conversation.
     messages.push(message("un de plus"));
     assert_eq!(lignes_ecrites(&messages), 2);

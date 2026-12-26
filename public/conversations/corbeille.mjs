@@ -154,7 +154,18 @@ export function corbeille(moodix) {
     });
     $('history-trash-count').textContent = items.length ? `${said.join(', ')} · vidées après 30 jours` : 'Vide';
   }
+  /** La ligne de la Corbeille qui a le clavier ; -1 : aucune. */
+  const tenue = () => [...$('history-trash-list').children].findIndex(row => row.contains(document.activeElement));
+  /** Partie avec son geste, le clavier passe à la ligne qui prend sa place, sinon à la dernière, sinon à « ‹ Application ». */
+  function reprendre(place) {
+    const ailleurs = document.activeElement?.isConnected && document.activeElement !== document.body;
+    if (place < 0 || ailleurs) return;
+    const list = $('history-trash-list'),
+      row = list.children[Math.min(place, list.children.length - 1)];
+    (row?.querySelector('button') ?? list.closest('[data-settings-page]')?.querySelector('.settings-back'))?.focus();
+  }
   async function restoreFromTrash(item) {
+    const place = tenue();
     try {
       if (item.kind === 'take') {
         await api('takes/restore', { conversationId: item.conversationId, id: item.id });
@@ -173,9 +184,11 @@ export function corbeille(moodix) {
       notice(error.message);
     }
     await refreshTrash();
+    reprendre(place);
   }
   /** `row`: its line, gone at once; a refusal of the server brings it back (refreshTrash) and is said. */
   async function eraseFromTrash(item, row = null) {
+    const place = tenue();
     row?.remove?.();
     try {
       if (item.kind === 'take') {
@@ -192,6 +205,7 @@ export function corbeille(moodix) {
       notice(error.message);
     }
     await refreshTrash();
+    reprendre(place);
   }
   return { confirmHistoryDeletion, clearHistory, putInBin, refreshTrash };
 }

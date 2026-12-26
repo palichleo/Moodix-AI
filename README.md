@@ -18,6 +18,8 @@ Une application Windows qui crée des images, des vidéos, des sons, des objets 
 
 **Des maquettes.** Demandez une page ou un écran : Moodix AI l'écrit en HTML et la montre dans la conversation. Un clic l'ouvre en grand, vivante. Chaque version est gardée.
 
+**La mémoire.** Moodix AI retient seul ce que vous dites de durable, et retrouve vos anciennes conversations. Dans les Paramètres, vous voyez ce qu'il a retenu, vous le corrigez, l'oubliez, ou coupez le tout.
+
 **La dictée.** Parlez au lieu d'écrire. Le modèle, 2,6 Go, se télécharge d'un clic, et le son reste sur votre ordinateur. Moodix la place seul : sur une carte graphique qui a de la place, où vos mots s'affichent pendant que vous parlez, sinon sur le processeur.
 
 ## Installer
@@ -64,13 +66,13 @@ Chaque modèle garde sa licence. Certaines limitent l'usage commercial ou les pa
 
 ## Vos données
 
-**Sur l'ordinateur :** les créations, les conversations et les réglages. Avec un modèle de chat local et des créations locales, vos demandes sont traitées sur place. Le serveur de Moodix n'écoute que sur `127.0.0.1`.
+**Sur l'ordinateur :** les créations, les conversations, les souvenirs et les réglages. Avec un modèle de chat local et des créations locales, vos demandes sont traitées sur place. Le serveur de Moodix n'écoute que sur `127.0.0.1`.
 
 **Ce que Moodix va chercher en ligne :** ses mises à jour, les moteurs et bibliothèques à installer, et les modèles que vous demandez à télécharger.
 
 **Ce qui peut partir, selon vos choix :**
 
-- Un chat distant (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, une copie réduite de vos créations s'il voit les images, les consignes du projet (`AGENTS.md`) et ce que l'agent lit dans vos fichiers.
+- Un chat distant (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, une copie réduite de vos créations s'il voit les images, les consignes du projet (`AGENTS.md`), ce que l'agent lit dans vos fichiers, les souvenirs utiles et ce qu'il retrouve dans vos anciennes conversations.
 - La création en ligne (OpenRouter, Runware) reçoit la demande. Elle est payante. Elle n'a été essayée que contre de faux services.
 - La recherche web de l'agent passe par le service Exa. Une clé Exa est facultative.
 - Les pages que l'agent lit et les commandes qu'il lance peuvent aussi accéder au réseau.
@@ -87,7 +89,7 @@ Pour les créations locales, rien ne part sans votre clic (« Créer », « Auto
 
 ## Venir de l'ancienne version
 
-L'ancienne version, écrite en Node, ne passe pas toute seule à celle-ci. Lancez l'installeur. Il cherche l'ancien dossier par le raccourci « Moodix » et montre ce qu'il contient. S'il ne le trouve pas : « Changer », puis « Ancien Moodix ».
+L'ancienne version, écrite en Node, ne passe pas toute seule à celle-ci. Lancez l'installeur. Il cherche l'ancien dossier par le raccourci « Moodix » et montre ce qu'il contient. S'il ne le trouve pas : « Modifier », puis « Localiser » à la ligne « Ancien Moodix ».
 
 Un dossier mis à jour par `git pull` n'a plus l'ancien programme. Vos conversations, créations et modèles y sont toujours : l'installeur les reprend. Pour garder l'ancien, dans ce dossier : `git fetch --tags`, puis `git checkout v0.6.947`.
 

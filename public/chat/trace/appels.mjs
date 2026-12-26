@@ -11,6 +11,7 @@ const GENRES = {
   glob: 'cherche',
   grep: 'cherche',
   websearch: 'cherche',
+  recall: 'cherche',
   edit: 'ecrit',
   write: 'ecrit',
   move: 'ecrit',

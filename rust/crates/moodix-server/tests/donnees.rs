@@ -545,3 +545,54 @@ async fn la_bibliotheque_et_la_liste_repondent_vite_a_dix_mille_prises() {
     }
     arreter(lance).await;
 }
+
+/// La recherche trouve une conversation que l'index ne connaissait pas (écrite avant lui, remplie en fond après le lancement) ;
+/// à la corbeille elle disparaît, rendue elle revient ; rien de ce qui se tape n'est une erreur.
+#[tokio::test]
+async fn chercher_trouve_les_conversations_d_avant_et_suit_la_corbeille() {
+    let donnees = moodix_essais::dossier().unwrap();
+    fabriquer(donnees.path(), 2, 0);
+    {
+        let base = Base::ouvrir(&donnees.path().join("moodix.sqlite")).unwrap();
+        let dite = r#"{"role":"user","content":"On garde la lampe vue de dessous."}"#;
+        let id = "UPDATE messages SET json = ?1 WHERE conversation = (SELECT min(id) FROM conversations) AND rang = 0";
+        let connexion = base.tenir();
+        if connexion.execute(id, [dite]).unwrap() == 0 {
+            let ajouter = "INSERT INTO messages SELECT min(id), 0, ?1 FROM conversations";
+            connexion.execute(ajouter, [dite]).unwrap();
+        }
+        connexion
+            .execute_batch("DELETE FROM passages; INSERT OR IGNORE INTO passages_a_faire SELECT id FROM conversations;")
+            .unwrap();
+    }
+    let (lance, _page) = lancer_sur(donnees.path()).await;
+    let chercher = async |saisie: &str| {
+        let reponse = lire(&lance, &format!("/api/history/search?q={saisie}")).await;
+        assert_eq!(reponse.statut, 200, "{saisie}");
+        reponse.json()["trouvees"].as_array().unwrap().clone()
+    };
+    let trouvee = moodix_essais::attendre_que("la conversation trouvée", async || {
+        let trouvees = chercher("Lampes").await;
+        trouvees.first().cloned().ok_or(trouvees.len())
+    })
+    .await;
+    assert_eq!(
+        trouvee["extrait"],
+        json!([["On garde la ", false], ["lampe", true], [" vue de dessous.", false]])
+    );
+    for saisie in ["", "%22", "*", "OR%20(", "lampe%22%20OR%20*"] {
+        chercher(saisie).await;
+    }
+    assert_eq!(
+        lire(&lance, "/api/history/search").await.json(),
+        json!({ "trouvees": [] })
+    );
+    let id = &trouvee["conversation"];
+    poster(&lance, "/api/history/delete", json!({ "id": id, "confirm": true })).await;
+    assert!(chercher("lampe").await.is_empty());
+    poster(&lance, "/api/history/restore", json!({ "id": id })).await;
+    assert_eq!(chercher("lampe").await.len(), 1);
+    poster(&lance, "/api/preferences", json!({ "saveHistory": false })).await;
+    assert_eq!(lire(&lance, "/api/history/search?q=lampe").await.statut, 403);
+    arreter(lance).await;
+}

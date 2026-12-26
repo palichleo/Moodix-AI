@@ -1,0 +1,2146 @@
+{
+ "conversations": [
+  {
+   "id": "c01",
+   "date": "2026-09-01",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "il me faut un logo pour ma boutique de bougies, ca s'appelle La Mèche Rousse. un renard si possible"
+    },
+    {
+     "role": "assistant",
+     "texte": "J'ai fait trois pistes avec un renard roux : un endormi autour d'une flamme, un de profil dans un rond, et une queue qui devient flamme. Je conseille la troisième, lisible même en tout petit."
+    },
+    {
+     "role": "user",
+     "texte": "ok la 3, mais en orange plus foncé"
+    },
+    {
+     "role": "assistant",
+     "texte": "Fait : orange brûlé #B4531F, texte brun. Fichiers en PNG et SVG."
+    }
+   ]
+  },
+  {
+   "id": "c02",
+   "date": "2026-09-02",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "tu peux dessiner un logo pour notre club de marche, Les Godillots du Vercors ? un truc montagne, pas trop enfantin"
+    },
+    {
+     "role": "assistant",
+     "texte": "Voici un écusson avec deux sommets, un sentier en pointillés et une chaussure de marche en bas. Vert sapin et crème."
+    },
+    {
+     "role": "user",
+     "texte": "enleve la chaussure ca fait lourd"
+    },
+    {
+     "role": "assistant",
+     "texte": "Retirée. J'ai agrandi les sommets et ajouté l'année 1998 sous le nom. Version noir et blanc aussi pour les tee-shirts."
+    }
+   ]
+  },
+  {
+   "id": "c03",
+   "date": "2026-09-03",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "fais moi une photo de ma bougie figue sur une table avec du lin derriere, lumière du matin"
+    },
+    {
+     "role": "assistant",
+     "texte": "Image créée : pot en verre ambré, nappe en lin écru, demi-figue ouverte à gauche, lumière rasante venant d'une fenêtre. Format carré 2048 px."
+    },
+    {
+     "role": "user",
+     "texte": "la figue est trop grosse"
+    },
+    {
+     "role": "assistant",
+     "texte": "Réduite de moitié et un peu floutée pour que l'étiquette reste le point net. Je l'ai rangée dans photos_produits/figue_v2.png."
+    }
+   ]
+  },
+  {
+   "id": "c04",
+   "date": "2026-09-05",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "une affiche pour mon stand au marché de Noël de Romans, les 12 et 13 décembre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Affiche A3 prête : fond bleu nuit, bougies allumées, « La Mèche Rousse – Stand 14 », dates et place Maurice-Faure. Typo dorée."
+    },
+    {
+     "role": "user",
+     "texte": "mets aussi qu'on fait des coffrets à 25 euros"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ajouté dans un macaron en haut à droite : « Coffrets cadeaux dès 25 € »."
+    }
+   ]
+  },
+  {
+   "id": "c05",
+   "date": "2026-09-06",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "affiche pour la rando annuelle du club le 4 octobre, départ Col de Rousset"
+    },
+    {
+     "role": "assistant",
+     "texte": "J'ai mis une photo de crête au lever du jour, le titre « Grande randonnée annuelle », départ 8h30 au Col de Rousset, deux parcours 9 et 17 km, inscription 6 €."
+    },
+    {
+     "role": "user",
+     "texte": "rajoute pique nique tiré du sac"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ajouté sous les parcours, avec « chaussures de marche obligatoires ». PDF A4 pour l'imprimerie."
+    }
+   ]
+  },
+  {
+   "id": "c06",
+   "date": "2026-09-07",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai 4 courgettes qui trainent, une idée de plat ? les gosses aiment pas trop ça"
+    },
+    {
+     "role": "assistant",
+     "texte": "Gratin : courgettes râpées et pressées, 2 oeufs, 20 cl de crème, 80 g de comté, muscade. 35 min à 190°. Râpées, elles passent beaucoup mieux."
+    },
+    {
+     "role": "user",
+     "texte": "j'ai pas de comté"
+    },
+    {
+     "role": "assistant",
+     "texte": "De l'emmental ou un reste de chèvre font l'affaire. Ajoute une cuillère de moutarde pour relever."
+    }
+   ]
+  },
+  {
+   "id": "c07",
+   "date": "2026-09-09",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "la recette de tarte aux pommes de ma belle mere je l'ai pas, t'en as une bonne ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Pâte sablée maison (250 g farine, 125 g beurre, 80 g sucre, 1 oeuf), couche de compote, pommes Reinettes en rosace, 40 min à 180°. Un voile de confiture d'abricot à la sortie."
+    },
+    {
+     "role": "user",
+     "texte": "on peut faire la pate la veille ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui, filmée au frigo jusqu'à 48 h. Sors-la 15 min avant de l'étaler."
+    }
+   ]
+  },
+  {
+   "id": "c08",
+   "date": "2026-09-28",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "soupe de potimarron, comment la rendre moins fade ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Fais rôtir les cubes 25 min au four avant de mixer, ajoute un oignon caramélisé, une pincée de curry et un filet de vinaigre de cidre à la fin. Garde la peau, elle se mixe."
+    },
+    {
+     "role": "user",
+     "texte": "et pour le croquant"
+    },
+    {
+     "role": "assistant",
+     "texte": "Des graines de courge grillées à la poêle avec du sel fumé, ou des dés de pain à l'ail."
+    }
+   ]
+  },
+  {
+   "id": "c09",
+   "date": "2026-10-02",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "samedi on est 8 pour les 40 ans de Karim, 2 végétariens, je veux un truc qu'on prépare en avance"
+    },
+    {
+     "role": "assistant",
+     "texte": "Lasagnes aux champignons et épinards, deux grands plats. Entrée : houmous de betterave. Dessert : mousse au chocolat faite la veille. Budget courses environ 55 €."
+    },
+    {
+     "role": "user",
+     "texte": "fais la liste de courses"
+    },
+    {
+     "role": "assistant",
+     "texte": "Champignons 1,2 kg, épinards 800 g, ricotta 500 g, pâtes 2 paquets, pois chiches 2 boîtes, betteraves 3, chocolat 300 g, 10 oeufs."
+    }
+   ]
+  },
+  {
+   "id": "c10",
+   "date": "2026-09-10",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "on veut partir 4 jours à Lisbonne en avril, budget 900 pour deux"
+    },
+    {
+     "role": "assistant",
+     "texte": "Vol Lyon–Lisbonne vers 190 € à deux, hôtel dans le quartier d'Alfama 95 € la nuit, soit 570 € fixes. Il reste 330 € pour manger et visiter. Sintra vaut une journée."
+    },
+    {
+     "role": "user",
+     "texte": "le tram 28 c'est bien ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui mais bondé : prends-le avant 9 h au départ de Martim Moniz."
+    }
+   ]
+  },
+  {
+   "id": "c11",
+   "date": "2026-09-13",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "road trip en Ecosse en juin, 10 jours, on conduit mais jamais à gauche"
+    },
+    {
+     "role": "assistant",
+     "texte": "Boucle depuis Édimbourg : Stirling, Glencoe, île de Skye (3 nuits), Inverness, retour par le Cairngorms. Prends une boîte automatique, ça soulage. Environ 1 300 km."
+    },
+    {
+     "role": "user",
+     "texte": "les moucherons c'est vrai ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui, les midges, surtout sur la côte ouest dès juin. Prévois un répulsif Smidge et une moustiquaire de tête."
+    }
+   ]
+  },
+  {
+   "id": "c12",
+   "date": "2026-10-04",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "un weekend à Saint Malo en train depuis Valence, c'est faisable ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui : Valence TGV – Rennes puis TER, environ 6 h. Départ vendredi 14h, retour dimanche 16h. Billets vers 95 € par adulte si pris maintenant. Hôtel intra-muros à 88 €."
+    },
+    {
+     "role": "user",
+     "texte": "on veut voir les grandes marées"
+    },
+    {
+     "role": "assistant",
+     "texte": "Coefficient au-dessus de 100 prévu le week-end du 20 mars. Je vise celui-là."
+    }
+   ]
+  },
+  {
+   "id": "c13",
+   "date": "2026-09-11",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai 3000 photos nommées IMG_machin, je voudrais les renommer avec la date de prise de vue"
+    },
+    {
+     "role": "assistant",
+     "texte": "Script Python écrit : il lit la date EXIF et renomme en 2025-07-14_18h32.jpg, ajoute _2 en cas de doublon de nom. Il y a un mode essai qui n'écrit rien."
+    },
+    {
+     "role": "user",
+     "texte": "celles sans date ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Elles vont dans un sous-dossier « sans_date », intactes. Essai lancé : 2874 datées, 126 sans."
+    }
+   ]
+  },
+  {
+   "id": "c14",
+   "date": "2026-09-15",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "peux tu faire un programme qui classe mes factures pdf toutes seules par fournisseur"
+    },
+    {
+     "role": "assistant",
+     "texte": "Fait en Python : il extrait le texte, repère EDF, Orange, Veolia, Free, puis déplace dans Factures/fournisseur/année. Les inconnues restent dans « a_verifier »."
+    },
+    {
+     "role": "user",
+     "texte": "ajoute la mutuelle"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ajoutée (Harmonie). Sur 63 PDF, 58 classés et 5 à vérifier, ce sont des scans sans texte."
+    }
+   ]
+  },
+  {
+   "id": "c15",
+   "date": "2026-09-16",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je voudrais un petit site pour présenter mes bougies, sans vente en ligne pour l'instant"
+    },
+    {
+     "role": "assistant",
+     "texte": "Site de trois pages en HTML : accueil avec le renard, catalogue de 12 senteurs avec prix, contact avec plan. Adapté au téléphone."
+    },
+    {
+     "role": "user",
+     "texte": "ou je l'héberge pas cher"
+    },
+    {
+     "role": "assistant",
+     "texte": "OVH à environ 3 € par mois avec un nom de domaine inclus la première année, ou Netlify gratuit."
+    }
+   ]
+  },
+  {
+   "id": "c16",
+   "date": "2026-09-18",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "il faudrait un formulaire sur internet pour que les gens s'inscrivent aux sorties"
+    },
+    {
+     "role": "assistant",
+     "texte": "J'ai codé une page : nom, téléphone, sortie choisie, personne à prévenir en cas d'accident. Les réponses arrivent dans un fichier CSV. Limite de 30 places par sortie."
+    },
+    {
+     "role": "user",
+     "texte": "et si c'est complet ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Le bouton se grise et propose une liste d'attente ; le premier en attente est prévenu par mail si quelqu'un annule."
+    }
+   ]
+  },
+  {
+   "id": "c17",
+   "date": "2026-09-19",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "fais moi un tableau pour suivre notre budget de la maison tous les mois"
+    },
+    {
+     "role": "assistant",
+     "texte": "Classeur créé : revenus, charges fixes (loyer 870 €, énergie, abonnements), courses, loisirs, épargne. Un graphique par mois et une alerte rouge si on dépasse."
+    },
+    {
+     "role": "user",
+     "texte": "on met 200 de côté par mois"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ligne « épargne » fixée à 200 € en prélèvement le 5, soit 2 400 € sur l'année."
+    }
+   ]
+  },
+  {
+   "id": "c18",
+   "date": "2026-09-20",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "le trésorier a démissionné, je dois tenir les comptes de l'asso, aide moi"
+    },
+    {
+     "role": "assistant",
+     "texte": "Tableur avec recettes (cotisations 28 € x 64, subvention mairie 500 €), dépenses (assurance fédération, car), solde automatique et onglet justificatifs."
+    },
+    {
+     "role": "user",
+     "texte": "le solde colle pas, 45 euros d'ecart"
+    },
+    {
+     "role": "assistant",
+     "texte": "Le remboursement d'essence à Josiane était saisi deux fois le 8 mars. Corrigé, le solde tombe juste."
+    }
+   ]
+  },
+  {
+   "id": "c19",
+   "date": "2026-09-21",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "frais réels ou abattement de 10% ? je fais 38 km aller pour le boulot, 210 jours"
+    },
+    {
+     "role": "assistant",
+     "texte": "Avec une 5 CV et 15 960 km, les frais kilométriques font environ 6 900 €, contre 3 100 € d'abattement sur 31 000 €. Les frais réels sont nettement gagnants."
+    },
+    {
+     "role": "user",
+     "texte": "faut des justificatifs ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Garde carte grise, contrôle technique avec kilométrage et attestation d'employeur sur les jours travaillés."
+    }
+   ]
+  },
+  {
+   "id": "c20",
+   "date": "2026-09-22",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "lettre pour résilier mon assurance auto, j'ai vendu la clio"
+    },
+    {
+     "role": "assistant",
+     "texte": "Courrier rédigé : résiliation suite à cession du véhicule le 14 septembre, article L121-11 du Code des assurances, remboursement du trop-perçu demandé. Joindre le certificat de cession."
+    },
+    {
+     "role": "user",
+     "texte": "en recommandé obligé ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Pas obligatoire mais conseillé. La résiliation prend effet 10 jours après réception."
+    }
+   ]
+  },
+  {
+   "id": "c21",
+   "date": "2026-09-23",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je veux arrêter la salle de sport, ils me disent que je suis engagé jusqu'en mars"
+    },
+    {
+     "role": "assistant",
+     "texte": "Avec un certificat médical ou une mutation, tu sors avant. Ton genou compte : lettre rédigée à Basic-Fit citant l'avis du médecin, avec demande d'arrêt des prélèvements de 29,99 €."
+    },
+    {
+     "role": "user",
+     "texte": "et s'ils refusent"
+    },
+    {
+     "role": "assistant",
+     "texte": "Saisis le médiateur de la consommation, gratuit. Lettre de relance prête."
+    }
+   ]
+  },
+  {
+   "id": "c22",
+   "date": "2026-09-25",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai pris une amende de stationnement alors que j'avais payé, je fais quoi"
+    },
+    {
+     "role": "assistant",
+     "texte": "Contestation à déposer sur le site de l'ANTAI sous 45 jours. Texte prêt : ticket horodaté 10h12-12h12, PV dressé à 11h40, rue Faventines. Joins la photo du ticket."
+    },
+    {
+     "role": "user",
+     "texte": "faut payer avant ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Non pour une amende forfaitaire : contester suspend. Pour un FPS, là il faut payer d'abord."
+    }
+   ]
+  },
+  {
+   "id": "c23",
+   "date": "2026-09-26",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "mon voisin a une haie qui dépasse 3 metres et me fait de l'ombre, je voudrais lui écrire gentiment"
+    },
+    {
+     "role": "assistant",
+     "texte": "Mot proposé, ton cordial : rappel que la limite est 2 m quand la plantation est entre 50 cm et 2 m de la clôture, et proposition de tailler ensemble un samedi."
+    },
+    {
+     "role": "user",
+     "texte": "s'il répond pas"
+    },
+    {
+     "role": "assistant",
+     "texte": "Conciliateur de justice en mairie, gratuit et obligatoire avant tout tribunal."
+    }
+   ]
+  },
+  {
+   "id": "c24",
+   "date": "2026-09-27",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "quelle couleur pour le salon, exposé nord, meubles en chene"
+    },
+    {
+     "role": "assistant",
+     "texte": "Évite le gris froid. Je propose un blanc cassé chaud sur trois murs et un terracotta doux derrière le canapé. J'ai fait un rendu des deux ambiances."
+    },
+    {
+     "role": "user",
+     "texte": "la terracotta, combien de pots"
+    },
+    {
+     "role": "assistant",
+     "texte": "Mur de 4 x 2,5 m, deux couches : 2 litres suffisent. Finition mate, environ 38 €."
+    }
+   ]
+  },
+  {
+   "id": "c25",
+   "date": "2026-09-29",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "combien de paquets de stratifié pour la chambre de 3m40 sur 4m10"
+    },
+    {
+     "role": "assistant",
+     "texte": "13,9 m², plus 8 % de chutes : 15 m². Avec des paquets de 2,22 m², il en faut 7. Ajoute une sous-couche 3 mm et des cales."
+    },
+    {
+     "role": "user",
+     "texte": "dans quel sens poser"
+    },
+    {
+     "role": "assistant",
+     "texte": "Dans la longueur, parallèle à la lumière de la fenêtre. Garde 8 mm de jeu contre les murs."
+    }
+   ]
+  },
+  {
+   "id": "c26",
+   "date": "2026-09-30",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "les joints de la douche sont tout noirs, j'ai déjà essayé la javel"
+    },
+    {
+     "role": "assistant",
+     "texte": "Gratte l'ancien silicone au cutter, sèche 24 h, repose un silicone sanitaire antifongique. Pour les joints ciment, pâte de percarbonate 30 min puis brosse."
+    },
+    {
+     "role": "user",
+     "texte": "et pour que ça revienne pas"
+    },
+    {
+     "role": "assistant",
+     "texte": "Raclette après chaque douche et aérer 10 minutes ; vérifie aussi que la VMC aspire : une feuille doit tenir sur la grille."
+    }
+   ]
+  },
+  {
+   "id": "c27",
+   "date": "2026-10-01",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "le robinet de la cuisine goutte sans arret, c'est un mitigeur"
+    },
+    {
+     "role": "assistant",
+     "texte": "C'est la cartouche céramique. Coupe l'eau, démonte la poignée (petite vis sous le cache rouge-bleu), sors la cartouche et apporte-la au magasin : 35 ou 40 mm. 15 à 25 €."
+    },
+    {
+     "role": "user",
+     "texte": "ça goutte toujours"
+    },
+    {
+     "role": "assistant",
+     "texte": "Vérifie le siège : du calcaire suffit. Trempe au vinaigre blanc, et contrôle que les deux joints sont bien en place."
+    }
+   ]
+  },
+  {
+   "id": "c28",
+   "date": "2026-10-03",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "devis isolation des combles 3800 euros pour 70m2, c'est cher ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui : en laine soufflée R=7, on voit plutôt 25 à 40 € le m², soit 1 750 à 2 800 €. Demande deux autres devis d'entreprises RGE pour avoir droit aux primes."
+    },
+    {
+     "role": "user",
+     "texte": "quelle laine"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ouate de cellulose, meilleure l'été sous toiture. Prévois de rehausser la trappe."
+    }
+   ]
+  },
+  {
+   "id": "c29",
+   "date": "2026-10-05",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "qu'est ce que je peux encore semer au potager en octobre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Mâche, épinards d'hiver, radis noirs sous voile, et plante ail et échalotes. Les fèves peuvent attendre fin octobre. Paille ce qui reste nu."
+    },
+    {
+     "role": "user",
+     "texte": "et mes tomates vertes"
+    },
+    {
+     "role": "assistant",
+     "texte": "Cueille-les avant 8° la nuit et laisse-les mûrir dans un carton avec une pomme."
+    }
+   ]
+  },
+  {
+   "id": "c30",
+   "date": "2026-10-06",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "ma monstera a des feuilles qui jaunissent depuis 2 semaines"
+    },
+    {
+     "role": "assistant",
+     "texte": "Souvent trop d'eau : vérifie que le pot est percé, laisse sécher 3 cm de terre entre deux arrosages. Déplace-la à 1 m de la fenêtre, loin du radiateur."
+    },
+    {
+     "role": "user",
+     "texte": "les racines sentent mauvais"
+    },
+    {
+     "role": "assistant",
+     "texte": "Pourriture : coupe les racines brunes et molles, rempote dans un mélange terreau, perlite et écorces."
+    }
+   ]
+  },
+  {
+   "id": "c31",
+   "date": "2026-10-07",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "le chat a vomi 3 fois depuis ce matin, je m'inquiete"
+    },
+    {
+     "role": "assistant",
+     "texte": "S'il boit et reste vif, mets-le à la diète 12 h avec de l'eau, puis petites portions. Véto sans attendre si sang, abattement, ou s'il a pu avaler un fil."
+    },
+    {
+     "role": "user",
+     "texte": "il mange de l'herbe"
+    },
+    {
+     "role": "assistant",
+     "texte": "Probablement des boules de poils : pâte au malt deux fois par semaine et brossage quotidien."
+    }
+   ]
+  },
+  {
+   "id": "c32",
+   "date": "2026-10-08",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai mal en bas du dos à force d'être assis au bureau, des étirements ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Trois le matin et le soir : genoux à la poitrine 30 s, chat-vache 10 fois, fléchisseurs de hanche en fente. Lève-toi toutes les 45 min."
+    },
+    {
+     "role": "user",
+     "texte": "et l'écran"
+    },
+    {
+     "role": "assistant",
+     "texte": "Haut de l'écran à hauteur des yeux, coudes à 90°. Si la douleur descend dans la jambe, consulte."
+    }
+   ]
+  },
+  {
+   "id": "c33",
+   "date": "2026-10-09",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je me réveille à 3h toutes les nuits et je rumine"
+    },
+    {
+     "role": "assistant",
+     "texte": "Si tu ne te rendors pas en 20 min, lève-toi, lumière faible, lis. Même heure de lever tous les jours, pas de café après 14 h. Note tes soucis le soir sur une feuille."
+    },
+    {
+     "role": "user",
+     "texte": "la mélatonine ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Peu utile pour les réveils nocturnes. Si ça dure plus de 3 mois, demande une thérapie TCC de l'insomnie."
+    }
+   ]
+  },
+  {
+   "id": "c34",
+   "date": "2026-10-10",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "c'est quand mon rappel de tétanos, je me suis coupé avec une ferraille"
+    },
+    {
+     "role": "assistant",
+     "texte": "Pour un adulte : 25, 45, 65 ans. À 47 ans, le rappel de 45 est à vérifier dans ton carnet. Nettoie à l'eau et au savon, et passe en pharmacie aujourd'hui."
+    },
+    {
+     "role": "user",
+     "texte": "pas de carnet"
+    },
+    {
+     "role": "assistant",
+     "texte": "Le médecin peut faire une dose par précaution, sans danger."
+    }
+   ]
+  },
+  {
+   "id": "c35",
+   "date": "2026-10-11",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "la machine à laver a rendu l'ame, je cherche 8kg sous 450 euros"
+    },
+    {
+     "role": "assistant",
+     "texte": "J'ai comparé : Bosch WAN28209 à 429 €, Beko WUE8622 à 339 €, LG F14 à 449 €. Je prends le Bosch : moteur sans charbons et réparabilité 7,8."
+    },
+    {
+     "role": "user",
+     "texte": "livraison et reprise ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Boulanger reprend l'ancienne gratuitement, livraison sous 3 jours."
+    }
+   ]
+  },
+  {
+   "id": "c36",
+   "date": "2026-10-12",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "aspirateur robot pour poils de chat, lequel"
+    },
+    {
+     "role": "assistant",
+     "texte": "Entre Roborock Q7 à 279 €, Dreame L10s à 399 € et Eufy X8 à 250 €, je choisis le Roborock : brosse en caoutchouc qui ne s'emmêle pas et carte des pièces."
+    },
+    {
+     "role": "user",
+     "texte": "il passe sur le tapis épais ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Jusqu'à 2 cm. Au-delà, trace une zone interdite dans l'application."
+    }
+   ]
+  },
+  {
+   "id": "c37",
+   "date": "2026-10-13",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je voudrais un vélo électrique pour aller bosser, 1500 max"
+    },
+    {
+     "role": "assistant",
+     "texte": "Trois modèles : Decathlon E500 à 1 299 €, Nakamura Crossover à 1 199 €, Moustache d'occasion à 1 500 €. Je retiens le Decathlon, batterie 630 Wh, largement assez pour 76 km."
+    },
+    {
+     "role": "user",
+     "texte": "il y a une aide ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Regarde la prime de ton agglo et le forfait mobilités de l'employeur."
+    }
+   ]
+  },
+  {
+   "id": "c38",
+   "date": "2026-10-14",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "ordi portable pour Léna qui rentre au lycée, pas de jeux, 600 euros"
+    },
+    {
+     "role": "assistant",
+     "texte": "Acer Aspire 5 à 549 €, Lenovo IdeaPad Slim 3 à 579 €, Asus Vivobook à 599 €. Je choisis le Lenovo : 16 Go de RAM, 1,6 kg, 9 h d'autonomie."
+    },
+    {
+     "role": "user",
+     "texte": "et office"
+    },
+    {
+     "role": "assistant",
+     "texte": "Gratuit avec son compte du lycée, ou LibreOffice."
+    }
+   ]
+  },
+  {
+   "id": "c39",
+   "date": "2026-10-15",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "idée cadeau pour mon père qui a 65 ans, il a tout, il aime la pêche"
+    },
+    {
+     "role": "assistant",
+     "texte": "Une journée avec un guide de pêche au brochet sur le Rhône, environ 180 €. Sinon une boîte à leurres en bois gravée, 45 €. Je pencherais pour la journée."
+    },
+    {
+     "role": "user",
+     "texte": "fais un bon à imprimer"
+    },
+    {
+     "role": "assistant",
+     "texte": "Fait : « Bon pour une journée au fil de l'eau », avec silhouette de brochet et place pour signer."
+    }
+   ]
+  },
+  {
+   "id": "c40",
+   "date": "2026-10-16",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "ma nièce a 6 ans vendredi, quoi offrir autour de 30 euros"
+    },
+    {
+     "role": "assistant",
+     "texte": "Un kit jardin avec loupe et petit élevage de coccinelles (29 €), ou le jeu Dobble Kids plus un livre. Je prendrais le kit, elle adore les bêtes."
+    },
+    {
+     "role": "user",
+     "texte": "ses parents en appart"
+    },
+    {
+     "role": "assistant",
+     "texte": "Alors le jeu Dobble et « Le loup qui voulait changer de couleur », 27 € les deux."
+    }
+   ]
+  },
+  {
+   "id": "c41",
+   "date": "2026-10-17",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "cagnotte pour le départ de Sylvie au bureau, on a 140 euros, quoi prendre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Elle part ouvrir un gîte : un beau plaid en laine de 70 € et un bon pour une pépinière de 70 €. Je te rédige aussi un mot pour la carte."
+    },
+    {
+     "role": "user",
+     "texte": "le mot, un truc drole"
+    },
+    {
+     "role": "assistant",
+     "texte": "« Sylvie, plus de réunions le lundi : désormais, tes seuls dossiers seront les draps à plier. »"
+    }
+   ]
+  },
+  {
+   "id": "c42",
+   "date": "2026-10-18",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "une vidéo souvenir pour les 90 ans de mamie Odette avec les vieilles photos"
+    },
+    {
+     "role": "assistant",
+     "texte": "Montage de 4 min : 62 photos classées par décennie, zooms lents, titres « 1936, Die », accordéon doux en fond. Export 1080p."
+    },
+    {
+     "role": "user",
+     "texte": "la photo du mariage reste plus longtemps"
+    },
+    {
+     "role": "assistant",
+     "texte": "Passée de 4 à 9 secondes, avec la date 1957 en bas."
+    }
+   ]
+  },
+  {
+   "id": "c43",
+   "date": "2026-10-19",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "une courte vidéo pour insta où on voit la bougie s'allumer"
+    },
+    {
+     "role": "assistant",
+     "texte": "Vidéo verticale de 8 s : allumette qui craque, flamme qui prend, pot ambré pivotant, texte « Figue & cèdre » à la fin."
+    },
+    {
+     "role": "user",
+     "texte": "la flamme bouge bizarre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Regénérée avec une flamme plus stable et un ralenti sur les 2 premières secondes."
+    }
+   ]
+  },
+  {
+   "id": "c44",
+   "date": "2026-10-20",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai 25 min d'images de drone de la sortie au Mont Aiguille, fais un résumé sympa"
+    },
+    {
+     "role": "assistant",
+     "texte": "Montage de 2 min 30 : survol de l'arête, le groupe au pas de l'Aiguille, pique-nique, coucher de soleil. Couleurs réchauffées, musique légère libre de droits."
+    },
+    {
+     "role": "user",
+     "texte": "coupe le passage où Michel tombe"
+    },
+    {
+     "role": "assistant",
+     "texte": "Coupé, de 1:12 à 1:19. Nouvelle durée 2 min 23."
+    }
+   ]
+  },
+  {
+   "id": "c45",
+   "date": "2026-10-21",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "compose moi un petit jingle pour mes vidéos, doux, avec une boite à musique"
+    },
+    {
+     "role": "assistant",
+     "texte": "Jingle de 6 secondes en do majeur, boîte à musique et une note de harpe à la fin. Trois variantes en WAV."
+    },
+    {
+     "role": "user",
+     "texte": "la 2 mais plus lente"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ralentie à 72 bpm, 7,5 secondes."
+    }
+   ]
+  },
+  {
+   "id": "c46",
+   "date": "2026-10-22",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "une chanson pour les 30 ans de mon pote Hugo qui arrive toujours en retard"
+    },
+    {
+     "role": "assistant",
+     "texte": "Chanson pop de 1 min 20 : « Hugo, on t'attend encore, le gâteau a pris froid ». Guitare et choeurs, refrain facile à reprendre."
+    },
+    {
+     "role": "user",
+     "texte": "ajoute son scooter en panne"
+    },
+    {
+     "role": "assistant",
+     "texte": "Deuxième couplet ajouté : le scooter qui cale au rond-point des Couleures."
+    }
+   ]
+  },
+  {
+   "id": "c47",
+   "date": "2026-10-23",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "fabrique un son de pluie sur un toit en tole, 1h, pour m'endormir"
+    },
+    {
+     "role": "assistant",
+     "texte": "Piste d'une heure : pluie régulière, gouttes sur métal, orage très lointain toutes les 8 minutes, sans boucle audible. MP3 192 kb/s."
+    },
+    {
+     "role": "user",
+     "texte": "enleve le tonnerre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Orage supprimé, et j'ai ajouté un fondu de sortie sur les 5 dernières minutes."
+    }
+   ]
+  },
+  {
+   "id": "c48",
+   "date": "2026-10-24",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "un film pour vendredi soir avec des ados de 13 et 15 ans, pas un dessin animé"
+    },
+    {
+     "role": "assistant",
+     "texte": "Je propose « Interstellar » si vous avez 2 h 50, sinon « Le Prestige ». Plus léger : « La Famille Bélier ». Je choisis Le Prestige, ils vont débattre de la fin."
+    },
+    {
+     "role": "user",
+     "texte": "c'est où dispo"
+    },
+    {
+     "role": "assistant",
+     "texte": "La disponibilité change souvent : regarde sur JustWatch, location autour de 3,99 €."
+    }
+   ]
+  },
+  {
+   "id": "c49",
+   "date": "2026-10-25",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai fini Le Bureau des légendes, une série du même genre ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "« The Americans » : espions russes installés aux États-Unis, 6 saisons, tension lente. Sinon « Slow Horses », plus drôle. Commence par The Americans."
+    },
+    {
+     "role": "user",
+     "texte": "trop long 6 saisons"
+    },
+    {
+     "role": "assistant",
+     "texte": "Alors Slow Horses, saisons de 6 épisodes."
+    }
+   ]
+  },
+  {
+   "id": "c50",
+   "date": "2026-10-26",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "Tom a un exposé sur les volcans pour jeudi, CM1"
+    },
+    {
+     "role": "assistant",
+     "texte": "Plan simple : c'est quoi un volcan, effusif ou explosif, un exemple (le Piton de la Fournaise), l'expérience vinaigre et bicarbonate. 5 diapos illustrées."
+    },
+    {
+     "role": "user",
+     "texte": "le mot pour la chambre de lave"
+    },
+    {
+     "role": "assistant",
+     "texte": "C'est la chambre magmatique. Sous terre on dit magma, dehors on dit lave."
+    }
+   ]
+  },
+  {
+   "id": "c51",
+   "date": "2026-11-12",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "maintenant c'est l'Egypte ancienne que Tom doit présenter, il veut parler des momies"
+    },
+    {
+     "role": "assistant",
+     "texte": "Affiche en 4 cases : le Nil, les pyramides de Gizeh, comment on momifiait (natron, 40 jours de séchage), et son prénom en hiéroglyphes."
+    },
+    {
+     "role": "user",
+     "texte": "ils enlevaient le cerveau ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui, par le nez avec un crochet. Il gardait le coeur, pour le jugement."
+    }
+   ]
+  },
+  {
+   "id": "c52",
+   "date": "2026-10-27",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "comment expliquer les fractions à un enfant qui bloque, 3/4 plus 1/8"
+    },
+    {
+     "role": "assistant",
+     "texte": "Plie une feuille en 8 : 3/4 ce sont 6 parts, plus 1 part, ça fait 7/8. Avec une pizza dessinée ça marche aussi. Voici 6 exercices progressifs avec corrigé."
+    },
+    {
+     "role": "user",
+     "texte": "il a réussi 4 sur 6"
+    },
+    {
+     "role": "assistant",
+     "texte": "Les 2 ratés mélangent les dénominateurs : refais-les avec le pliage avant le calcul."
+    }
+   ]
+  },
+  {
+   "id": "c53",
+   "date": "2026-10-28",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "l'accord du participe passé avec avoir, je sais plus l'expliquer à ma fille"
+    },
+    {
+     "role": "assistant",
+     "texte": "On accorde avec le complément d'objet direct seulement s'il est placé avant : « la tarte que j'ai mangée ». Question à poser : j'ai mangé quoi ? Dictée de 8 phrases prête."
+    },
+    {
+     "role": "user",
+     "texte": "et avec en"
+    },
+    {
+     "role": "assistant",
+     "texte": "Avec « en », pas d'accord : « des pommes, j'en ai mangé »."
+    }
+   ]
+  },
+  {
+   "id": "c54",
+   "date": "2026-10-29",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "un jeu de société pour 6 adultes qui n'aiment pas les règles compliquées"
+    },
+    {
+     "role": "assistant",
+     "texte": "Just One (coopératif, 25 €), Codenames (20 €) ou Skull (bluff, 18 €). Je prends Just One, expliqué en une minute."
+    },
+    {
+     "role": "user",
+     "texte": "et pour 2"
+    },
+    {
+     "role": "assistant",
+     "texte": "Sky Team, on pilote un avion à deux, 25 €."
+    }
+   ]
+  },
+  {
+   "id": "c55",
+   "date": "2026-10-30",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je veux monter un serveur Minecraft pour mon fils et ses 4 copains"
+    },
+    {
+     "role": "assistant",
+     "texte": "Serveur Paper installé sur le vieux PC, 4 Go de RAM, liste blanche avec les 5 pseudos, sauvegarde du monde chaque nuit."
+    },
+    {
+     "role": "user",
+     "texte": "ils arrivent pas a se connecter de chez eux"
+    },
+    {
+     "role": "assistant",
+     "texte": "Il faut rediriger le port 25565 sur la box, ou utiliser Tailscale, plus sûr. Je conseille Tailscale."
+    }
+   ]
+  },
+  {
+   "id": "c56",
+   "date": "2026-10-31",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "un quiz années 90 pour la soirée de samedi, 40 questions"
+    },
+    {
+     "role": "assistant",
+     "texte": "40 questions en 4 manches : musique, télé, objets, actu. Exemple : la console de Sony sortie en 1995 en Europe. Feuille de réponses à part."
+    },
+    {
+     "role": "user",
+     "texte": "manche blind test ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "10 extraits à jouer de mémoire au kazoo, ou des paroles à compléter. J'ai fait les paroles."
+    }
+   ]
+  },
+  {
+   "id": "c57",
+   "date": "2026-11-01",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "chasse au trésor pour l'anniversaire de Tom, 7 enfants, dans le jardin et la maison"
+    },
+    {
+     "role": "assistant",
+     "texte": "Thème pirates : 6 énigmes rimées, cachettes sous le barbu de la boîte aux lettres, dans le lave-linge, au pied du cerisier. Carte vieillie à imprimer."
+    },
+    {
+     "role": "user",
+     "texte": "s'il pleut"
+    },
+    {
+     "role": "assistant",
+     "texte": "Version intérieure : cachettes dans la bibliothèque, sous l'évier, dans une botte."
+    }
+   ]
+  },
+  {
+   "id": "c58",
+   "date": "2026-11-02",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "écris le post pour annoncer ma nouvelle senteur châtaigne"
+    },
+    {
+     "role": "assistant",
+     "texte": "« La châtaigne arrive à la Mèche Rousse : grillée, un peu fumée, un soupçon de vanille. Série de 40 pots, 18 €. » Avec #bougieartisanale #Drôme."
+    },
+    {
+     "role": "user",
+     "texte": "plus court"
+    },
+    {
+     "role": "assistant",
+     "texte": "« Châtaigne grillée en bougie. 40 pots, 18 €. Premiers arrivés ! »"
+    }
+   ]
+  },
+  {
+   "id": "c59",
+   "date": "2026-11-03",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "annonce facebook pour l'assemblée générale du 14 novembre"
+    },
+    {
+     "role": "assistant",
+     "texte": "« AG des Godillots vendredi 14 novembre à 19 h, salle Brassens à Die. Bilan, élection du bureau, programme 2027, puis verre de l'amitié. »"
+    },
+    {
+     "role": "user",
+     "texte": "dis qu'on cherche un trésorier"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ajouté : « Nous cherchons un nouveau trésorier : venez nous en parler ! »"
+    }
+   ]
+  },
+  {
+   "id": "c60",
+   "date": "2026-11-15",
+   "projet": "Club de rando",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "voila mes notes de l'AG en vrac, fais un compte rendu propre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Compte rendu d'une page : 41 présents, 9 pouvoirs, bilan adopté à l'unanimité, cotisation passée à 30 €, Bernard élu trésorier, 18 sorties prévues."
+    },
+    {
+     "role": "user",
+     "texte": "envoie le moi en pdf"
+    },
+    {
+     "role": "assistant",
+     "texte": "Créé dans Asso/CR_AG_2026.pdf. Je ne l'envoie pas, à toi de le diffuser."
+    }
+   ]
+  },
+  {
+   "id": "c61",
+   "date": "2026-11-04",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "mail à mon fournisseur de cire de soja, la commande a 3 semaines de retard"
+    },
+    {
+     "role": "assistant",
+     "texte": "Mail ferme et poli : commande n° 4471 de 25 kg passée le 6 octobre, livraison promise sous 8 jours, demande d'une date avant vendredi sinon annulation."
+    },
+    {
+     "role": "user",
+     "texte": "il a pas répondu"
+    },
+    {
+     "role": "assistant",
+     "texte": "Relance prête, plus courte, avec CireAlternative trouvé en secours à 9,20 € le kilo."
+    }
+   ]
+  },
+  {
+   "id": "c62",
+   "date": "2026-11-05",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "combien me coute une bougie de 180g et à combien la vendre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Cire 1,65 €, parfum 8 % soit 0,95 €, pot 1,40 €, mèche et étiquette 0,35 € : 4,35 € de revient. À 16 € il reste une bonne marge, même après cotisations."
+    },
+    {
+     "role": "user",
+     "texte": "avec l'électricité et mon temps"
+    },
+    {
+     "role": "assistant",
+     "texte": "15 min par pièce à 12 €/h ajoute 3 €. Je monterais à 18 €."
+    }
+   ]
+  },
+  {
+   "id": "c63",
+   "date": "2026-11-06",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "qu'est ce que je dois marquer obligatoirement sous les pots, les histoires de dangers"
+    },
+    {
+     "role": "assistant",
+     "texte": "Étiquette CLP : nom, coordonnées, substances allergènes du parfum, pictogramme s'il est requis par la fiche de sécurité, plus les consignes de brûlage. Modèle rond 50 mm fait."
+    },
+    {
+     "role": "user",
+     "texte": "la fiche je l'ai où"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ton fournisseur de parfum doit la fournir, demande la FDS."
+    }
+   ]
+  },
+  {
+   "id": "c64",
+   "date": "2026-11-07",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "mon dossier Téléchargements c'est le bazar, range le"
+    },
+    {
+     "role": "assistant",
+     "texte": "J'ai trié 1 412 fichiers en Images, Documents, Installateurs, Vidéos, Archives. Rien de supprimé ; 3,8 Go d'installateurs périmés listés pour que tu décides."
+    },
+    {
+     "role": "user",
+     "texte": "supprime les installateurs"
+    },
+    {
+     "role": "assistant",
+     "texte": "Mis à la corbeille : 37 fichiers, 3,8 Go. Tu peux les restaurer si besoin."
+    }
+   ]
+  },
+  {
+   "id": "c65",
+   "date": "2026-11-08",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "j'ai des photos en double partout sur le disque externe"
+    },
+    {
+     "role": "assistant",
+     "texte": "Analyse faite : 8 230 fichiers, 1 960 doublons exacts, 11 Go. Je garde la version la mieux classée et déplace les copies dans « doublons_a_verifier »."
+    },
+    {
+     "role": "user",
+     "texte": "et les quasi pareilles, rafales"
+    },
+    {
+     "role": "assistant",
+     "texte": "Je les ai regroupées à part : 340 groupes, c'est toi qui choisis."
+    }
+   ]
+  },
+  {
+   "id": "c66",
+   "date": "2026-11-09",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "si mon pc crame je perds tout, comment je me protège"
+    },
+    {
+     "role": "assistant",
+     "texte": "Règle 3-2-1 : le PC, un disque externe avec l'historique Windows chaque soir, et une copie chez un hébergeur (kDrive, 2 To à environ 10 €/mois)."
+    },
+    {
+     "role": "user",
+     "texte": "chiffré ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui, avec Cryptomator avant l'envoi. Note le mot de passe sur papier."
+    }
+   ]
+  },
+  {
+   "id": "c67",
+   "date": "2026-11-10",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "le wifi arrive mal dans la chambre du haut, ça coupe en visio"
+    },
+    {
+     "role": "assistant",
+     "texte": "La box est dans un meuble fermé : sors-la d'abord. Sinon un kit mesh TP-Link Deco à 89 € avec deux bornes. Le CPL marche mal dans les maisons anciennes."
+    },
+    {
+     "role": "user",
+     "texte": "j'ai pris le mesh"
+    },
+    {
+     "role": "assistant",
+     "texte": "Pose la deuxième borne à mi-escalier, pas dans la chambre."
+    }
+   ]
+  },
+  {
+   "id": "c68",
+   "date": "2026-11-11",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "l'imprimante dit hors ligne alors qu'elle est allumée"
+    },
+    {
+     "role": "assistant",
+     "texte": "La HP a changé d'adresse sur le réseau. Réserve-lui une adresse fixe dans la box, supprime la file d'attente et ajoute-la de nouveau."
+    },
+    {
+     "role": "user",
+     "texte": "elle imprime des rayures maintenant"
+    },
+    {
+     "role": "assistant",
+     "texte": "Lance deux nettoyages des têtes, puis un alignement. La cyan semble vide."
+    }
+   ]
+  },
+  {
+   "id": "c69",
+   "date": "2026-11-13",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je suis témoin au mariage de Julie, aide moi pour le discours, 3 minutes"
+    },
+    {
+     "role": "assistant",
+     "texte": "Discours en trois temps : votre rencontre en prépa, l'épisode de la tente inondée à Ardèche, puis Maxime, qui sait la faire rire. Toast final. 380 mots."
+    },
+    {
+     "role": "user",
+     "texte": "trop sérieux le début"
+    },
+    {
+     "role": "assistant",
+     "texte": "Nouvelle ouverture : « On m'a donné trois minutes, Julie en a toujours pris trente. »"
+    }
+   ]
+  },
+  {
+   "id": "c70",
+   "date": "2026-11-14",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "un poeme pour le départ en retraite de mon chef Alain, 35 ans de boîte"
+    },
+    {
+     "role": "assistant",
+     "texte": "Douze vers rimés : la machine à café, ses post-it verts, ses « on verra lundi », et le jardin qui l'attend. Ton tendre et moqueur."
+    },
+    {
+     "role": "user",
+     "texte": "mets le golf aussi"
+    },
+    {
+     "role": "assistant",
+     "texte": "Deux vers ajoutés sur ses balles perdues au golf de Saint-Didier."
+    }
+   ]
+  },
+  {
+   "id": "c71",
+   "date": "2026-11-16",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "annonce pour vendre le canapé, 3 places gris, 4 ans"
+    },
+    {
+     "role": "assistant",
+     "texte": "« Canapé 3 places gris chiné, très bon état, déhoussable, 210 x 95. Maison sans fumée. À venir chercher à Romans. » Prix conseillé 180 €."
+    },
+    {
+     "role": "user",
+     "texte": "on m'en propose 120"
+    },
+    {
+     "role": "assistant",
+     "texte": "Réponds 150, et précise que les housses sortent du pressing."
+    }
+   ]
+  },
+  {
+   "id": "c72",
+   "date": "2026-11-17",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "vendre le vélo 20 pouces de Tom, il est trop grand maintenant"
+    },
+    {
+     "role": "assistant",
+     "texte": "« Vélo enfant 20 pouces Btwin rouge, 6 vitesses, freins neufs, béquille. Quelques rayures. » Je mettrais 70 €."
+    },
+    {
+     "role": "user",
+     "texte": "ajoute le casque avec"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ajouté : casque taille S offert, prix maintenu à 70 €."
+    }
+   ]
+  },
+  {
+   "id": "c73",
+   "date": "2026-11-18",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "mon fils de 3ème doit faire un CV pour son stage, il a rien à mettre"
+    },
+    {
+     "role": "assistant",
+     "texte": "CV d'une page pour Noah : collège, babyfoot en club, aide au vide-grenier, anglais A2, curieux d'informatique. Objectif : une semaine chez un réparateur."
+    },
+    {
+     "role": "user",
+     "texte": "et la lettre"
+    },
+    {
+     "role": "assistant",
+     "texte": "Lettre courte de 90 mots, avec les dates du 14 au 18 décembre."
+    }
+   ]
+  },
+  {
+   "id": "c74",
+   "date": "2026-11-19",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "Léna cherche une alternance plus tard, mais là c'est pour moi : lettre de motivation pour un poste de secrétaire médicale"
+    },
+    {
+     "role": "assistant",
+     "texte": "Lettre ciblée sur le cabinet Les Tilleuls : 9 ans d'accueil en agence, agenda, calme au téléphone, formation au vocabulaire médical en cours."
+    },
+    {
+     "role": "user",
+     "texte": "raccourcis"
+    },
+    {
+     "role": "assistant",
+     "texte": "Ramenée à 3 paragraphes, 170 mots."
+    }
+   ]
+  },
+  {
+   "id": "c75",
+   "date": "2026-11-20",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "je paye 32 euros de forfait mobile, je me fais avoir non ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Tu consommes 14 Go par mois : Sosh 40 Go à 12 €, B&You 50 Go à 11 €, Free à 16 €. Je prends B&You, soit 252 € d'économie par an."
+    },
+    {
+     "role": "user",
+     "texte": "je garde mon numéro ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Oui : appelle le 3179 pour le code RIO et donne-le à la souscription."
+    }
+   ]
+  },
+  {
+   "id": "c76",
+   "date": "2026-11-21",
+   "projet": "Maison",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "notre prêt immo est à 4,2%, ça vaut le coup de renégocier ?"
+    },
+    {
+     "role": "assistant",
+     "texte": "Restant 142 000 € sur 17 ans. À 3,3 %, gain d'environ 11 000 €, moins 2 500 € de frais. Oui. Lettre à ta banque prête avant de voir un courtier."
+    },
+    {
+     "role": "user",
+     "texte": "l'assurance du prêt aussi"
+    },
+    {
+     "role": "assistant",
+     "texte": "La loi Lemoine permet d'en changer à tout moment."
+    }
+   ]
+  },
+  {
+   "id": "c77",
+   "date": "2026-11-23",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "une image de dragon gentil pour la chambre de Tom, en grand"
+    },
+    {
+     "role": "assistant",
+     "texte": "Dragon vert d'eau endormi sur une pile de livres, petites étoiles, style aquarelle. Exporté en 50 x 70 cm à 300 dpi."
+    },
+    {
+     "role": "user",
+     "texte": "qu'il ait une écharpe"
+    },
+    {
+     "role": "assistant",
+     "texte": "Écharpe rayée jaune ajoutée."
+    }
+   ]
+  },
+  {
+   "id": "c78",
+   "date": "2026-11-25",
+   "projet": "Perso",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "un fond d'écran avec des montagnes et des aurores boréales"
+    },
+    {
+     "role": "assistant",
+     "texte": "Image 3840 x 2160 : lac gelé, sommets sombres, aurores vert et violet, zone calme à gauche pour tes icônes."
+    },
+    {
+     "role": "user",
+     "texte": "moins de violet"
+    },
+    {
+     "role": "assistant",
+     "texte": "Version presque entièrement verte, plus un léger ciel étoilé."
+    }
+   ]
+  },
+  {
+   "id": "c79",
+   "date": "2026-11-27",
+   "projet": "Boutique de bougies",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "anime mon logo pour le début de mes vidéos, 3 secondes"
+    },
+    {
+     "role": "assistant",
+     "texte": "Animation faite : la queue du renard se dessine, devient flamme, puis le nom apparaît lettre par lettre. MP4 fond brun et version transparente."
+    },
+    {
+     "role": "user",
+     "texte": "trop rapide la fin"
+    },
+    {
+     "role": "assistant",
+     "texte": "Nom maintenu une seconde de plus, durée 4 s."
+    }
+   ]
+  },
+  {
+   "id": "c80",
+   "date": "2026-11-29",
+   "projet": "Famille",
+   "messages": [
+    {
+     "role": "user",
+     "texte": "qui garde les enfants pendant les vacances de février ? on a que 3 jours de congé chacun"
+    },
+    {
+     "role": "assistant",
+     "texte": "Planning proposé : toi lundi à mercredi, Karim jeudi, vendredi et le lundi suivant, puis 4 jours chez mamie Françoise à Crest. Aucun centre à payer."
+    },
+    {
+     "role": "user",
+     "texte": "mamie peut pas le 2e jeudi"
+    },
+    {
+     "role": "assistant",
+     "texte": "Je mets le centre de loisirs ce jour-là, environ 18 € par enfant, inscription avant janvier."
+    }
+   ]
+  }
+ ],
+ "demandes": [
+  {
+   "id": "q01",
+   "genre": "proche",
+   "texte": "ressors moi le renard du logo, il me le faut pour des sacs en papier",
+   "attendu": "c01"
+  },
+  {
+   "id": "q02",
+   "genre": "lointaine",
+   "texte": "la feuille à placarder pour notre grosse journée de début d'automne, je dois en retirer d'autres exemplaires",
+   "attendu": "c05"
+  },
+  {
+   "id": "q03",
+   "genre": "proche",
+   "texte": "c'était quoi déjà la température pour le gratin de courgettes ?",
+   "attendu": "c06"
+  },
+  {
+   "id": "q04",
+   "genre": "lointaine",
+   "texte": "le velouté orange que je trouvais sans goût, t'avais conseillé quoi pour le relever",
+   "attendu": "c08"
+  },
+  {
+   "id": "q05",
+   "genre": "absente",
+   "texte": "on avait parlé de quel poisson pour débuter mon aquarium ?",
+   "attendu": null
+  },
+  {
+   "id": "q06",
+   "genre": "proche",
+   "texte": "on avait dit combien l'hotel à Lisbonne ?",
+   "attendu": "c10"
+  },
+  {
+   "id": "q07",
+   "genre": "lointaine",
+   "texte": "notre périple en voiture dans le nord britannique, combien de soirs à l'endroit entouré d'eau ?",
+   "attendu": "c11"
+  },
+  {
+   "id": "q08",
+   "genre": "proche",
+   "texte": "mon programme pour les factures rate celles d'Engie, tu peux l'ajouter",
+   "attendu": "c14"
+  },
+  {
+   "id": "q09",
+   "genre": "lointaine",
+   "texte": "le petit outil pour rebaptiser mes clichés selon le jour où j'avais appuyé sur le bouton, relance le sur ma carte SD",
+   "attendu": "c13"
+  },
+  {
+   "id": "q10",
+   "genre": "proche",
+   "texte": "refais le point sur les comptes de l'asso avec les cotisations de janvier",
+   "attendu": "c18"
+  },
+  {
+   "id": "q11",
+   "genre": "absente",
+   "texte": "les démarches pour refaire mon passeport, tu me les redonnes ?",
+   "attendu": null
+  },
+  {
+   "id": "q12",
+   "genre": "proche",
+   "texte": "pour les frais réels, le chiffre au kilomètre c'était combien déjà",
+   "attendu": "c19"
+  },
+  {
+   "id": "q13",
+   "genre": "lointaine",
+   "texte": "le club de muscu me débite encore, ressors le courrier",
+   "attendu": "c21"
+  },
+  {
+   "id": "q14",
+   "genre": "lointaine",
+   "texte": "la contravention alors que j'avais réglé, ils ont refusé, je fais quoi",
+   "attendu": "c22"
+  },
+  {
+   "id": "q15",
+   "genre": "proche",
+   "texte": "finalement je veux la terracotta aussi dans l'entrée, il me faut combien",
+   "attendu": "c24"
+  },
+  {
+   "id": "q16",
+   "genre": "lointaine",
+   "texte": "les arbustes du type d'à côté me cachent le soleil, toujours rien de coupé, c'est quoi l'étape d'après",
+   "attendu": "c23"
+  },
+  {
+   "id": "q17",
+   "genre": "absente",
+   "texte": "tu peux me refaire le programme d'entrainement pour le permis moto ?",
+   "attendu": null
+  },
+  {
+   "id": "q18",
+   "genre": "proche",
+   "texte": "je me lance dans la pose du stratifié ce weekend, rappelle moi le jeu à laisser",
+   "attendu": "c25"
+  },
+  {
+   "id": "q19",
+   "genre": "proche",
+   "texte": "la cartouche du mitigeur, c'était quel diamètre",
+   "attendu": "c27"
+  },
+  {
+   "id": "q20",
+   "genre": "lointaine",
+   "texte": "le prix qu'on me réclamait pour garnir sous les tuiles, les deux autres artisans proposent 2400, je prends ?",
+   "attendu": "c28"
+  },
+  {
+   "id": "q21",
+   "genre": "proche",
+   "texte": "des nouvelles de la monstera : elle a fait une nouvelle feuille, je l'arrose à quel rythme",
+   "attendu": "c30"
+  },
+  {
+   "id": "q22",
+   "genre": "lointaine",
+   "texte": "la bête à moustaches recommence à rendre, c'est quoi les signes graves déjà",
+   "attendu": "c31"
+  },
+  {
+   "id": "q23",
+   "genre": "absente",
+   "texte": "le motif de tricot pour le bonnet, on en était à quel rang",
+   "attendu": null
+  },
+  {
+   "id": "q24",
+   "genre": "lointaine",
+   "texte": "ça recommence, les yeux grands ouverts en pleine obscurité, redonne moi la marche à suivre",
+   "attendu": "c33"
+  },
+  {
+   "id": "q25",
+   "genre": "proche",
+   "texte": "le Bosch qu'on avait choisi pour la machine à laver, c'est quelle référence",
+   "attendu": "c35"
+  },
+  {
+   "id": "q26",
+   "genre": "lointaine",
+   "texte": "le petit engin autonome contre les saletés de Minou, comment je lui ferme l'accès à un coin",
+   "attendu": "c36"
+  },
+  {
+   "id": "q27",
+   "genre": "proche",
+   "texte": "pour le vélo électrique, la batterie faisait combien ?",
+   "attendu": "c37"
+  },
+  {
+   "id": "q28",
+   "genre": "absente",
+   "texte": "on avait choisi quel dessin pour mon tatouage ?",
+   "attendu": null
+  },
+  {
+   "id": "q29",
+   "genre": "lointaine",
+   "texte": "la sortie accompagnée au bord du fleuve qu'on destinait à papa, fais moi un deuxième coupon",
+   "attendu": "c39"
+  },
+  {
+   "id": "q30",
+   "genre": "proche",
+   "texte": "la vidéo de mamie Odette, on peut ajouter les photos de Noël ?",
+   "attendu": "c42"
+  },
+  {
+   "id": "q31",
+   "genre": "proche",
+   "texte": "refais la vidéo insta de la bougie qui s'allume mais avec la senteur poire",
+   "attendu": "c43"
+  },
+  {
+   "id": "q32",
+   "genre": "lointaine",
+   "texte": "la petite mélodie d'ouverture de mes clips, il m'en faudrait une version pour les fêtes",
+   "attendu": "c45"
+  },
+  {
+   "id": "q33",
+   "genre": "absente",
+   "texte": "le chiot qu'on veut adopter, quelle race tu conseillais",
+   "attendu": null
+  },
+  {
+   "id": "q34",
+   "genre": "proche",
+   "texte": "le son de pluie, tu peux me faire une version de 8h",
+   "attendu": "c47"
+  },
+  {
+   "id": "q35",
+   "genre": "lointaine",
+   "texte": "le long métrage prévu avec les jeunes pour le week-end, c'était quoi le titre",
+   "attendu": "c48"
+  },
+  {
+   "id": "q36",
+   "genre": "proche",
+   "texte": "Tom doit refaire son exposé sur les volcans en classe, rajoute le Vésuve",
+   "attendu": "c50"
+  },
+  {
+   "id": "q37",
+   "genre": "proche",
+   "texte": "le serveur Minecraft plante depuis ce matin",
+   "attendu": "c55"
+  },
+  {
+   "id": "q38",
+   "genre": "lointaine",
+   "texte": "le jeu de piste façon corsaires, je le recycle pour les cousins, il faudrait 3 devinettes de plus",
+   "attendu": "c57"
+  },
+  {
+   "id": "q39",
+   "genre": "absente",
+   "texte": "je reprends mes leçons d'espagnol, on s'était arrêtés à quel temps ?",
+   "attendu": null
+  },
+  {
+   "id": "q40",
+   "genre": "proche",
+   "texte": "si le parfum augmente de 20%, ça change quoi au prix de revient de ma bougie",
+   "attendu": "c62"
+  },
+  {
+   "id": "q41",
+   "genre": "lointaine",
+   "texte": "le marchand qui tarde à m'envoyer ma matière première, il vient de se manifester, on fait quoi",
+   "attendu": "c61"
+  },
+  {
+   "id": "q42",
+   "genre": "lointaine",
+   "texte": "le grand ménage dans ce que j'avais récupéré sur internet, les vieux setup je peux encore les ravoir ?",
+   "attendu": "c64"
+  },
+  {
+   "id": "q43",
+   "genre": "absente",
+   "texte": "combien de panneaux solaires on avait calculé pour le toit ?",
+   "attendu": null
+  },
+  {
+   "id": "q44",
+   "genre": "proche",
+   "texte": "la deuxième borne mesh je la mets où déjà",
+   "attendu": "c67"
+  },
+  {
+   "id": "q45",
+   "genre": "lointaine",
+   "texte": "ce que je dois dire au micro quand mon amie dit oui à la mairie, rajoute une anecdote sur ses retards",
+   "attendu": "c69"
+  },
+  {
+   "id": "q46",
+   "genre": "lointaine",
+   "texte": "ce que t'avais écrit pour le patron quand il raccroche, je voudrais l'encadrer, mets le au propre",
+   "attendu": "c70"
+  },
+  {
+   "id": "q47",
+   "genre": "absente",
+   "texte": "la marinade pour le barbecue de l'été, tu l'avais notée ?",
+   "attendu": null
+  },
+  {
+   "id": "q48",
+   "genre": "proche",
+   "texte": "j'ai appelé pour le code RIO, maintenant le forfait B&You je le prends comment",
+   "attendu": "c75"
+  },
+  {
+   "id": "q49",
+   "genre": "lointaine",
+   "texte": "l'emprunt de la baraque, on me fait miroiter 3,6 ailleurs, ça reste intéressant ?",
+   "attendu": "c76"
+  },
+  {
+   "id": "q50",
+   "genre": "absente",
+   "texte": "mon inscription à la chorale, où j'en étais ?",
+   "attendu": null
+  }
+ ]
+}

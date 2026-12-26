@@ -70,6 +70,7 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "send_message",
     "stop_program",
     "ask_each_file",
+    "recall",
 ];
 
 /// Le plan de travail du modèle (`moodix_outils::plan`), qu'une conversation enregistrée peut nommer quelle que soit
@@ -187,6 +188,7 @@ pub fn normaliser(entree: Option<&Value>, image: &mut Image<'_>) -> Result<Vec<V
 }
 
 fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme> {
+    let colle = crate::colle::garde(message);
     let Some(message) = message.as_object() else {
         return Err(probleme(Code::RoleHistoriqueInvalide));
     };
@@ -234,6 +236,10 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     }
     if message.get("internal") == Some(&Value::Bool(true)) {
         forme.insert("internal".into(), Value::Bool(true));
+    }
+    // Ce que l'utilisateur y a collé sans l'écrire.
+    if let Some(colle) = colle {
+        forme.insert(crate::colle::CHAMP.into(), colle);
     }
     if role == "assistant" {
         if message.get("planned") == Some(&Value::Bool(true)) {

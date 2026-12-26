@@ -84,6 +84,8 @@ pub trait Modeles: Send + Sync {
     fn trop_de_demandes(&self) {}
     /// Une réponse du modèle reçue : assez de suite, une case de plus.
     fn reponse_reussie(&self) {}
+    /// Un message de plus attend que la mémoire le lise (`moodix_store::souvenirs::a_retenir`).
+    fn a_retenir(&self) {}
     /// L'attente avant de redemander une réponse refusée pour trop de demandes, multipliée par les refus de suite.
     fn attente_apres_trop(&self) -> std::time::Duration {
         std::time::Duration::from_secs(2)

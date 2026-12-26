@@ -4,6 +4,7 @@
 
 mod a_reprendre;
 mod agent;
+mod anciennes;
 mod appel_ecrit;
 mod arrivees;
 mod au_lancement;
@@ -19,6 +20,7 @@ mod etape;
 mod film;
 mod fin;
 mod manque;
+mod memoire;
 mod muet;
 mod passages;
 mod pause;
@@ -109,6 +111,8 @@ struct Conduite {
     confiable: Option<Vec<String>>,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
+    /// Ce que le tour sait des anciennes conversations, lu avec ses outils.
+    memoire: crate::anciennes::Memoire,
     /// La réponse dont les appels se font, à garder avec l'accord que l'un d'eux attend.
     en_cours: Option<crate::tour::EnCours>,
     /// Ce qu'une réponse reprise après un arrêt sait déjà.
@@ -138,6 +142,9 @@ struct Conduite {
     compact_a_corriger: bool,
     /// Les messages de la boîte d'arrivée écrits dans la conversation : effacés de la boîte dans la même écriture.
     a_effacer: Vec<i64>,
+    /// Ce qui a été rappelé au modèle dans la conversation, et ce que son prochain passage doit en lire.
+    rappels: Vec<moodix_store::souvenirs::rappels::Rappel>,
+    a_rappeler: memoire::ARappeler,
     /// Un sous-agent : sa conversation principale, son genre, son nom ; rien pour une conversation de l'utilisateur.
     famille: Option<sous_agents::Famille>,
     /// Les tours vivants du serveur : un sous-agent y prend sa place comme tout tour.
@@ -179,6 +186,7 @@ impl Conduite {
             part: None,
             confiable: None,
             agent: None,
+            memoire: crate::anciennes::Memoire::default(),
             en_cours: None,
             deja: reprise::Deja::default(),
             // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
@@ -197,6 +205,8 @@ impl Conduite {
             envoyes_depuis: None,
             compact_a_corriger: false,
             a_effacer: Vec::new(),
+            rappels: Vec::new(),
+            a_rappeler: memoire::ARappeler::Relire,
             famille,
             vivants: vivants.clone(),
             vivant,

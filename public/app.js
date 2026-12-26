@@ -97,6 +97,7 @@ import { listeDesLLM } from './parametres/llm/liste.mjs';
 import { pagesDesComptes } from './parametres/comptes.mjs';
 import { reglagesDeLAgent } from './parametres/agent.mjs';
 import { corbeille } from './conversations/corbeille.mjs';
+import { memoireDeLaPage } from './memoire/page.mjs';
 import { ouvertureDesParametres } from './parametres/ouvrir.mjs';
 import { repartir } from './chat/saisie/repartir.mjs';
 import { modelesManquants } from './chat/demandes/manque.mjs';
@@ -188,7 +189,7 @@ const moodix = {
 for (const partie of [
   avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
   filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, listeDesLLM, pagesDesComptes,
-  reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes,
+  reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, memoireDeLaPage,
   ouverture, dicteeDuChat, moodixAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
 ])
   Object.assign(moodix, partie(moodix));
@@ -280,6 +281,8 @@ const settingsPages = (moodix.settingsPages = setupSettingsPages({
     helpTips.hide();
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
+    // La mémoire n'est lue que quand son bloc (l'onglet) ou sa page se montrent.
+    if (panel === 'ai' && $('settings').open) moodix.memoireUI?.montree(page);
     if (panel === 'cloud') state.cloudUI?.shown(page);
     // (0.6.790) The page of a server at an address left (another page, another tab): a new one not added is given
     // up, one of the list is saved as it is written. Nothing stays open out of sight.

@@ -97,6 +97,18 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   assert.equal(phraseDe(recherche), 'Ces mots partent chez Exa.');
 });
 
+test('vos conversations, chez un service en ligne : les phrases du serveur, telles quelles', () => {
+  const chercher = { ...COMMANDE, outil: 'recall', genre: 'conversations', raison: 'conversations', ouvre: false, detail: 'logo lampe enseigne', titre: 'Chercher dans vos conversations ?', pourquoi: 'Des passages d’autres conversations partent chez le service.', toujoursDit: 'Toujours chercher ici' };
+  assert.equal(titreDe(chercher), chercher.titre);
+  assert.deepEqual(objetDe(chercher), { verbe: 'Chercher', lignes: ['logo lampe enseigne'], mono: false });
+  assert.equal(phraseDe(chercher), chercher.pourquoi);
+  assert.equal(toujoursDit(chercher), 'Toujours chercher ici');
+  const ouvrir = { ...chercher, ouvre: true, detail: 'Trouver un logo' };
+  assert.deepEqual(objetDe(ouvrir), { verbe: 'Lire', lignes: ['Trouver un logo'], mono: false });
+  // Sans « toujours » à proposer, pas de bouton.
+  assert.equal(toujoursDit({ ...chercher, toujoursDit: '' }), '');
+});
+
 const DOSSIER = 'C:\\Users\\moi\\Documents\\Factures';
 const ranger = (rangement, plus = {}) => ({
   ...DEHORS, outil: 'move', detail: 'a.pdf → b.pdf (+213)', toujours: 'ecriture-dossier', dossier: DOSSIER,
