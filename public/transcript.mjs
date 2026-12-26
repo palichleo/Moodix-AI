@@ -3,6 +3,7 @@
  * kept in the history are written for the model (« Ne réessaie pas sans nouvelle demande ») :
  * the user is told in a few words what happened instead.
  */
+import { commencePar } from './ancien-nom.mjs';
 import { layoutCaption, layoutTitle } from './layout-boxes.mjs';
 
 // The same mark as while a reply arrives: only what is unmistakably a call written as text.
@@ -17,7 +18,7 @@ const MADE = {
   create_audio: 'Son',
   upscale: 'Agrandissement',
   interpolate: 'Interpolation',
-  // (0.6.510) A film handed over to the Bobine (moodix-agent/film.rs).
+  // (0.6.510) A film handed over to the Bobine (axolithe-agent/film.rs).
   make_film: 'Film',
   // (0.6.555) An object in 3D made in the Studio: its take is named « Objet 3D · Prise 3 » (no prompt).
   create_object: 'Objet 3D',
@@ -26,8 +27,8 @@ const MADE = {
 const takesSaid = takes =>
   `prise${takes.length > 1 ? 's' : ''} ` +
   (takes.length > 1 ? takes.slice(0, -1).join(', ') + ' et ' + takes.at(-1) : takes[0]);
-// (0.6.943) What Moodix AI asked about takes in a block « Compris » (moodix-agent/remarques.rs), from its answer: no
-// creation was asked, and none is said interrupted. (0.6.944) And the mark it set on takes (moodix-agent/avis.rs).
+// (0.6.943) What Axolithe asked about takes in a block « Compris » (axolithe-agent/remarques.rs), from its answer: no
+// creation was asked, and none is said interrupted. (0.6.944) And the mark it set on takes (axolithe-agent/avis.rs).
 const ABOUT_TAKES = {
   confirm_remarks: ({ status, items }) => {
     const said = status === 'validated' && Array.isArray(items) ? items : [],
@@ -119,18 +120,18 @@ export function settledNotes(messages) {
 const REFUSED = 'Appel refusé avant toute génération.';
 /**
  * (0.6.460) What the user reads under a call the application sent back to the model before anything ran (app.js,
- * `invalid`; callNote, read back): that Moodix AI went over its request again, and for the images they named and
+ * `invalid`; callNote, read back): that Axolithe went over its request again, and for the images they named and
  * it left out, which ones. What the model is told is for the model, its arguments and an order: « Appel d’outil
  * refusé : L’utilisateur cite #ref9 ({"ref": 9}), … Refais l’appel… » was read by the user, word for word.
  * « A revu », not « a refait »: sent back a second time, the model answers without a tool (app.js).
  */
 export function refusedLine(message) {
-  // The images left out (moodix-agent/references.rs; « transmise » before 0.6.460): their labels.
+  // The images left out (axolithe-agent/references.rs; « transmise » before 0.6.460): their labels.
   const cited = /^L’utilisateur cite (.+?) : ce qu’il cite n’est pas transmise? à l’outil/.exec(String(message ?? '')),
     labels = cited?.[1].match(/#ref\d+/g) ?? [];
-  if (!labels.length) return 'Moodix AI a revu sa demande.';
+  if (!labels.length) return 'Axolithe a revu sa demande.';
   const list = labels.length > 1 ? labels.slice(0, -1).join(', ') + ' et ' + labels.at(-1) : labels[0];
-  return `Moodix AI a revu sa demande : ${list} n’y ${labels.length > 1 ? 'étaient' : 'était'} pas.`;
+  return `Axolithe a revu sa demande : ${list} n’y ${labels.length > 1 ? 'étaient' : 'était'} pas.`;
 }
 
 /** What a call left without its result is given in its place: nothing was made of it. */
@@ -232,9 +233,9 @@ function codeRanges(text, open) {
   return ranges;
 }
 
-/** (20/12) Les outils de l'agent (moodix-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
+/** (20/12) Les outils de l'agent (axolithe-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
 export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'move', 'shell', 'webfetch', 'websearch', 'task', 'send_message', 'preview', 'stop_program', 'ask_each_file', 'recall']);
-/** (20/12) Le plan de travail du modèle (moodix-outils, `todowrite`) : montré à part, il ne laisse pas de ligne non plus. */
+/** (20/12) Le plan de travail du modèle (axolithe-outils, `todowrite`) : montré à part, il ne laisse pas de ligne non plus. */
 export const PLAN_TOOL = 'todowrite';
 /**
  * Un appel qui crée : tout outil qui n'est ni de l'agent, ni un lecteur de la bibliothèque (`local_…`), les noms des
@@ -267,7 +268,7 @@ export function callNote(call, result) {
   if (Array.isArray(data.images) && data.images.some(image => typeof image?.run_id === 'string')) return '';
   // Declined: nothing is left of it (16/11); « Annuler » of a card leaves its own line (app.js).
   if (data.status === 'denied') return '';
-  // The image of the character Moodix AI made, seen and declined: nothing was stopped midway.
+  // The image of the character Axolithe made, seen and declined: nothing was stopped midway.
   if (data.status === 'cancelled' && data.character_image) return 'Remplacement annulé à la vérification du personnage.';
   // Left without a result (closedCalls): nothing was stopped midway, nothing was made.
   if (data.status === 'cancelled' && data.unanswered) return `${made} : demande restée sans suite.`;
@@ -326,17 +327,17 @@ const written = message =>
         .join('\n');
 
 /**
- * (23/12) Ce message commence un tour de Moodix : l'utilisateur l'a écrit, ou le serveur l'a marqué (`suite`) parce qu'aucun
- * message ne l'a commencé (moodix-store, `suite`) : la suite d'une création, ou un avis qui a rappelé Moodix. Sa réponse est la sienne,
+ * (23/12) Ce message commence un tour d'Axolithe : l'utilisateur l'a écrit, ou le serveur l'a marqué (`suite`) parce qu'aucun
+ * message ne l'a commencé (axolithe-store, `suite`) : la suite d'une création, ou un avis qui a rappelé Axolithe. Sa réponse est la sienne,
  * pas la suite de la dernière, qui répondait peut-être à autre chose. Le même avis lu en pleine réponse n'est pas marqué.
  */
 export const ouvreUnTour = message => message?.role === 'user' && (!message.internal || message.suite === true);
 
-/** Comment commence ce que Moodix annonce au modèle, sans le montrer : la fin d'un programme, celle d'une lecture, le rapport d'un sous-agent. */
-const AVIS = ['<moodix_program>', '<moodix_reading ', '<task id="'];
-/** Ce message est l'un de ces avis (moodix-store, `arrivees::est_un_avis`). */
+/** Comment commence ce qu'Axolithe annonce au modèle, sans le montrer : la fin d'un programme, celle d'une lecture, le rapport d'un sous-agent. */
+const AVIS = ['<axolithe_program>', '<axolithe_reading ', '<task id="'];
+/** Ce message est l'un de ces avis (axolithe-store, `arrivees::est_un_avis`). */
 export const estUnAvis = message =>
-  message?.role === 'user' && message.internal === true && typeof message.content === 'string' && AVIS.some(debut => message.content.startsWith(debut));
+  message?.role === 'user' && message.internal === true && typeof message.content === 'string' && AVIS.some(debut => commencePar(message.content, debut));
 
 /**
  * Where the last message the user wrote sits, when it can be taken back to be edited or sent

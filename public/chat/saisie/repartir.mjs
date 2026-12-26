@@ -10,15 +10,15 @@ import { lastExchange } from '../../transcript.mjs';
 import { blocageDit } from '../demandes/blocage.mjs';
 import { savedUser } from '../fil/relire.mjs';
 
-export function repartir(moodix) {
+export function repartir(axolithe) {
   const {
     $, state, api, notice, demander, busyHere, shownHere, mayBeginBeside, persistConversation, updateControls, readAgain,
     noterGardee, holderOf, remettreDansLaSaisie, redessiner, openSettings, llmServerId, activeModel, keepSettings,
     refreshStatus, answering, noterRevision,
-  } = moodix;
+  } = axolithe;
   /**
    * Repart du dernier message de l'utilisateur : renvoyé tel quel (« Régénérer »), ou repris dans la saisie (« Modifier »). Ce que la
-   * conversation en garde, le serveur seul le décide et l'enregistre (moodix-boucle, conduite/repartir.rs) : ici, ce qui retient le
+   * conversation en garde, le serveur seul le décide et l'enregistre (axolithe-boucle, conduite/repartir.rs) : ici, ce qui retient le
    * geste, ce qu'il faut demander d'abord, et ce qui se montre.
    */
   async function takeBack(resend) {
@@ -57,7 +57,7 @@ export function repartir(moodix) {
     if (!retenu() && state.historyDirty && !(await persistConversation())) return;
     if (retenu()) return notice(retenu());
     const message = state.messages[index];
-    if (resend) return void moodix.sendMessage({ preventDefault() {}, refaire: message });
+    if (resend) return void axolithe.sendMessage({ preventDefault() {}, refaire: message });
     state.preparing = true;
     updateControls();
     let conversation, refus;
@@ -85,7 +85,7 @@ export function repartir(moodix) {
     state.demandes.debloquer(talkId);
     remettreDansLaSaisie(talkId, savedUser(message));
     redessiner(talkId);
-    moodix.contextMeter.schedule();
+    axolithe.contextMeter.schedule();
     if (shownHere(talkId)) $('prompt').focus();
   }
   /** La conversation telle que le serveur la garde quand on repart de son dernier message : il n'est pas dans le fil, il part ou il attend dans la saisie. */
@@ -99,7 +99,7 @@ export function repartir(moodix) {
   function ceQuiManque({ said, tab }) {
     notice(said);
     openSettings();
-    moodix.settingsTabs.select(tab);
+    axolithe.settingsTabs.select(tab);
   }
   /**
    * Le message de `talkId` est resté sans réponse : il ne quitte pas le fil ; dessous, ce qui s'est passé (`raison` : la fin
@@ -114,10 +114,10 @@ export function repartir(moodix) {
       modele: () => void state.modelChoice?.open?.(),
       journaux: () => {
         openSettings();
-        moodix.settingsTabs.select('application');
-        moodix.settingsPages.open('application', 'journaux', { focus: true });
+        axolithe.settingsTabs.select('application');
+        axolithe.settingsPages.open('application', 'journaux', { focus: true });
       },
-      nouvelle: () => void moodix.autreConversation(),
+      nouvelle: () => void axolithe.autreConversation(),
     });
   }
   /** Une fenêtre de `contexte` jetons pour le modèle d'ici en usage, gardée comme dans ses réglages ; puis le message repart. */
@@ -144,7 +144,7 @@ export function repartir(moodix) {
     const { tour = null, bloque = null } = await api(`tours?conversation=${encodeURIComponent(id)}`)
       .then(reponse => reponse.json())
       .catch(() => ({}));
-    if (!tour && resteSeul(id) && !state.demandes?.bloquee(id)) bloquer(id, bloque?.fin ?? { erreur: 'Moodix n’a pas répondu.' });
+    if (!tour && resteSeul(id) && !state.demandes?.bloquee(id)) bloquer(id, bloque?.fin ?? { erreur: 'Axolithe n’a pas répondu.' });
   }
   return { takeBack, repartie, ceQuiManque, bloquer, sansReponse };
 }

@@ -1,5 +1,5 @@
 /**
- * Un film que Moodix AI écrit au Studio. Demandé du petit chat, ses plans vont sur la bobine ouverte ; d'avant, et jamais posé,
+ * Un film qu'Axolithe écrit au Studio. Demandé du petit chat, ses plans vont sur la bobine ouverte ; d'avant, et jamais posé,
  * dans une bobine neuve au nom de sa conversation. Demandé au Chat, c'est le serveur qui l'écrit (films.mjs).
  */
 import { bouton } from '../../composants/bouton.mjs';
@@ -44,7 +44,7 @@ export function ecritureAuStudio(studio) {
       studio.travaille?.();
       const issue = await pose;
       if (issue.stopped) return null;
-      if (issue.problem || !(issue.count || issue.filled)) throw new Error(issue.problem || premierePhrase(issue.say) || 'Moodix AI n’a rien posé.');
+      if (issue.problem || !(issue.count || issue.filled)) throw new Error(issue.problem || premierePhrase(issue.say) || 'Axolithe n’a rien posé.');
       return { bobine: { projet: studio.projet(), id: issue.bobine.id, nom: issue.bobine.name }, note: (issue.notes ?? []).join(' ') };
     },
     /** Dans une neuve, que le Studio remplit. */

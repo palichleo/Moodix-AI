@@ -1,4 +1,4 @@
-// Les essais du Studio vérifient les réglages et les bobines avec les fonctions de Moodix.
+// Les essais du Studio vérifient les réglages et les bobines avec les fonctions d'Axolithe.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ let program;
 function rust(action, values = {}) {
   const options = { cwd, windowsHide: true, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 };
   if (!program) {
-    const built = execFileSync('cargo', ['build', '--locked', '-p', 'moodix-agent', '--example', 'essais_page', '--message-format=json-render-diagnostics'], options);
+    const built = execFileSync('cargo', ['build', '--locked', '-p', 'axolithe-agent', '--example', 'essais_page', '--message-format=json-render-diagnostics'], options);
     program = built.trim().split('\n').map(line => JSON.parse(line)).find(item => item.target?.name === 'essais_page' && item.executable)?.executable;
   }
   return JSON.parse(execFileSync(program, [], { ...options, input: JSON.stringify({ action, ...values }) }));

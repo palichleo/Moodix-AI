@@ -1,7 +1,7 @@
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050): trellis/representations/mesh/
 # {cube2mesh,utils_cube}.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix (30/11/2026): the mesh is extracted from the cubes near the surface alone, not from a dense
+# Changed for Axolithe (30/11/2026): the mesh is extracted from the cubes near the surface alone, not from a dense
 # grid of 256³ (TRELLIS made one at load, 1.5 GB kept on the card, and filled grids of the same size at each
 # extraction: about 4 GB more); the cubes of the dense grid left out are those whose 8 corners are all outside,
 # which make nothing. No training branch, no face normals.
@@ -50,7 +50,7 @@ def get_defomed_verts(v_pos: torch.Tensor, deform: torch.Tensor, res):
     return v_pos / res - 0.5 + (1 - 1e-8) / (res * 2) * torch.tanh(deform)
 
 
-# (Moodix) The cubes near the surface, in place of the dense grid ---------------------------------------------------
+# (Axolithe) The cubes near the surface, in place of the dense grid ---------------------------------------------------
 
 
 def _key(c, n):

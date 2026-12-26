@@ -3,8 +3,8 @@
 // serveur tué net au milieu d'une réponse puis pendant une question, et relancé sur le même dossier. Rien de perdu,
 // rien de fait deux fois (le faux modèle compte ce qu'il reçoit).
 //
-//   node rust/juge/coupures.mjs [--nouveau <moodix>]
-// MOODIX_JUGE_MODELES : un dossier de modèles où les workflows livrés trouvent leurs fichiers (lu seulement) ; sans lui,
+//   node rust/juge/coupures.mjs [--nouveau <axolithe>]
+// AXOLITHE_JUGE_MODELES : un dossier de modèles où les workflows livrés trouvent leurs fichiers (lu seulement) ; sans lui,
 // les coupures d'une création sont passées. Le faux moteur Python fait chaque image : la carte n'est pas touchée.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -20,9 +20,9 @@ const ici = dirname(fileURLToPath(import.meta.url)),
   depot = join(rust, '..'),
   EXE = process.platform === 'win32' ? '.exe' : '';
 const args = process.argv.slice(2),
-  moodix = args.includes('--nouveau') ? args[args.indexOf('--nouveau') + 1] : join(rust, 'target', 'debug', 'moodix' + EXE),
+  axolithe = args.includes('--nouveau') ? args[args.indexOf('--nouveau') + 1] : join(rust, 'target', 'debug', 'axolithe' + EXE),
   // À côté du programme : le dossier de compilation peut être ailleurs (CARGO_TARGET_DIR).
-  relais = join(dirname(moodix), 'moodix-juge-relais' + EXE);
+  relais = join(dirname(axolithe), 'axolithe-juge-relais' + EXE);
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
 const resultats = [];
 const verifier = (nom, vrai, detail = '') => {
@@ -33,9 +33,9 @@ const verifier = (nom, vrai, detail = '') => {
 /** Le serveur Rust relancé sur un dossier déjà repris (sans nouvelle reprise). */
 async function relancer(dossiers, port = 0) {
   const processus = spawn(
-    moodix,
+    axolithe,
     ['serve', '--port', String(port), '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_CONFIGURATION: dossiers.racine, MOODIX_COFFRE: 'memoire', MOODIX_FOURNISSEURS: cloud.base } },
+    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', AXOLITHE_CONFIGURATION: dossiers.racine, AXOLITHE_COFFRE: 'memoire', AXOLITHE_FOURNISSEURS: cloud.base } },
   );
   const url = await new Promise((ok, non) => {
     let dit = '';
@@ -46,8 +46,8 @@ async function relancer(dossiers, port = 0) {
     };
     processus.stdout.on('data', lire);
     processus.stderr.on('data', lire);
-    // MOODIX_JUGE_BAVARD : ce que le serveur relancé dit, pour comprendre une vérification ratée.
-    if (process.env.MOODIX_JUGE_BAVARD) processus.stderr.on('data', morceau => process.stderr.write(morceau));
+    // AXOLITHE_JUGE_BAVARD : ce que le serveur relancé dit, pour comprendre une vérification ratée.
+    if (process.env.AXOLITHE_JUGE_BAVARD) processus.stderr.on('data', morceau => process.stderr.write(morceau));
     processus.once('exit', code => non(new Error('arrêté : ' + code)));
   });
   const bref = JSON.parse((await demander(url, { chemin: '/api/bootstrap?brief=1' })).corps.toString('utf8'));
@@ -87,13 +87,21 @@ function client(serveur) {
   };
 }
 
-const recus = async dossiers => (await readdir(join(dossiers.journal, 'llama')).catch(() => [])).length;
+/** Les demandes du chat qu'un faux modèle a reçues, dans l'ordre : elles seules offrent des outils. Le reste n'en est pas (un
+    message d'essai mis en forme quand le moteur s'ouvre, les petites questions de la mémoire). */
+const demandesDuChat = async journal => {
+  const dossier = join(journal, 'llama'),
+    noms = (await readdir(dossier).catch(() => [])).sort(),
+    recues = (await Promise.all(noms.map(nom => readFile(join(dossier, nom), 'utf8')))).map(texte => JSON.parse(texte).corps);
+  return recues.filter(corps => corps && JSON.parse(corps).tools?.length);
+};
+const recus = async dossiers => (await demandesDuChat(dossiers.journal)).length;
 const uuid = n => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
 const numero = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-const racine = await mkdtemp(join(process.env.MOODIX_JUGE_TEMP || tmpdir(), 'coupures-'));
+const racine = await mkdtemp(join(process.env.AXOLITHE_JUGE_TEMP || tmpdir(), 'coupures-'));
 const dossiers = await preparer(join(racine, 'travail'), 'moteurs', { relais, faux: join(ici, 'faux') });
-const MODELES = process.env.MOODIX_JUGE_MODELES ?? '';
+const MODELES = process.env.AXOLITHE_JUGE_MODELES ?? '';
 if (MODELES) {
   const reglages = join(dossiers.donnees, 'generation.json');
   // Le tokenizer du repérage de SCAIL-2 (le remplacement d'un personnage, cas 23-26) dans un dossier à part : les
@@ -122,7 +130,7 @@ if (MODELES) {
 }
 // Le faux service des créations cloud (Runware) : une vidéo y reste « processing » trois suivis (de quoi l'arrêter).
 const cloud = await lancerCloud(dossiers.journal, { polls: 3 });
-let serveur = await demarrer(dossiers, { depot, moodix, fournisseurs: cloud.base });
+let serveur = await demarrer(dossiers, { depot, axolithe, fournisseurs: cloud.base });
 let api = client(serveur);
 await api.lire('/api/start', {});
 
@@ -148,8 +156,8 @@ await api.lire('/api/start', {});
   await api.attendre(tour.id, ['fini']);
 }
 
-// 2 bis. La page enregistre la conversation pendant la réponse (« Nouvelle conversation » cliquée, avec la révision que
-// le fil lui a dite) : le tour l'écrit quand même à sa fin, la réponse gardée, et il finit.
+// 2 bis. Une fenêtre enregistre la conversation pendant la réponse, avec la révision que le fil lui a dite : refusé, elle la
+// relira. Le tour l'écrit seul, la réponse gardée, et il finit.
 {
   const conversation = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const { corps: tour } = await api.tour(conversation, 'Lentement, puis ailleurs. {{lent:8}}');
@@ -166,7 +174,7 @@ await api.lire('/api/start', {});
   const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
   const lue = (await api.lire(`/api/history/${conversation}`)).corps;
   const dit = lue.messages?.at(-1)?.content ?? '';
-  verifier('la conversation enregistrée ailleurs pendant la réponse : le tour finit', ecrite.statut === 200 && fin.etat === 'fini', `${ecrite.statut} ${fin.etat} ${fin.fin?.erreur ?? ''}`);
+  verifier('la conversation enregistrée ailleurs pendant la réponse : le tour finit', ecrite.statut === 409 && ecrite.corps?.stale === true && fin.etat === 'fini', `${ecrite.statut} ${fin.etat} ${fin.fin?.erreur ?? ''}`);
   verifier('… la réponse entière gardée, rien n’attend', lue.incomplete === false && dit === Array.from({ length: 8 }, (_, i) => `mot${i} `).join(''), JSON.stringify(dit.slice(0, 30)));
 }
 
@@ -270,7 +278,7 @@ const finDeCreation = async () => {
   }
   return null;
 };
-if (!MODELES) console.log('MOODIX_JUGE_MODELES manque : les coupures des créations sont passées.');
+if (!MODELES) console.log('AXOLITHE_JUGE_MODELES manque : les coupures des créations sont passées.');
 else {
   await api.lire('/api/start', {});
   await pret();
@@ -536,7 +544,7 @@ else {
     verifier('… relancée à la main, elle se fait', vide && (await prises(un)) === 1 && (await etats()) === '', await etats());
   }
   {
-    // Arrêtée, ou Moodix fermé, pendant que le moteur la vérifie : jamais « ratée ».
+    // Arrêtée, ou Axolithe fermé, pendant que le moteur la vérifie : jamais « ratée ».
     const [arretee, fermee, duChat] = [numero(120), numero(121), numero(122)];
     const verifiee = async () => {
       for (let essai = 0; essai < 200; essai++) {
@@ -562,7 +570,7 @@ else {
     await tuer();
     await pret();
     const vide = await fileFinie();
-    verifier('Moodix fermé pendant la vérification : elle repart seule, une prise', vide && (await etats()) === '' && (await prises(fermee)) === 1, `« ${await etats()} » ${await prises(fermee)}`);
+    verifier('Axolithe fermé pendant la vérification : elle repart seule, une prise', vide && (await etats()) === '' && (await prises(fermee)) === 1, `« ${await etats()} » ${await prises(fermee)}`);
     // « Refaire » pendant qu'une autre se fait : elle se propose, la file la mettra à la suite.
     const [prise] = (await api.lire(`/api/gallery/${fermee}`)).corps?.runs ?? [];
     await enFile(numero(123), 'LENT-JUGE A wooden drum');
@@ -1283,7 +1291,7 @@ if (MODELES) {
   const service = spawn(process.execPath, [join(ici, 'faux', 'llama.mjs'), '--offline', '--host', '127.0.0.1', '--port', String(port), '--api-key', 'juge'], {
     stdio: 'ignore',
     windowsHide: true,
-    env: { ...process.env, MOODIX_FAUX_JOURNAL: chezLui },
+    env: { ...process.env, AXOLITHE_FAUX_JOURNAL: chezLui },
   });
   const avant = { HTTP_PROXY: process.env.HTTP_PROXY, NO_PROXY: process.env.NO_PROXY };
   Object.assign(process.env, { HTTP_PROXY: proxy, NO_PROXY: '127.0.0.1' });
@@ -1302,9 +1310,9 @@ if (MODELES) {
     await api.lire('/api/remote/select', { id: corps?.saved?.id });
     const { corps: tour } = await api.tour(chat, 'Merci.');
     await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 30000);
-    const noms = (await readdir(join(chezLui, 'llama')).catch(() => [])).sort();
-    const { corps: brut } = noms.length ? JSON.parse(await readFile(join(chezLui, 'llama', noms.at(-1)), 'utf8')) : { corps: '' };
-    return { mots: brut.includes('Créé depuis son dernier message'), images: brut.split('data:image/').length - 1, recues: noms.length };
+    const recues = await demandesDuChat(chezLui),
+      brut = recues.at(-1) ?? '';
+    return { mots: brut.includes('Créé depuis son dernier message'), images: brut.split('data:image/').length - 1, recues: recues.length };
   };
   await seules(true);
   const jamaisDit = await envoye('A blue kite', true);

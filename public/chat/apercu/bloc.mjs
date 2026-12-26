@@ -1,5 +1,5 @@
 /**
- * Les maquettes d'une réponse, dans le fil : un bloc par fichier, à la place où Moodix l'a montré la dernière fois, avec
+ * Les maquettes d'une réponse, dans le fil : un bloc par fichier, à la place où Axolithe l'a montré la dernière fois, avec
  * l'image fixe de sa dernière version. Jamais de maquette vivante ici : un clic l'ouvre dans la vue des prises.
  *
  * Le cadre est celui d'une image créée (creations/cadre.mjs) : le même métal pendant qu'elle se prépare, la même largeur, les
@@ -214,7 +214,7 @@ export function maquettesDeReponse({ conversation, versions, ouvrir, poser, quan
       sien.ligne ??= { element: noeud('p', { classe: 'message-note' }) };
       sien.ligne.element.textContent = erreurDite(fin.apercu, fin.issue);
       mettre(sien, sien.ligne.element, fin.appel);
-      // À sa place dès maintenant, vue à la fin seulement : ce que Moodix corrige ensuite ne reste que dans sa trace.
+      // À sa place dès maintenant, vue à la fin seulement : ce qu'Axolithe corrige ensuite ne reste que dans sa trace.
       sien.ligne.element.hidden = vivante || etapes.indexOf(fin) < derniereMontree;
     }
     if (bouge && vivante) quandBouge();

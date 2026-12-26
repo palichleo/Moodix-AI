@@ -1,5 +1,5 @@
 /**
- * (0.6.452) Paramètres › Moodix AI › Dictée (claude_design/maquettes-dictee, D12 and D13, approved on 26/11): its
+ * (0.6.452) Paramètres › Axolithe › Dictée (claude_design/maquettes-dictee, D12 and D13, approved on 26/11): its
  * model, downloaded or taken away at once (« Télécharger » with its licence, « Retirer » asked first); the microphone
  * of this browser and its trial (its level only: nothing is played back, nothing is kept); the language; the words to write
  * well. (Léo, 23/12) Where it runs is no setting: said once loaded. (0.6.800) Those are kept as they change (`onChange`: the settings save themselves): a choice at once,
@@ -39,7 +39,7 @@ export function meterSegments(level) {
 }
 
 /**
- * (0.6.658) The line of the dictation in Paramètres › Moodix AI: its model, then in a few words what its settings say
+ * (0.6.658) The line of the dictation in Paramètres › Axolithe: its model, then in a few words what its settings say
  * (« Français · Micro par défaut de Windows »); before its model is there, what the line « Modèle » says.
  */
 export function dictationLine(status, current, micName) {
@@ -182,7 +182,7 @@ export function setupDictationSettings({
     for (const choice of $('dictation-language').children)
       choice.setAttribute('aria-checked', String(choice.dataset.value === (current?.language ?? 'fr')));
     if (current && $('dictation-words').value !== current.words) $('dictation-words').value = current.words;
-    // (0.6.658) The line of Moodix AI: what the sub-page holds, in a few words.
+    // (0.6.658) The line of Axolithe: what the sub-page holds, in a few words.
     if ($('dictation-line-name')) {
       const select = $('dictation-mic'),
         micName = [...(select.options ?? [])].find(option => option.value === (mic || ''))?.textContent || '',
@@ -321,7 +321,7 @@ export function setupDictationSettings({
       const context = (mine.context = new (page.AudioContext || page.webkitAudioContext)());
       await context.audioWorklet.addModule(WORKLET);
       if (trial !== mine) return;
-      const sound = (mine.sound = new page.AudioWorkletNode(context, 'moodix-dictation', {
+      const sound = (mine.sound = new page.AudioWorkletNode(context, 'axolithe-dictation', {
           numberOfOutputs: 1,
           outputChannelCount: [1],
           processorOptions: { levels: true },

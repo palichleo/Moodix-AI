@@ -1,12 +1,12 @@
 /**
  * (0.6.565) The program of the page is some ninety files, asked together. One that does not come (« Failed to load
- * resource: net::ERR_NO_BUFFER_SPACE », seen on 1/12 in the window of Moodix, and now and then in the check of the
+ * resource: net::ERR_NO_BUFFER_SPACE », seen on 1/12 in the window of Axolithe, and now and then in the check of the
  * interface) and none of it runs: the page stayed there, drawn and dead, without a word. Read before the program, this
  * hears a file of it that fails, and loads the page again, once; a second failure in a row is said.
  * (app.js takes the mark away once the page has started: screensReady.)
  */
 (() => {
-  const KEY = 'moodix-boot-retry';
+  const KEY = 'axolithe-boot-retry';
   let done = false;
   addEventListener(
     'error',
@@ -25,7 +25,7 @@
       const notice = document.getElementById('notice'),
         words = document.getElementById('notice-text');
       if (!notice || !words) return;
-      words.textContent = 'Moodix n’a pas pu se charger. Rechargez la page (F5).';
+      words.textContent = 'Axolithe n’a pas pu se charger. Rechargez la page (F5).';
       notice.hidden = false;
     },
     true,

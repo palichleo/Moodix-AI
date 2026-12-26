@@ -1,6 +1,6 @@
 /**
- * L'éclipse de Moodix : un disque noir, un anneau fin, et une couronne de lumière qui vit autour. Un seul dessin, pour
- * l'installateur (rust/crates/moodix-setup/interface/couronne.mjs) et pour la page (vif.mjs, `vif('eclipse')`).
+ * L'éclipse d'Axolithe : un disque noir, un anneau fin, et une couronne de lumière qui vit autour. Un seul dessin, pour
+ * l'installateur (rust/crates/axolithe-setup/interface/couronne.mjs) et pour la page (vif.mjs, `vif('eclipse')`).
  *
  * Ce qu'elle dit : sa lumière (`eclairer` : 1 pleine, ATTEND elle couve et respire, 0 éteinte) et son avancée
  * (`avancer` : la couronne pousse le long de l'anneau, de 0 à 1 ; null : entière, au repos).

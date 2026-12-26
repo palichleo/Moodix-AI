@@ -1,7 +1,7 @@
 /**
  * Several images asked in one call of create_image (« fais 10 images de ce style », 17/11): the
  * model prepares every prompt at once (`series`), the first image is made as any creation, and the
- * others one after another, each proposed by the server (moodix-create)
+ * others one after another, each proposed by the server (axolithe-create)
  * on a card of its own, without asking the model between two. The model then gets one result for
  * its one call: every take, and where the series stopped if it did.
  */

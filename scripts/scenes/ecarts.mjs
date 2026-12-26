@@ -1,9 +1,9 @@
 /**
  * Ce qu'un changement de style a bougé, en moins de vingt secondes :
  *   node scripts/cote-a-cote.mjs ecarts
- * Toutes les feuilles du dernier enregistrement (ou d'un `public/` d'avant, MOODIX_AVANT) contre celles d'ici : chaque
+ * Toutes les feuilles du dernier enregistrement (ou d'un `public/` d'avant, AXOLITHE_AVANT) contre celles d'ici : chaque
  * élément des écrans principaux, des Paramètres et des fenêtres est lu sous les deux (la sonde de check-ui.mjs,
- * MOODIX_CHECK_STYLES, qui passe par tous les états, mais en dix minutes).
+ * AXOLITHE_CHECK_STYLES, qui passe par tous les états, mais en dix minutes).
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -14,8 +14,8 @@ import { reunies } from '../feuilles.mjs';
 const RACINE = fileURLToPath(new URL('../..', import.meta.url)),
   ici = nom => readFileSync(join(RACINE, 'public', nom), 'utf8'),
   avant = nom =>
-    process.env.MOODIX_AVANT
-      ? readFileSync(join(process.env.MOODIX_AVANT, nom), 'utf8')
+    process.env.AXOLITHE_AVANT
+      ? readFileSync(join(process.env.AXOLITHE_AVANT, nom), 'utf8')
       : execFileSync('git', ['show', 'HEAD:public/' + nom], { cwd: RACINE, encoding: 'utf8', maxBuffer: 1e8 });
 
 async function sonde() {

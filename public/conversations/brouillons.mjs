@@ -12,8 +12,8 @@ export function leftKey(id, projectId) {
   return id || `new:${projectId || 'inbox'}`;
 }
 
-export function brouillons(moodix) {
-  const { $, state, shownHere, renderAttachments, updateControls, asideOf } = moodix;
+export function brouillons(axolithe) {
+  const { $, state, shownHere, renderAttachments, updateControls, asideOf } = axolithe;
   /**
    * What the user was writing in the conversation shown, kept when they open another (0.6.87): opened
    * again, it comes back in the message box. Only one set aside during its work kept it before, and what
@@ -38,7 +38,7 @@ export function brouillons(moodix) {
    */
   function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [], colles = [] }, ici = shownHere(talkId)) {
     // Ce qui y avait été collé le reste.
-    moodix.colles?.reprendre(colles);
+    axolithe.colles?.reprendre(colles);
     const avant = typed => [text, typed].filter(Boolean).join('\n\n');
     if (ici) {
       $('prompt').value = avant($('prompt').value);

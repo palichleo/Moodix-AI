@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
 import { envoi } from '../public/chat/saisie/envoyer.mjs';
 import { registre } from '../public/conversations/registre.mjs';
-import { assembler } from './fixtures/moodix.mjs';
+import { assembler } from './fixtures/axolithe.mjs';
 
 test('a failed description save keeps the composer intact and never sends a chat request', async () => {
-  // Moodix n'y demande rien : aucune création proposée qu'un « vas-y » ferait partir.
+  // Axolithe n'y demande rien : aucune création proposée qu'un « vas-y » ferait partir.
   const state = { demarree: true, config: { enginePath: 'engine', modelPath: 'model' }, demandes: { enCours: () => null, question: () => null } },
     prompt = { value: 'Keep my message' },
     send = { disabled: false };

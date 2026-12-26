@@ -27,13 +27,13 @@ test('un modèle distant avec l’agent s’annonce une fois par dossier et par 
     dossier: 'F:\\phare',
     images: false,
     faite: false,
-    phrase: 'Avec Claude, ce que Moodix AI lit dans « phare » part chez ce service.',
+    phrase: 'Avec Claude, ce qu’Axolithe lit dans « phare » part chez ce service.',
   });
   // Déjà annoncée pour ce dossier et ce service : elle ne se redit pas ; un autre dossier, si.
   const dite = { ...vue, avertis: [{ service: 'api.anthropic.com', dossier: 'F:\\phare' }] };
   assert.equal(annonceDistante(dite, claude).faite, true);
   assert.equal(annonceDistante({ ...dite, workspace: null }, claude).faite, false);
-  assert.equal(annonceDistante({ ...dite, workspace: null }, claude).phrase, 'Avec Claude, ce que Moodix AI lit sur cet ordinateur part chez ce service.');
+  assert.equal(annonceDistante({ ...dite, workspace: null }, claude).phrase, 'Avec Claude, ce qu’Axolithe lit sur cet ordinateur part chez ce service.');
   assert.equal(annonceDistante(dite, { ...claude, host: 'openrouter.ai' }).faite, false);
   // Rien à dire : l’Agent éteint, le modèle de cet ordinateur, un serveur de la maison.
   assert.equal(annonceDistante({ ...vue, agent: false }, claude), null);
@@ -47,7 +47,7 @@ test('un modèle distant qui voit les images annonce aussi la copie de vos créa
     vue = { agent: true, workspace: { name: 'phare', path: 'F:\\phare' }, avertis: [{ service, dossier: 'F:\\phare' }] };
   const { faite, images, phrase } = annonceDistante(vue, claude);
   assert.deepEqual([faite, images], [false, true]);
-  assert.equal(phrase, 'Avec Claude, ce que Moodix AI lit dans « phare » et une copie réduite de vos créations partent chez ce service.');
+  assert.equal(phrase, 'Avec Claude, ce qu’Axolithe lit dans « phare » et une copie réduite de vos créations partent chez ce service.');
   const dites = { ...vue, avertis: [...vue.avertis, { service, images: true }] };
   assert.equal(annonceDistante(dites, claude).faite, true);
   // Un autre dossier : ce que l'agent y lit reste à dire.

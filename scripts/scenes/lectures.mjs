@@ -16,7 +16,7 @@ const demande = total => [
 ];
 const JE_LIS = total => dit(`Je lis vos ${total.toLocaleString('fr-FR')} factures. Vous pouvez continuer à me parler. Il y a aussi 34 photos dans ce dossier, que je ne sais pas encore lire.`, 6000),
   ENTRE_TEMPS = [{ role: 'user', content: 'Pendant ce temps, écris un mot à mon comptable pour lui dire que tout arrive ce soir.' }, dit('Bonjour, je vous envoie ce soir toutes mes factures de l’année, triées par fournisseur, avec le total. Bonne journée.')],
-  AVIS = { role: 'user', internal: true, suite: true, content: '<moodix_reading number="1">\nThe reading is over: 378 of 412 files were read.\n</moodix_reading>' },
+  AVIS = { role: 'user', internal: true, suite: true, content: '<axolithe_reading number="1">\nThe reading is over: 378 of 412 files were read.\n</axolithe_reading>' },
   TOTAL = dit('Le total de l’année est de **46 951,85 €**, pour 378 factures et 16 fournisseurs. J’ai rouvert 5 factures où un montant n’était pas écrit tel quel : ils tombent juste. Il manque les 34 photos.', 41_000);
 
 /** La vue du serveur : `faits` fichiers lus sur `total`, ceux des rangs `doutes` à revoir, `rates` illisibles. */

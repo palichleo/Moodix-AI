@@ -1,5 +1,5 @@
 /**
- * Ce que Moodix fait pendant une réponse, et ce qu'il a fait : sa ligne de tête (tete.mjs) avec la frise ; la trace, qui ne
+ * Ce qu'Axolithe fait pendant une réponse, et ce qu'il a fait : sa ligne de tête (tete.mjs) avec la frise ; la trace, qui ne
  * s'ouvre qu'en cliquant cette ligne, une ligne par étape (ligne.mjs) ; et, trace fermée, l'étape qui se fait, d'une
  * ligne, sous ses mots. Finie, la réponse ne montre que ses mots : tout le reste est dans la trace.
  *
@@ -17,7 +17,7 @@ import { teteDeReponse, vitessesLues } from './tete.mjs';
 const SORTIE_MAX = 64_000;
 
 /**
- * `outils` : `dossier()` (celui où Moodix travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
+ * `outils` : `dossier()` (celui où Axolithe travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
  * `iconeDuSite(site)`, `ouvrirExa()`, `dire(erreur)`, `sousAgent(appel)` (ce qu'elle montre d'un sous-agent : sa ligne, ses
  * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs) et `quandChange()`. Pour la
  * mémoire : `ici()` (le projet de la conversation), `projets()`, `memoire` (les gestes d'un souvenir) et

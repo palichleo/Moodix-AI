@@ -84,7 +84,7 @@ const laListe = async a => {
 };
 const DESSIN = { reviennent: 210, deplaces: 210, retires: ['sommaire.csv'], laisses: [laisse('change', '2026\\Orange\\2026-01 Orange.pdf'), laisse('change', '2025\\Free\\2025-11 Free.pdf')] };
 // Régénérée, ses changements annulés : elle n'est plus dans la conversation, la note du serveur y est.
-const NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours. Back as before it: sommaire.csv (removed, it was new); and 210 more. Left as they are now: 2026/Orange/2026-01 Orange.pdf; 2025/Free/2025-11 Free.pdf. Read a file again before relying on its content.' },
+const NOTE = { role: 'user', internal: true, content: 'Note from Axolithe, not written by the user: the user undid the file changes of an earlier answer of yours. Back as before it: sommaire.csv (removed, it was new); and 210 more. Left as they are now: 2026/Orange/2026-01 Orange.pdf; 2025/Free/2025-11 Free.pdf. Read a file again before relying on its content.' },
   PARTIE = { sienne: reponse({ appels: ['appel-parti'], aRemettre: 2, aRetablir: 211, fichiers: reponse().fichiers.map(un => ({ ...un, etat: DESSIN.laisses.some(({ chemin }) => chemin === un.chemin) ? 'fait' : 'remis' })) }) },
   AVANT = [{ role: 'user', content: 'Où sont mes factures ?' }, { role: 'assistant', content: 'Dans votre dossier Documents, en vrac : 214 fichiers.', etapes: [], bilan: { ms: 4_000, lus: 905, ecrits: 62 } }];
 const TOUTES = ['change', 'reponse-suivante', 'absent', 'place-prise', 'trop-gros', 'trop-ancien', 'pas-garde', 'interrompu', 'disque-absent', 'refuse'];

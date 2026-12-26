@@ -160,7 +160,7 @@ export function rangees(studio) {
     // (0.6.204) The window of a piece does not outlive it: closed once its piece is taken back or moved, while a
     // take is made (its case cannot be pressed then), under another model that does not take it.
     // (0.6.211) The camera is a piece of a model that takes it, for a new video made by hand: not under a
-    // proposal of Moodix AI (its pieces are its own) nor in a continuation (its clip is all it starts from).
+    // proposal of Axolithe (its pieces are its own) nor in a continuation (its clip is all it starts from).
     // (0.6.257) The piece is that of a model that reads the camera itself; for the others, the block (cameraBlock).
     // (0.6.521) Never a piece any more: the block, for every model that takes it.
     const taken =

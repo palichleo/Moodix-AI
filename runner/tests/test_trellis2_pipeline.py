@@ -1,4 +1,4 @@
-"""(0.6.577) TRELLIS.2 in Moodix: its family and its workflow, what is refused before the card, the holes of its
+"""(0.6.577) TRELLIS.2 in Axolithe: its family and its workflow, what is refused before the card, the holes of its
 mesh closed, the picture that keeps the whole object. The networks of runner/trellis2 are tested in
 runner/tests/test_trellis2.py."""
 
@@ -194,7 +194,7 @@ class FamilyTests(unittest.TestCase):
         dinov3 = sources['dinov3-vitl16-pretrain-lvd1689m']
         self.assertTrue(dinov3['gated'] and dinov3['license']['restricted'])
         self.assertIn('LICENSE.md', [item['path'] for item in dinov3['files']])
-        # Its encoders are no use to Moodix: not downloaded.
+        # Its encoders are no use to Axolithe: not downloaded.
         paths = [item['path'] for item in sources['TRELLIS.2-4B']['files']]
         self.assertFalse([path for path in paths if '_enc_' in path])
         pipeline_json = json.loads((ROOT / 'runner' / 'tests' / 'trellis2_pipeline.json').read_text(encoding='utf-8'))

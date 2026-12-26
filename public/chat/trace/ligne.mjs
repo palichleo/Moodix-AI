@@ -1,5 +1,5 @@
 /**
- * Une ligne de la trace : ce que Moodix fait, sur quoi, en combien de temps. Un clic l'ouvre quand il y a à lire : son
+ * Une ligne de la trace : ce qu'Axolithe fait, sur quoi, en combien de temps. Un clic l'ouvre quand il y a à lire : son
  * puits se découvre dessous, là où l'on est.
  */
 import { noeud, icone } from '../../composants/noeud.mjs';

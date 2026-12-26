@@ -1,8 +1,8 @@
 /**
- * Les pages d'un compte et d'un serveur à une adresse, dans Moodix AI : ouvertes, repeintes, quittées vers là d'où l'on vient.
+ * Les pages d'un compte et d'un serveur à une adresse, dans Axolithe : ouvertes, repeintes, quittées vers là d'où l'on vient.
  */
-export function pagesDesComptes(moodix) {
-  const { $, state, showLLMLine } = moodix;
+export function pagesDesComptes(axolithe) {
+  const { $, state, showLLMLine } = axolithe;
   /**
    * (0.6.790) The page of a server at an address closed. Added: « Vos LLM », its line marked. Else back where it was
    * opened from: Ajouter un LLM (the focus on its row), a page of Cloud, or the list (the focus on its icon Réglages).
@@ -13,7 +13,7 @@ export function pagesDesComptes(moodix) {
     state.addressFrom = state.addressAdded = '';
     if (added) return showLLMLine('service:' + added);
     if (from?.cloud) {
-      moodix.settingsTabs.select('cloud', { focus: true });
+      axolithe.settingsTabs.select('cloud', { focus: true });
       if (from.cloud === 'add') {
         state.cloudUI?.go('add');
         const opener = [...$('cloud-add').querySelectorAll('button')].find(item => item.dataset.opens === 'address');
@@ -21,38 +21,38 @@ export function pagesDesComptes(moodix) {
       } else if (from.account) void state.cloudUI?.open(from.account);
       return;
     }
-    moodix.settingsPages.open('ai', from === 'ajout' ? 'ajout' : '', { focus: true });
+    axolithe.settingsPages.open('ai', from === 'ajout' ? 'ajout' : '', { focus: true });
     if (from === 'ajout') $('add-api').focus({ preventScroll: true });
   }
   /**
-   * (0.6.791) The page of an account, a sub-page of Moodix AI (before, a page of Paramètres › Cloud: the bar at the left
+   * (0.6.791) The page of an account, a sub-page of Axolithe (before, a page of Paramètres › Cloud: the bar at the left
    * went to another tab). Without `id`: « Un compte » of Ajouter un LLM, the fiches of the accounts still to connect,
-   * « ‹ Ajouter un LLM ». With one: « Réglages » of a LLM CLOUD of « Vos LLM », its fiche alone, « ‹ Moodix AI ». The
+   * « ‹ Ajouter un LLM ». With one: « Réglages » of a LLM CLOUD of « Vos LLM », its fiche alone, « ‹ Axolithe ». The
    * fiches are those of remote-llm-ui.mjs, whose pieces Paramètres › Cloud takes too: the same account on both sides.
    */
   function openAccountPage(id = '') {
     if (!state.remoteUI?.fiches) return;
     const account = id && state.remoteUI.accounts().find(item => item.id === id),
-      place = id ? 'Moodix AI' : 'Ajouter un LLM';
+      place = id ? 'Axolithe' : 'Ajouter un LLM';
     if (id && !account) return;
     state.accountPage = { id, was: connectedAccounts() };
     $('account-title').textContent = account ? account.name : 'Un compte';
     $('account-back-name').textContent = place;
     $('account-back').title = 'Revenir à ' + place;
     $('account-back').setAttribute('aria-label', 'Revenir à ' + place);
-    moodix.settingsPages.open('ai', 'compte');
+    axolithe.settingsPages.open('ai', 'compte');
     paintAccountPage();
     $('account-back').focus({ preventScroll: true });
   }
   function paintAccountPage() {
     const shown = state.accountPage;
     // (The settings closed while a sign-in waits in the browser: nothing of the page is in sight any more.)
-    if (!shown || !$('settings').open || moodix.settingsPages?.page?.('ai') !== 'compte') return false;
+    if (!shown || !$('settings').open || axolithe.settingsPages?.page?.('ai') !== 'compte') return false;
     const cards = $('llm-account-cards'),
       held = cards.contains(document.activeElement) ? document.activeElement : null,
       of = held?.closest('.llm-fiche')?.dataset.account;
     cards.replaceChildren(...state.remoteUI.fiches(shown.id));
-    // Alone in its page, its name is the title: its line says its state only (parametres/moodix-ai.css).
+    // Alone in its page, its name is the title: its line says its state only (parametres/axolithe.css).
     cards.classList.toggle('is-one', Boolean(shown.id));
     // The fiches are drawn anew: the focus stays in the one in hand (the field of a key is kept, a button of the same
     // name, else its first control), never nowhere.
@@ -72,7 +72,7 @@ export function pagesDesComptes(moodix) {
   function accountPageLeft() {
     const shown = state.accountPage;
     state.accountPage = null;
-    moodix.settingsPages.open('ai', shown?.id ? '' : 'ajout', { focus: true });
+    axolithe.settingsPages.open('ai', shown?.id ? '' : 'ajout', { focus: true });
     if (!shown?.id) return $('llm-add-account').focus({ preventScroll: true });
     // Its line gone meanwhile (the account left from its fiche): the button of the list. What had the focus may still
     // be a button of the page just hidden.

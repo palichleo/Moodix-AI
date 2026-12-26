@@ -2,12 +2,12 @@
  * (0.6.653) The pieces of the room in Paramètres › Interface (parametres-refonte-maquette.md, « Interface », that Léo
  * finds perfect).
  *
- * - FOND: each room is a small screen of Moodix in its colours (its bar, a bubble, the box and its accent), drawn
- *   with the room's own colours (moodix.css, `.room-sample[data-room]`, the same rules as the page's).
+ * - FOND: each room is a small screen of Axolithe in its colours (its bar, a bubble, the box and its accent), drawn
+ *   with the room's own colours (axolithe.css, `.room-sample[data-room]`, the same rules as the page's).
  * - ÉCLAIRAGE: each choice is the same small scene lit its way: the last take (its light, the one of the page, and
  *   its sources), the iridescent light, or the two that flow (vivant/fond.css).
  * - GRAIN ET FILTRES: a live preview, the grain layer of the page over it (the same tile, dose, blend, motion and
- *   centre); still when the system asks for less motion (moodix.css).
+ *   centre); still when the system asks for less motion (axolithe.css).
  *
  * Each piece is a real button: a radio of its group, its name under it, reachable at the keyboard.
  */
@@ -27,7 +27,7 @@ function takeLight(doc = globalThis.document) {
   return glow && !glow.hidden && glow.getAttribute?.('src') ? glow.getAttribute('src') : '';
 }
 
-/** The small screen of Moodix in the colours of a room. */
+/** The small screen of Axolithe in the colours of a room. */
 export function roomScreen(node, id, chosen) {
   const button = node('button', 'room-screen'),
     mini = node('span', 'room-mini room-sample'),

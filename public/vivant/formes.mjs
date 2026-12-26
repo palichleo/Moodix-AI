@@ -28,7 +28,7 @@ function degrade(c, [x0, y0, r0, x1, y1, r1], arrets) {
   return g;
 }
 
-/** En cours : une goutte de métal liquide. Grande pour Moodix, petite pour un sous-agent, un onglet. */
+/** En cours : une goutte de métal liquide. Grande pour Axolithe, petite pour un sous-agent, un onglet. */
 export function goutte({ c, l, h, t, graine, peint }) {
   const r = l * 0.31,
     x = l / 2,
@@ -87,7 +87,7 @@ export function voix({ c, l, h, t, p, px }) {
   }
 }
 
-/** La boule de Moodix AI pendant un travail. */
+/** La boule d'Axolithe pendant un travail. */
 export function boule({ c, l, h, peint }) {
   const r = l / 2;
   c.save();

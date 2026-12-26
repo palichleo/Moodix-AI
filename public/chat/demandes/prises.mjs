@@ -1,5 +1,5 @@
 /**
- * Moodix hésite sur vos prises : il vous relit ce qu'il a compris de vos remarques, à corriger dans le texte, ou vous
+ * Axolithe hésite sur vos prises : il vous relit ce qu'il a compris de vos remarques, à corriger dans le texte, ou vous
  * demande laquelle vous vouliez dire. Deux questions, à la place de la saisie (question.mjs).
  */
 import { icone, noeud } from '../../composants/noeud.mjs';
@@ -26,7 +26,7 @@ function uneFois(bloc, repondre) {
  */
 export function blocDesRemarques({ prises, repondre }) {
   const textes = prises.map(({ take, understood }) => {
-    const texte = noeud('textarea', { classe: 'interroge-texte', rows: '1', maxlength: '200', 'aria-label': `Ce que Moodix a compris de la prise ${take}` });
+    const texte = noeud('textarea', { classe: 'interroge-texte', rows: '1', maxlength: '200', 'aria-label': `Ce qu’Axolithe a compris de la prise ${take}` });
     texte.value = understood;
     return texte;
   });

@@ -1,6 +1,6 @@
 // Faux llama-server du juge (d'après tests/fixtures/fake-engine.mjs) : lancé par le relais `llama-server(.exe)`,
 // avec les arguments que le serveur donne au vrai. Il ne charge aucun modèle. Il garde le corps exact de chaque
-// requête reçue (`MOODIX_FAUX_JOURNAL/llama/NNNN.json` : { adresse, corps }), pour comparer au caractère près le
+// requête reçue (`AXOLITHE_FAUX_JOURNAL/llama/NNNN.json` : { adresse, corps }), pour comparer au caractère près le
 // texte que l'ancien et le nouveau serveur envoient au modèle.
 import http from 'node:http';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,14 +17,14 @@ const arg = name => args[args.indexOf(name) + 1];
 if (!args.includes('--offline') || arg('--host') !== '127.0.0.1') process.exit(2);
 surveillerParent();
 const cle = arg('--api-key');
-const journal = process.env.MOODIX_FAUX_JOURNAL ? join(process.env.MOODIX_FAUX_JOURNAL, 'llama') : null;
+const journal = process.env.AXOLITHE_FAUX_JOURNAL ? join(process.env.AXOLITHE_FAUX_JOURNAL, 'llama') : null;
 if (journal) mkdirSync(journal, { recursive: true });
 // Relancé sur le même journal (un serveur tué puis relancé) : la suite des numéros, jamais un fichier écrasé.
 let recues = journal ? readdirSync(journal).length : 0;
 console.log(`Modèle lancé : ${arg('-m')}`);
-// Ce que llama.cpp dit de ses couches (`MOODIX_FAUX_COUCHES=33/33`) : le serveur y lit si le modèle est entier sur sa
+// Ce que llama.cpp dit de ses couches (`AXOLITHE_FAUX_COUCHES=33/33`) : le serveur y lit si le modèle est entier sur sa
 // carte.
-if (process.env.MOODIX_FAUX_COUCHES) console.error(`load_tensors: offloaded ${process.env.MOODIX_FAUX_COUCHES} layers to GPU`);
+if (process.env.AXOLITHE_FAUX_COUCHES) console.error(`load_tensors: offloaded ${process.env.AXOLITHE_FAUX_COUCHES} layers to GPU`);
 
 const evenement = valeur => `data: ${JSON.stringify(valeur)}\n\n`;
 

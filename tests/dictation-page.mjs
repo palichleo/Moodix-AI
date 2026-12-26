@@ -21,7 +21,7 @@ import {
 import { pcm64 } from '../public/dictee/apercu.mjs';
 import { dicteeDuChat } from '../public/chat/saisie/dicter.mjs';
 import { meterSegments, modelLine, setupDictationSettings, whereLine } from '../public/dictation-settings.mjs';
-import { poserLeMonde } from './fixtures/moodix.mjs';
+import { poserLeMonde } from './fixtures/axolithe.mjs';
 
 const GIB = 1024 ** 3;
 
@@ -573,7 +573,7 @@ test('(0.6.455) Ctrl+M with the chat open over the Studio dictates in the chat; 
   assert.equal(fake.dictation.busy('chat'), true);
   press(fake, 'Escape', fake.document.body);
   assert.equal(fake.dictation.busy(), false);
-  // The Studio set by Moodix AI (inert): out of a box, the answer; a click on its microphone says why.
+  // The Studio set by Axolithe (inert): out of a box, the answer; a click on its microphone says why.
   delete fake.document.body.dataset.chat;
   fake.studioField.setAttribute('inert', '');
   press(fake, 'm', fake.document.body, { ctrlKey: true });
@@ -1177,14 +1177,14 @@ test('envoyée puis quittée, une dictée part avec ce qui était déjà écrit 
     assert.equal(aCote.get('a')?.draft.text || '', '');
     assert.equal(laisses.size, 0);
   }
-  refus = new Error('Moodix ne répond pas.');
+  refus = new Error('Axolithe ne répond pas.');
   await dicter(brouillon => laisses.set('a', brouillon));
   await settled(() => rendus.length === 1);
   assert.deepEqual([rendus[0][0], rendus[0][1].text, rendus[0][1].images.length], ['a', 'Dessine une vague, la nuit', 1]);
-  assert.equal(avis.at(-1), 'Moodix ne répond pas. Votre dictée n’est pas partie : « une vague ».');
+  assert.equal(avis.at(-1), 'Axolithe ne répond pas. Votre dictée n’est pas partie : « une vague ».');
 });
 
-// ------------------------------------------------------------------ Paramètres › Moodix AI › Dictée
+// ------------------------------------------------------------------ Paramètres › Axolithe › Dictée
 function settingsOn({
   status,
   oui = true,
@@ -1271,13 +1271,13 @@ test('Paramètres › Dictée: its model with its licence, each setting told as 
   assert.deepEqual(told, []);
   english.onclick();
   assert.equal(told.length, 1);
-  elements['dictation-words'].value = 'Moodix, Krea';
+  elements['dictation-words'].value = 'Axolithe, Krea';
   elements['dictation-words'].oninput();
   assert.equal(told.length, 1);
   elements['dictation-words'].onchange();
-  assert.deepEqual(told.map(draft => JSON.parse(draft).words), ['', 'Moodix, Krea']);
+  assert.deepEqual(told.map(draft => JSON.parse(draft).words), ['', 'Axolithe, Krea']);
   assert.equal(ui.dirty(), true);
-  assert.deepEqual(ui.draft(), { language: 'en', words: 'Moodix, Krea', mic: '' });
+  assert.deepEqual(ui.draft(), { language: 'en', words: 'Axolithe, Krea', mic: '' });
   ui.revert();
   assert.equal(ui.dirty(), false);
   assert.equal(french.getAttribute('aria-checked'), 'true');

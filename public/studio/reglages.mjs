@@ -35,7 +35,7 @@ export function settingValue(setting, value) {
 export const BAR_HELP = { denoise: '0,6 garde la composition et change l’ambiance ; 0,7 laisse la composition changer.' };
 // Why a setting the model only reads with an input is greyed while the case of that input is empty.
 export const ONLY_WITH = { source: 'Sert seulement avec une image à modifier.' };
-// The settings on a bar that « Enregistrer » keeps for a model (moodix-create/prereglages.rs checks each).
+// The settings on a bar that « Enregistrer » keeps for a model (axolithe-create/prereglages.rs checks each).
 const KEPT_SETTINGS = ['denoise'];
 // Who is who, for a character put in a video: said in a few words, not among the rare settings. Read by a
 // detector that knows English words. (0.6.204) Each in the window of its piece (`piece`, the role of that
@@ -62,7 +62,7 @@ export const WHO = {
 /**
  * (0.6.206) Whether a setting of a workflow is one of « Plus de réglages »: not the lyrics of a song (under the
  * prompt), nor who is who (in the windows of its pieces), nor the length of a sound (on the bar of Durée). One
- * rule for its lines and for Moodix AI, which opens its window for them.
+ * rule for its lines and for Axolithe, which opens its window for them.
  */
 export const rareSetting = setting =>
   !(setting.key === 'lyrics' && setting.type === 'string') &&

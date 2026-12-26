@@ -151,7 +151,7 @@ const listOf = (format, family) =>
   (Object.hasOwn(FAMILY_SIZES, family ?? '') ? FAMILY_SIZES[family][format.id] : null) ?? format.sizes;
 /**
  * In `list`, the size nearest to step `id` when one is near it, else null: the size of a step in a list that is all
- * there is (the sizes a bobine may have, moodix-store/bobines/modele.rs: nothing computed there).
+ * there is (the sizes a bobine may have, axolithe-store/bobines/modele.rs: nothing computed there).
  */
 export function resolutionIn(id, list = [], media = 'video') {
   const step = RESOLUTIONS[kindOf(media)].find(item => item.id === id);
@@ -222,7 +222,7 @@ export function resolutionChoices(format, { limits = {}, family = null, media = 
 }
 /**
  * (0.6.865, his word of 10/12: « La résolution doit être affichée de la même manière absolument partout ») A size as
- * Moodix says it everywhere, images and videos, Studio and Bobine: its pixels, « 1280 × 720 ». No more « 0,38K » nor
+ * Axolithe says it everywhere, images and videos, Studio and Bobine: its pixels, « 1280 × 720 ». No more « 0,38K » nor
  * « 288p »: names nobody uses, and a K for the images, a p for the videos.
  */
 export function sizeLabel(size) {

@@ -1,5 +1,5 @@
 /**
- * Les parties de la page (app.js, `moodix`) et celles du Studio (studio.mjs, `studio`) : ce que chacune demande aux autres existe, une seule fois. Un nom qui manque ne se voyait
+ * Les parties de la page (app.js, `axolithe`) et celles du Studio (studio.mjs, `studio`) : ce que chacune demande aux autres existe, une seule fois. Un nom qui manque ne se voyait
  * qu'au moment où un bouton s'en servait, et deux parties qui rendent le même nom se remplaceraient sans un mot.
  */
 import assert from 'node:assert/strict';
@@ -38,7 +38,7 @@ async function branchement(fichier, objet) {
     demande = texte => [...sansCommentaires(texte).matchAll(new RegExp(`(?<![\\w.'])${objet}\\.(\\w+)`, 'g'))].map(([, nom]) => nom);
   return { fichier, source, ordre, modules, outils, poses, pris, demande };
 }
-const TOUS = [await branchement('app.js', 'moodix'), await branchement('studio.mjs', 'studio')];
+const TOUS = [await branchement('app.js', 'axolithe'), await branchement('studio.mjs', 'studio')];
 
 test('chaque partie est posée, et rend quelque chose', () => {
   for (const { fichier, ordre, modules } of TOUS) {

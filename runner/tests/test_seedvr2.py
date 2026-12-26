@@ -17,7 +17,7 @@ class SeedVR2SizesTest(unittest.TestCase):
         self.assertEqual(self.sizes(1024, 768, scale=2), [(2048, 1536)])
         self.assertEqual(self.sizes(1024, 768, scale=4, passes=1), [(4096, 3072)])
         self.assertEqual(self.sizes(4032, 3024, scale=4), [(8192, 6144)])
-        # Several, as Moodix AI may ask them. It went through 12 000 px, then was made smaller by a third pass.
+        # Several, as Axolithe may ask them. It went through 12 000 px, then was made smaller by a third pass.
         self.assertEqual(self.sizes(3000, 2000, scale=2, passes=3), [(6000, 4000), (8192, 5461)])
         # It ended on a pass from 8192 to 8192: a whole diffusion that enlarged nothing.
         self.assertEqual(self.sizes(2048, 1152, scale=2, passes=3), [(4096, 2304), (8192, 4608)])

@@ -1,12 +1,12 @@
 /**
  * Un LLM ajouté, retiré, renommé ou choisi : gardé par le serveur.
  */
-export function llmGardes(moodix) {
+export function llmGardes(axolithe) {
   const {
     $, state, api, notice, demander, updateControls, applyModelLibrary, showLLMLine, keepSetting, refreshStatus, modelDraft,
     modelEditorDirty, llmServerId, loadModelDraft, renderLLMList, paintLLMPage, estCeluiDuChat, offrirLesLLM,
     prendreLeLLM,
-  } = moodix;
+  } = axolithe;
   /**
    * (0.6.790) « Un fichier .gguf » (Ajouter un LLM): the window of the system at once, on the folder of the LLMs. The
    * file chosen is a LLM of the list as soon as it is chosen (POST /api/models/locate: its projector found beside it,
@@ -23,7 +23,7 @@ export function llmGardes(moodix) {
     if (held() || state.llmLocating) return;
     state.llmLocating = true;
     // What was being kept first: the server takes one change at a time.
-    await moodix.settingsAutosave.flush().finally(() => (state.llmLocating = false));
+    await axolithe.settingsAutosave.flush().finally(() => (state.llmLocating = false));
     if (held()) return;
     const session = state.settingsSession,
       controller = new AbortController(),
@@ -54,7 +54,7 @@ export function llmGardes(moodix) {
         $('detected-model').value = located.profile.id;
         first = true;
       }
-      moodix.settingsSearch.refresh();
+      axolithe.settingsSearch.refresh();
       shown = 'local:' + located.profile.id;
     } catch (error) {
       if (here()) {
@@ -68,7 +68,7 @@ export function llmGardes(moodix) {
       if (shown) showLLMLine(shown);
       if (first) void keepSetting('llm');
       // Greyed while the window of the system was open, the row lost the focus: given back.
-      else if (here() && moodix.settingsPages.page('ai') === 'ajout') $('add-llm').focus({ preventScroll: true });
+      else if (here() && axolithe.settingsPages.page('ai') === 'ajout') $('add-llm').focus({ preventScroll: true });
     }
   }
   /** Takes a LLM off the list (`id`: the LLM of the page open, else that line); its files stay. */
@@ -82,7 +82,7 @@ export function llmGardes(moodix) {
     // (La page a continué sous la question.)
     if (state.operation || !state.detectedModels.some(one => one.id === id)) return;
     // What was being kept first: the server takes one change at a time.
-    await moodix.settingsAutosave.flush();
+    await axolithe.settingsAutosave.flush();
     const session = state.settingsSession;
     state.operation = true;
     updateControls();
@@ -101,10 +101,10 @@ export function llmGardes(moodix) {
           folders: state.llmFolders,
           active: result.config?.modelPath ? state.llmActiveId : '',
         });
-        moodix.settingsSearch.refresh();
-        moodix.settingsPages?.open?.('ai', '', { focus: true });
+        axolithe.settingsSearch.refresh();
+        axolithe.settingsPages?.open?.('ai', '', { focus: true });
       }
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
     } catch (error) {
       notice(error.message);
     } finally {
@@ -202,11 +202,11 @@ export function llmGardes(moodix) {
       renderLLMList();
       // The page of a LLM just renamed: its name in its title.
       if (profile) paintLLMPage();
-      moodix.settingsSearch.refresh();
+      axolithe.settingsSearch.refresh();
     }
-    moodix.contextMeter.schedule();
+    axolithe.contextMeter.schedule();
     // Its memory in hand, which followed it under its new id, kept under it now.
-    if (Object.keys(state.llmDrafts || {}).length) void moodix.settingsAutosave.schedule('llm-memory');
+    if (Object.keys(state.llmDrafts || {}).length) void axolithe.settingsAutosave.schedule('llm-memory');
   }
   return { addLLM, removeLLM, saveLLM };
 }

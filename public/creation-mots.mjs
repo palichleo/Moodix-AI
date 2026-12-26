@@ -15,7 +15,7 @@ export const REMPLACEE = 'remplacée';
 // The card held by the last generation (54): the same words in the chat and in the Studio.
 export const HELD_WORDS = 'La carte graphique est restée prise par la dernière génération.';
 // (0.6.456) What the server adds to the reason of a take that failed when the card stays held after it
-// (moodix-create/execution.rs).
+// (axolithe-create/execution.rs).
 export const UNRELEASED = 'Libération du moteur de génération non confirmée';
 /**
  * Why a take failed, without what the server added when the card stayed held after it: said with « ÉCHEC »

@@ -12,16 +12,16 @@ import { textesColles } from './colles.mjs';
 import { archiveMessages, CREATION_VERBS } from '../tour.mjs';
 import { userContent } from './joindre.mjs';
 
-export function envoi(moodix) {
+export function envoi(axolithe) {
   const {
     $, state, api, notice, partir, tourParLeServeur, shownHere, updateControls, sendAfterDictation, repondreEnMots,
     peutAttendre, mettreEnAttente, busyHere, turnOf, ceQuiManque, mayBeginBeside, holderOf, storeAttachments, dropUnsentNote,
     renderTranscript, userMessage, assistantMessage, beginTurn, titleOf, syncGenerating, turnActions, renderAttachments,
     scrollToBottom, modelLoading, toursUI, repartie, rendreLesMessages, remettreDansLaSaisie, unsentNote, keptByServer,
     redessiner, endTurn, readAgain, bloquer, worksOver, nameConversation, suivreLaSuite,
-  } = moodix;
+  } = axolithe;
   /**
-   * (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation (it declines the proposal that waits, sendMessage; the model proposes again with it). (0.6.558, relecture B2)
+   * (0.6.552) The answer to the question of Axolithe over « Générer »: a message of the conversation (it declines the proposal that waits, sendMessage; the model proposes again with it). (0.6.558, relecture B2)
    * Alone: the draft of the Chat (its words, its files) stays in its box. True once it has left, false when it could not:
    * its field keeps it then.
    */
@@ -63,13 +63,13 @@ export function envoi(moodix) {
       // (Arrivée à l'instant, elle n'a pas été lue : ces mots partent comme avant elle, et avec une image ils ne partaient pas.)
       if (state.images.length || state.videos.length) return;
     }
-    // (21/12) La vue d'un sous-agent ouverte : le message va à lui (sa boîte s'il travaille), jamais à Moodix AI.
+    // (21/12) La vue d'un sous-agent ouverte : le message va à lui (sa boîte s'il travaille), jamais à Axolithe.
     if (answer === null && state.vueSousAgent?.ouverte()) {
       const text = $('prompt').value.trim();
       if (text) void state.vueSousAgent.envoyer(text);
       return;
     }
-    // « Vas-y », « oui » : la création que Moodix propose part, comme par son bouton. Payante, elle ne part que de lui.
+    // « Vas-y », « oui » : la création qu'Axolithe propose part, comme par son bouton. Payante, elle ne part que de lui.
     const proposee = state.demandes.enCours();
     if (answer === null && proposee?.demande.kind === 'creation' && !state.images.length && !state.videos.length) {
       const mots = $('prompt').value;
@@ -80,14 +80,14 @@ export function envoi(moodix) {
         return proposee.bloc.accepter();
       }
     }
-    // (21/12) Écrit pendant que Moodix AI répond ici : le message attend au serveur (« EN ATTENTE ») et part avant sa
+    // (21/12) Écrit pendant qu'Axolithe répond ici : le message attend au serveur (« EN ATTENTE ») et part avant sa
     // prochaine réponse, même en plein travail. Le texte seul : une image ou une vidéo attend la fin de la réponse.
     if (answer === null && peutAttendre()) return void mettreEnAttente();
     if (answer === null ? $('send').disabled : state.sendHeld) return;
-    // (21/12) Moodix AI répond ici, ou une création de la page tourne (busyHere) : la réponse d'une autre conversation
+    // (21/12) Axolithe répond ici, ou une création de la page tourne (busyHere) : la réponse d'une autre conversation
     // ne la retient pas.
     if (busyHere()) {
-      // A proposal of Moodix waits in the Studio: this message answers it instead, and it goes (Moodix
+      // A proposal of Axolithe waits in the Studio: this message answers it instead, and it goes (Axolithe
       // answers with another).
       const written = state.conversationId;
       // (0.6.551) « vas-y » alone, typed or said: its « Générer » there. Declined by it, the same proposal came back
@@ -117,7 +117,7 @@ export function envoi(moodix) {
       if (!shownHere(written) || (answer === null && empty)) return unsent();
     }
     // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
-    // (0.6.774) What is missing said where it is set (model-ready.mjs): the LLM in Moodix AI, its engine in Application.
+    // (0.6.774) What is missing said where it is set (model-ready.mjs): the LLM in Axolithe, its engine in Application.
     if (!state.status?.remote && (!state.config.enginePath || !state.config.modelPath)) {
       unsent();
       return ceQuiManque(beforeSending(state.config, state.status));
@@ -125,7 +125,7 @@ export function envoi(moodix) {
     state.preparing = true;
     updateControls();
     try {
-      if (!(await moodix.assetsUI.flush())) {
+      if (!(await axolithe.assetsUI.flush())) {
         unsent();
         notice('La description de ressource n’a pas été enregistrée. Réessayez avant l’envoi.');
         return;
@@ -173,7 +173,7 @@ export function envoi(moodix) {
       renderTranscript(avant);
     }
     // Ce qui a été collé et l'est resté part avec le message (`colle`) ; un message renvoyé garde le sien.
-    const colle = refaire ? refaire.colle : answer === null ? moodix.colles?.prendre($('prompt').value, text) : event.colle,
+    const colle = refaire ? refaire.colle : answer === null ? axolithe.colles?.prendre($('prompt').value, text) : event.colle,
       demande = { role: 'user', content, ...(colle?.length ? { colle } : {}) };
     let history = [...avant, demande];
     const userView = userMessage(text, images, videos);
@@ -221,7 +221,7 @@ export function envoi(moodix) {
     event.sent?.();
     state.stickToBottom = true;
     const signal = controller.signal;
-    moodix.contextMeter.pause();
+    axolithe.contextMeter.pause();
     updateControls();
     notice('');
     scrollToBottom();
@@ -258,7 +258,7 @@ export function envoi(moodix) {
         thinking: state.thinking,
         instructions: talk().conversationInstructions,
         revision: state.revisions?.get(talkId),
-        // Demandée du Studio : les verbes qu'il prend, pour y préparer ce que Moodix propose. Du Chat, tout se fait dans le Chat.
+        // Demandée du Studio : les verbes qu'il prend, pour y préparer ce qu'Axolithe propose. Du Chat, tout se fait dans le Chat.
         studio: fromStudio ? CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)) : null,
         loading,
         recu: ({ conversation }) => {
@@ -330,7 +330,7 @@ export function envoi(moodix) {
       tour.atServer = false;
       const nothing = complete && !output && !reasoning && !usedTool;
       if (!stale && !enAttente && !intacte) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), parti: !tour.aPartir, content, colle: demande.colle, view, text, images, videos });
-      // (Arrêtée au moment où sa création finissait, sa prise est là ; coupée avec Moodix, elle se refait.)
+      // (Arrêtée au moment où sa création finissait, sa prise est là ; coupée avec Axolithe, elle se refait.)
       if (state.creations.aRedessiner(holderOf(talkId).messages ?? [])) redessiner(talkId);
       // The conversation this turn was in: another may be opened before its name is asked.
       const answered = talkId;
@@ -349,7 +349,7 @@ export function envoi(moodix) {
       // (0.6.842) A remote model refused for its account during this turn (its plan ended, its session expired): its
       // models are read again (the server keeps them ten minutes when all is well), and the pill greys with the reason.
       if (state.status?.remote) void state.modelChoice?.refresh();
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
       // The message box is that of the conversation shown: the keyboard goes there only if it is this one.
       if (shownHere(talkId)) $('prompt').focus();
       // Answered: its name in a few words, asked beside it (the pictures still in their copies here).

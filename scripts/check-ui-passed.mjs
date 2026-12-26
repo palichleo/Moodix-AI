@@ -19,7 +19,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   PATHS = ['rust/Cargo.toml', 'rust/Cargo.lock', 'rust/crates', 'public', 'scripts', 'runner', 'package.json'];
 const git = (root, ...args) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd();
-const noteOf = root => join(git(root, 'rev-parse', '--absolute-git-dir'), 'moodix-check-ui');
+const noteOf = root => join(git(root, 'rev-parse', '--absolute-git-dir'), 'axolithe-check-ui');
 
 /** The fingerprint of the sources of the app in `root`, as they are on the disk. */
 export async function fingerprint(root = ROOT) {

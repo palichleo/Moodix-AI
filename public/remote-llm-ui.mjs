@@ -1,5 +1,5 @@
 /**
- * The remote chat models in Paramètres › Moodix AI (parametres-maquette.md, « Vos LLM »). The
+ * The remote chat models in Paramètres › Axolithe (parametres-maquette.md, « Vos LLM »). The
  * settings choose the provider and associate its account, nothing more (the model and the effort
  * are chosen in the bar of the chat, model-choice.mjs):
  * - ChatGPT: « Continuer avec ChatGPT », the plan of the user, without a key;
@@ -10,11 +10,11 @@
  * Mistral, Groq, Ollama, LM Studio…): its address, its key, its model, whether it sees images.
  * Choosing a line chooses it for the chat; what leaves the computer is said under the list.
  *
- * (0.6.656) Paramètres › Moodix AI, refait : « Vos LLM » ne montre un service que connecté (`lines`, un compte apporte
+ * (0.6.656) Paramètres › Axolithe, refait : « Vos LLM » ne montre un service que connecté (`lines`, un compte apporte
  * des modèles), sous le badge CLOUD, avec ce qui le relie et son état, jamais l'adresse e-mail du compte. Les fiches
  * de connexion (`rows`) servent à la page d'un compte de l'onglet Cloud (0.6.730). (0.6.791) Un compte de chat se
- * connecte aussi dans Moodix AI, par sa fiche (`fiches` : les mêmes pièces, sans le rond), dans la sous-page « Un
- * compte » de Ajouter un LLM et celle de « Réglages » d'un LLM CLOUD : plus aucun geste de Moodix AI ne change
+ * connecte aussi dans Axolithe, par sa fiche (`fiches` : les mêmes pièces, sans le rond), dans la sous-page « Un
+ * compte » de Ajouter un LLM et celle de « Réglages » d'un LLM CLOUD : plus aucun geste d'Axolithe ne change
  * d'onglet. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
  */
 import { demander as poser } from './composants/question.mjs';
@@ -24,7 +24,7 @@ import { addressBadge } from './llm-lines.mjs';
 const POLL_MS = 1500;
 /** Said before the page of OpenRouter opens: what the key is, where it stays, what it may spend. */
 export const OPENROUTER_NOTICE =
-  'Moodix va ouvrir OpenRouter dans votre navigateur. Si vous acceptez, OpenRouter crée une clé d’API de votre compte pour Moodix : ' +
+  'Axolithe va ouvrir OpenRouter dans votre navigateur. Si vous acceptez, OpenRouter crée une clé d’API de votre compte pour Axolithe : ' +
   'cette clé sera gardée sur cet ordinateur (dans le coffre de votre système). Elle dépense vos crédits OpenRouter si vous choisissez un modèle payant ; ' +
   'les modèles gratuits n’en demandent pas. Vous pourrez la supprimer à tout moment dans votre compte OpenRouter (Keys).';
 /** The providers of the list, in their order. */
@@ -130,7 +130,7 @@ export function setupRemoteModels({
     keyHint();
     const where = host(fields.url.value);
     const leaves =
-      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''}, les références montrées au modèle, les souvenirs utiles et ce que Moodix AI lit dans vos fichiers ` +
+      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''}, les références montrées au modèle, les souvenirs utiles et ce qu’Axolithe lit dans vos fichiers ` +
       `partent chez ${where}. La clé reste sur cet ordinateur.`;
     $('api-privacy').textContent = !where
       ? ''
@@ -461,7 +461,7 @@ export function setupRemoteModels({
     );
   async function forget(id) {
     const question = {
-      chatgpt: ['Se déconnecter de ChatGPT ?', 'Moodix ne pourra plus utiliser votre abonnement jusqu’à la prochaine connexion.', 'Se déconnecter'],
+      chatgpt: ['Se déconnecter de ChatGPT ?', 'Axolithe ne pourra plus utiliser votre abonnement jusqu’à la prochaine connexion.', 'Se déconnecter'],
       claude: ['Retirer la clé de Claude de cet ordinateur ?', 'Elle reste valable dans votre Claude Console tant que vous ne l’y supprimez pas.', 'Retirer'],
       openrouter: [
         'Se déconnecter d’OpenRouter ?',
@@ -476,7 +476,7 @@ export function setupRemoteModels({
         take(result);
         if (id === 'chatgpt' && result.revoked === false)
           errors.chatgpt =
-            'Déconnecté ici ; OpenAI n’a pas confirmé la fin de la session (vous pouvez retirer Moodix dans les réglages de ChatGPT).';
+            'Déconnecté ici ; OpenAI n’a pas confirmé la fin de la session (vous pouvez retirer Axolithe dans les réglages de ChatGPT).';
         return true;
       },
       { where: id },
@@ -649,7 +649,7 @@ export function setupRemoteModels({
     return parts;
   }
   /**
-   * (0.6.791) The fiche of an account in a page of Moodix AI (« Un compte » of Ajouter un LLM, « Réglages » of a LLM
+   * (0.6.791) The fiche of an account in a page of Axolithe (« Un compte » of Ajouter un LLM, « Réglages » of a LLM
    * CLOUD): its name, what it says, its buttons, the field of its key, what stopped it. The pieces of the card
    * Paramètres › Cloud takes (`said`, `actions`, `under`), without the round: one account, one code, so that an account
    * connected or left on one side is so on the other.
@@ -777,7 +777,7 @@ export function setupRemoteModels({
         key: provider.id,
         // What refused its choice; a session expired says it in its own words, greyed.
         refused: gone ? '' : errors[provider.id] || '',
-        // (0.6.791) Connected again where its icon Réglages leads: its fiche, in Moodix AI.
+        // (0.6.791) Connected again where its icon Réglages leads: its fiche, in Axolithe.
         greyed: gone ? 'La connexion à ChatGPT a expiré : reconnectez-vous dans ses Réglages.' : '',
       });
     });
@@ -808,7 +808,7 @@ export function setupRemoteModels({
     return [...linked, ...servers];
   }
   /**
-   * The cards of the services, then the servers at an address (the block of Moodix AI before 0.6.656): Paramètres ›
+   * The cards of the services, then the servers at an address (the block of Axolithe before 0.6.656): Paramètres ›
    * Cloud takes each one by its name (`data-account`: chatgpt, claude, openrouter, service:<id>), never by its rank.
    */
   /**

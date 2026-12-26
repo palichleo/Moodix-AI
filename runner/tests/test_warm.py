@@ -171,8 +171,8 @@ class WarmTest(unittest.TestCase):
             mock.patch.object(warm, '_usable', return_value=True),
             warm.watch(self.config, {'pipeline': 'rife'}),
         ):
-            sys.modules['moodix_test_warm_module'] = types.ModuleType('moodix_test_warm_module')
-            self.addCleanup(sys.modules.pop, 'moodix_test_warm_module', None)
+            sys.modules['axolithe_test_warm_module'] = types.ModuleType('axolithe_test_warm_module')
+            self.addCleanup(sys.modules.pop, 'axolithe_test_warm_module', None)
         replace.assert_called_once()
         self.assertEqual(list(warm._file(self.config).parent.glob('warm.json.*.tmp')), [])
 

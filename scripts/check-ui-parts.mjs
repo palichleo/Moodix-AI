@@ -29,7 +29,7 @@ export function lancer(fichier, programme, { ensemble }) {
   const enfants = [];
   const une = numero => {
     const enfant = spawn(process.execPath, [fichier, ...process.argv.slice(2), `--part=${numero}`], {
-        env: { ...process.env, MOODIX_CHECK_SERVEUR: programme },
+        env: { ...process.env, AXOLITHE_CHECK_SERVEUR: programme },
         stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
         serialization: 'advanced',
         windowsHide: true,

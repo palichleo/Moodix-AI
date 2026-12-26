@@ -106,7 +106,7 @@ test('its files: how many are found, by what they are', () => {
   assert.deepEqual([missing.total, missing.found, missing.label], [4, 3, '3 sur 4 trouvés']);
   assert.equal(missing.names.length, 4);
   assert.equal(filesOf({ ...record, ready: true }, krea, null).label, '4 fichiers trouvés');
-  // Not ready, and nothing Moodix knows to download: how many it has, not how many are found.
+  // Not ready, and nothing Axolithe knows to download: how many it has, not how many are found.
   assert.equal(filesOf(record, krea, null).label, '4 fichiers');
 });
 

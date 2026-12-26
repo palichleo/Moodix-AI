@@ -1,5 +1,5 @@
 /**
- * La ligne de Moodix en tête d'une réponse : la goutte tant qu'il travaille (au repos, ou quand il vous attend, l'Éclipse),
+ * La ligne d'Axolithe en tête d'une réponse : la goutte tant qu'il travaille (au repos, ou quand il vous attend, l'Éclipse),
  * son nom, la frise, le temps, les tokens par seconde en entrée et en sortie, en direct puis en moyenne. Un clic ouvre la
  * trace, un autre la referme. Pendant que son modèle se charge, elle le dit à la place de la frise.
  */
@@ -20,7 +20,7 @@ export function vitessesLues(timings) {
   return lues.lus === null && lues.ecrits === null ? null : lues;
 }
 
-export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
+export function teteDeReponse({ nom = 'Axolithe', ouvrir }) {
   const signe = noeud('span', { classe: 'tete-signe' }),
     // Le signet : la réponse a retenu ou changé quelque chose ; sa bulle le dit.
     marque = noeud('span', { classe: 'tete-signet', role: 'img', hidden: true }, icone('signet', 'petite')),
@@ -36,7 +36,7 @@ export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
     vitesses = noeud('span', { classe: 'tete-vitesses', hidden: true }, lus.element, ecrits.element, noeud('em', { texte: 'tok/s' })),
     element = noeud(
       'button',
-      { type: 'button', classe: 'tete', 'aria-expanded': 'false', 'aria-description': 'Voir ou cacher ce que Moodix a fait', onclick: ouvrir },
+      { type: 'button', classe: 'tete', 'aria-expanded': 'false', 'aria-description': 'Voir ou cacher ce qu’Axolithe a fait', onclick: ouvrir },
       signe,
       noeud('span', { classe: 'tete-nom' }, noeud('span', { classe: 'coupe', texte: nom }), icone('chev', 'petite'), marque),
       traits.element,

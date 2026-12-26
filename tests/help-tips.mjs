@@ -115,7 +115,7 @@ test('every title becomes a tip of the one bubble; an icon alone keeps it as its
 
 test('one bubble, one delay: under the pointer after 150 ms, at once on the keyboard', async () => {
   const { body } = page();
-  const button = new Element('button', { attributes: { title: 'Agent Moodix AI' } });
+  const button = new Element('button', { attributes: { title: 'Agent Axolithe' } });
   const help = new Element('span', { className: 'help-tip', attributes: { 'data-help': 'Le contexte donné au modèle.' } });
   body.append(button, help);
   const tips = setupHelpTips(body, { delay: 20 });
@@ -123,7 +123,7 @@ test('one bubble, one delay: under the pointer after 150 ms, at once on the keyb
   body.fire('pointerover', { target: button });
   assert.equal(bubble.hidden, true, 'not at once under the pointer');
   await new Promise(resolve => setTimeout(resolve, 40));
-  assert.deepEqual([bubble.hidden, bubble.textContent, bubble.dataset.kind], [false, 'Agent Moodix AI', 'tip']);
+  assert.deepEqual([bubble.hidden, bubble.textContent, bubble.dataset.kind], [false, 'Agent Axolithe', 'tip']);
   // Centred on it, 8 px above (16/11).
   assert.deepEqual([bubble.style.left, bubble.style.top], ['60px', '66px']);
   body.fire('pointerout', { target: button, relatedTarget: body });

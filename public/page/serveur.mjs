@@ -8,7 +8,7 @@
  * duplicated copies the storage of the first).
  */
 export const TAB = (() => {
-  const key = 'moodix.tab',
+  const key = 'axolithe.tab',
     made = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   try {
     const reload = performance.getEntriesByType?.('navigation')?.[0]?.type === 'reload',
@@ -26,8 +26,8 @@ export const TAB = (() => {
 export const serveurEnPlace = async attente =>
   (await fetch('/api/bootstrap?brief=1', { cache: 'no-store', signal: AbortSignal.timeout(attente) })).json();
 
-export function versLeServeur(moodix) {
-  const { state } = moodix;
+export function versLeServeur(axolithe) {
+  const { state } = axolithe;
   // The page learns its token from its first request, which takes up to several seconds while the
   // model loads. Everything is already on screen: an action clicked meanwhile waits for the token
   // instead of being refused (« Accès refusé. Rechargez la page. »).
@@ -44,14 +44,14 @@ export function versLeServeur(moodix) {
       headers: {
         Authorization: `Bearer ${used}`,
         'Content-Type': raw ? 'application/octet-stream' : 'application/json',
-        'X-Moodix-Tab': TAB,
+        'X-Axolithe-Tab': TAB,
         ...extraHeaders,
       },
       ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
       ...requestOptions,
     }).catch(error => {
       // Nobody answers: the browser says it in English (« Failed to fetch »).
-      throw error instanceof TypeError ? new Error('Moodix ne répond pas. S’il s’est fermé, relancez-le.', { cause: error }) : error;
+      throw error instanceof TypeError ? new Error('Axolithe ne répond pas. S’il s’est fermé, relancez-le.', { cause: error }) : error;
     });
     // Refused with the key this page had: the server was started again with the page open. With its
     // new key (taken meanwhile by another request, or now), the same request once more. An update
@@ -114,7 +114,7 @@ export function versLeServeur(moodix) {
           state.token = next.token;
           return true;
         }
-        moodix.keepForReload();
+        axolithe.keepForReload();
         state.updateReload = true;
         location.reload();
         // The page goes: what asked waits for nothing more.

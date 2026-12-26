@@ -162,7 +162,7 @@ class GivenCardTest(unittest.TestCase):
             asked.append(query[-1])
             return SimpleNamespace(returncode=0, stdout='24576\n' if self.OTHER in query[-1] else '12282\n', stderr='')
 
-        beside = {'CUDA_VISIBLE_DEVICES': self.UUID, 'MOODIX_LARGEST_CARD': self.OTHER}
+        beside = {'CUDA_VISIBLE_DEVICES': self.UUID, 'AXOLITHE_LARGEST_CARD': self.OTHER}
         self.assertEqual(hardware.reach_gib(run=run, environ=beside), 24)
         self.assertAlmostEqual(hardware.card_gib(run=run, environ=beside), 12282 / 1024)
         self.assertEqual(asked, ['--id=' + self.OTHER, '--id=' + self.UUID])

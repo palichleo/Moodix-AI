@@ -4,9 +4,9 @@ import * as model from '../public/montage-model.mjs';
 import { withArrangement } from '../public/montage-arrange.mjs';
 import { newMontage, validateMontages } from './fixtures/contrats.mjs';
 
-// (Relecture du 21/11) The gestures of the Bobine (public/montage-model.mjs), and the plans of Moodix AI
+// (Relecture du 21/11) The gestures of the Bobine (public/montage-model.mjs), and the plans of Axolithe
 // (public/montage-arrange.mjs), drawn at random from a fixed seed: after each of them, the bobine must be
-// one the server keeps (moodix_store::bobines::modele::verifier) — the page keeps it a moment later, and one the
+// one the server keeps (axolithe_store::bobines::modele::verifier) — the page keeps it a moment later, and one the
 // server refuses is not kept at all any more — and its plans one after the other, none over the one before.
 // The first run found takes brought to their shortest (0.1 s) refused by a rounding of the server; long
 // walks, a take made in parts on a bobine nearly full going beyond its 200 takes.
@@ -139,7 +139,7 @@ function walk(seed, runs, steps) {
   return done;
 }
 
-test('whatever the gestures of the Bobine and the plans of Moodix AI, the server keeps the bobine (relecture du 21/11)', () => {
+test('whatever the gestures of the Bobine and the plans of Axolithe, the server keeps the bobine (relecture du 21/11)', () => {
   // About 36 000 gestures in all, a second or so; then a few long walks, up to the limits of a bobine.
   let done = 0;
   for (const seed of [1, 2, 3]) done += walk(seed, 200, 60);

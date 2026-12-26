@@ -9,7 +9,7 @@ import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 const KINDS = { video: 'Vidéo', audio: 'Son', image: 'Image' };
 // (0.6.555) TRELLIS, downloaded from its page of the Studio.
 KINDS.object = 'Objet 3D';
-// What the server says of a download whose file Windows holds a moment (moodix-models/telechargements.rs).
+// What the server says of a download whose file Windows holds a moment (axolithe-models/telechargements.rs).
 const WAITING = /en attente que Windows libère/;
 
 /** « 28,6 Go », « 578 Mo ». */
@@ -26,7 +26,7 @@ export function sizeText(bytes) {
  */
 export function roomText(offer) {
   if (!offer?.convert || !(offer.room > 0)) return '';
-  return `Il faut ${sizeText(offer.room)} de place libre : après le téléchargement, les fichiers sont convertis pour le moteur de Moodix, puis les originaux sont effacés.`;
+  return `Il faut ${sizeText(offer.room)} de place libre : après le téléchargement, les fichiers sont convertis pour le moteur d’Axolithe, puis les originaux sont effacés.`;
 }
 
 /** (0.6.479) An offer of the engine alone: the files of its model are all here, on a new installation. */
@@ -42,11 +42,11 @@ export function engineText(offer, size = sizeText) {
   // Its files all here (Qwen-Image-Edit downloaded on a new installation, 27/11): the engine alone.
   if (engineOnly(offer))
     return (
-      `Les fichiers sont là : il manque le moteur de génération de Moodix, environ ${size(bytes)}, ` +
+      `Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ ${size(bytes)}, ` +
       'installé une seule fois pour tous les modèles.'
     );
   return (
-    `Le moteur de génération de Moodix se télécharge avec : environ ${size(bytes)}, ` +
+    `Le moteur de génération d’Axolithe se télécharge avec : environ ${size(bytes)}, ` +
     'une seule fois pour tous les modèles.'
   );
 }
@@ -168,7 +168,7 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
   }
 
   function corps() {
-    const files = alone ? [{ file: 'Moteur de génération de Moodix', size: missing.engine.bytes }] : missing.files,
+    const files = alone ? [{ file: 'Moteur de génération d’Axolithe', size: missing.engine.bytes }] : missing.files,
       licences = licenseBlock({ node: (balise, classe, texte) => noeud(balise, { classe, texte }), files: missing.files, confirm: state === 'confirm' }),
       parts = [
         noeud(
@@ -329,12 +329,12 @@ export function missingFileCard({ host, request, api, onReady = () => false, onR
    */
   function tokenSaved(event) {
     if (gone || card.isConnected === false)
-      return globalThis.document?.removeEventListener?.('moodix:token', tokenSaved);
+      return globalThis.document?.removeEventListener?.('axolithe:token', tokenSaved);
     if (!tokenNeeded || !event?.detail?.hasToken) return;
     tokenNeeded = false;
     render();
   }
-  if (tokenNeeded) globalThis.document?.addEventListener?.('moodix:token', tokenSaved);
+  if (tokenNeeded) globalThis.document?.addEventListener?.('axolithe:token', tokenSaved);
   render();
   host.append(card);
   gardeSaTete(card);

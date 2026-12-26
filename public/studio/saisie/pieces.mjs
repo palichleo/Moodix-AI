@@ -42,7 +42,7 @@ export function pieces(studio) {
   /**
    * (0.6.204) What is set with one piece alone, the lines of its window: who is who, for a character put in a
    * video (« Qui remplacer » with the video to follow, « Qui dessiner » with the character, WHO). In a block
-   * of their own under the plateau before, whatever was given; Moodix AI aims at them as before (`data-ai`).
+   * of their own under the plateau before, whatever was given; Axolithe aims at them as before (`data-ai`).
    */
   function windowLines(workflow, role) {
     const store = (drafts[etat.mode].settings[workflow.id] ??= {});

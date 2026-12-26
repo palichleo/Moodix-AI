@@ -1,5 +1,5 @@
 /**
- * Un film que le lecteur de Moodix (take-player.mjs) conduit comme une seule vidéo : `duration`, `currentTime`, `paused`,
+ * Un film que le lecteur d'Axolithe (take-player.mjs) conduit comme une seule vidéo : `duration`, `currentTime`, `paused`,
  * `ended`, `muted`, `play()`, `pause()`, et leurs événements. Dedans, ses plans à leur instant, ses images fixes, ses trous,
  * ses sons et leurs volumes, comme dans la bobine. Rien n'est lu avant le premier geste.
  */

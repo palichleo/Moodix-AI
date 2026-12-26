@@ -1,6 +1,6 @@
 /**
  * Ce qui vous attend : une demande à la fois, la plus ancienne de la conversation à l'écran d'abord, avec son compte (« 1 sur
- * 2 ») quand d'autres suivent. Celles des autres conversations attendent leur retour à l'écran. Moodix veut agir : elle est au bout
+ * 2 ») quand d'autres suivent. Celles des autres conversations attendent leur retour à l'écran. Axolithe veut agir : elle est au bout
  * du fil (bloc.mjs) ; il vous pose une question : elle prend la place de la saisie (question.mjs).
  *
  * Elle ne prend jamais le clavier, sauf à la case qu'elle cache ou venue de votre geste (saisie.mjs) ; « Arrêter » reste

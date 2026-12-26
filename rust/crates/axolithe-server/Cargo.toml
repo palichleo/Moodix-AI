@@ -1,0 +1,54 @@
+[package]
+name = "axolithe-server"
+description = "Axolithe, le serveur : HTTP, sécurité, page, événements, et l'assemblage de toutes les parties."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axolithe-core.workspace = true
+axolithe-distants.workspace = true
+axolithe-create.workspace = true
+axolithe-agent.workspace = true
+axolithe-boucle.workspace = true
+axolithe-engines.workspace = true
+axolithe-media.workspace = true
+axolithe-machine.workspace = true
+axolithe-models.workspace = true
+axolithe-outils.workspace = true
+axolithe-store.workspace = true
+# Les mises à jour et le raccourci (étape 9) : la logique, sans la fenêtre de l'installeur.
+axolithe-setup = { workspace = true, default-features = false }
+
+axum.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hmac.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tower.workspace = true
+# Les fichiers des références servis au fil de l'envoi.
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+axolithe-essais.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "moteurs"
+# Ce programme d'essais joue aussi le faux llama-server (copié sous ce nom) : il a son propre `main`.
+harness = false
+
+[lints]
+workspace = true

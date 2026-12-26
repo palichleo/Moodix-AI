@@ -1,5 +1,5 @@
 /**
- * Le fil de la conversation : un message de l'utilisateur, une réponse de Moodix, leurs boutons, et la fin du fil à l'écran.
+ * Le fil de la conversation : un message de l'utilisateur, une réponse d'Axolithe, leurs boutons, et la fin du fil à l'écran.
  */
 import { boutonIcone } from '../../composants/bouton.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';
@@ -23,7 +23,7 @@ export function pinChat(area) {
   if (area.scrollTo) area.scrollTo({ top: area.scrollHeight, behavior: 'instant' });
   else area.scrollTop = area.scrollHeight;
 }
-/** The words of a reply of Moodix, every step of it, as they are read (copy.mjs). */
+/** The words of a reply of Axolithe, every step of it, as they are read (copy.mjs). */
 function replyWords(article) {
   return [...article.querySelectorAll(':scope > .message-body')]
     .map(body => quoteText(body).trim())
@@ -31,8 +31,8 @@ function replyWords(article) {
     .join('\n\n');
 }
 
-export function filDuChat(moodix) {
-  const { $, state, node, api, notice, busyHere, shownHere, iconeDuSite } = moodix;
+export function filDuChat(axolithe) {
+  const { $, state, node, api, notice, busyHere, shownHere, iconeDuSite } = axolithe;
   function scrollToBottom() {
     if (!state.stickToBottom) return;
     direSiVide($('messages'));
@@ -50,7 +50,7 @@ export function filDuChat(moodix) {
   }
   /** A clip joined to a message, in the player of a take; null when its reference is not there. */
   function messageClip(video) {
-    const resource = moodix.assetsUI.resource(video.id);
+    const resource = axolithe.assetsUI.resource(video.id);
     if (!resource?.originalUrl) return null;
     // Played by the player of a take (take-player.mjs, 0.6.97), never the browser's.
     const box = node('div', 'message-video'),
@@ -78,7 +78,7 @@ export function filDuChat(moodix) {
         const missing = node('span', 'message-video-missing', `▶ ${video.label} · ${video.name}`);
         previews.append(missing);
         // (23/12) A conversation opened as the page starts, its references not read yet: its clip comes once they are.
-        void moodix.assetsUI.read.then(() => {
+        void axolithe.assetsUI.read.then(() => {
           const late = messageClip(video);
           if (late) missing.replaceWith(late);
         });
@@ -115,7 +115,7 @@ export function filDuChat(moodix) {
     return article;
   }
   /**
-   * Under the last exchange: « Modifier » on what the user sent. Under each reply of Moodix (20/12, Léo: two buttons of
+   * Under the last exchange: « Modifier » on what the user sent. Under each reply of Axolithe (20/12, Léo: two buttons of
    * one icon each, under the answer): copy its words, and on the last one « Régénérer ». Drawn again whenever the
    * conversation shown changes; under the pointer or the keyboard, as before.
    */
@@ -135,7 +135,7 @@ export function filDuChat(moodix) {
     const sent = [...document.querySelectorAll('#messages .message.user')].at(-1),
       // The last message (0.6.99: the line said under the thread of takes no longer in it is none).
       reply = [...document.querySelectorAll('#messages > .message')].at(-1);
-    sent?.append(gestes(geste('ecrit', 'Modifier ce message : sa réponse est retirée', () => moodix.takeBack(false))));
+    sent?.append(gestes(geste('ecrit', 'Modifier ce message : sa réponse est retirée', () => axolithe.takeBack(false))));
     for (const answer of document.querySelectorAll('#messages > .message.assistant')) {
       const row = gestes(),
         words = replyWords(answer);
@@ -143,10 +143,10 @@ export function filDuChat(moodix) {
         const copie = geste('copie', 'Copier la réponse', () => void copyReply(copie, words));
         row.append(copie);
       }
-      // Not under a reply whose takes are made and only the words of Moodix are to come (0.6.99: the chat
+      // Not under a reply whose takes are made and only the words of Axolithe are to come (0.6.99: the chat
       // model not back after a creation): « Régénérer » would only make them again.
       if (answer === reply && reply.dataset?.regenerate !== 'no')
-        row.append(geste('refaire', 'Régénérer la réponse', () => moodix.takeBack(true)));
+        row.append(geste('refaire', 'Régénérer la réponse', () => axolithe.takeBack(true)));
       if (row.children.length) answer.append(row);
     }
     // Remettre les fichiers comme avant chacune (chat/remettre.mjs).
@@ -164,12 +164,12 @@ export function filDuChat(moodix) {
     const montrer = (dessin, dit) => {
       control.replaceChildren(icone(dessin, 'petite'));
       control.dataset.tip = dit;
-      moodix.helpTips.refresh(control);
+      axolithe.helpTips.refresh(control);
     };
     montrer('coche', 'Copié');
     setTimeout(() => montrer('copie', 'Copier la réponse'), 1600);
   }
-  /** Le dossier où Moodix travaille : ses fichiers se nomment depuis lui. */
+  /** Le dossier où Axolithe travaille : ses fichiers se nomment depuis lui. */
   const dossierDuProjet = () => state.agent?.workspace?.path ?? state.agent?.travaux ?? '';
   /** Ce que la trace d'une réponse de `conversation` demande à la page (chat/trace/trace.mjs). */
   const outilsDeTrace = conversation => ({
@@ -178,14 +178,14 @@ export function filDuChat(moodix) {
     lire: async appel =>
       (await api(`history/${encodeURIComponent(conversation)}/appels/${encodeURIComponent(appel)}`)).json(),
     iconeDuSite: site => iconeDuSite(site),
-    ouvrirExa: () => moodix.openExaKey(),
+    ouvrirExa: () => axolithe.openExaKey(),
     dire: message => notice(message),
     sousAgent: appel => state.sousAgents?.dansLaTrace(appel) ?? [],
     // La mémoire : le projet de la conversation dit où sert un souvenir, et ses gestes partent au serveur.
-    ici: () => moodix.holderOf?.(conversation)?.projectId || state.projectId || 'inbox',
+    ici: () => axolithe.holderOf?.(conversation)?.projectId || state.projectId || 'inbox',
     projets: () => state.projects,
-    memoire: moodix.memoireUI?.gestes,
-    ouvrirConversation: id => moodix.memoireUI?.ouvrirConversation(id),
+    memoire: axolithe.memoireUI?.gestes,
+    ouvrirConversation: id => axolithe.memoireUI?.ouvrirConversation(id),
     // La trace s'ouvre là où l'on est : la ligne cliquée reste sous le pointeur, le fil ne retourne pas à sa fin.
     quandChange: () => {
       const area = $('chat-area');
@@ -193,11 +193,11 @@ export function filDuChat(moodix) {
     },
   });
   /**
-   * Une réponse de Moodix : sa ligne et sa trace, puis, pour chaque passage du tour, ses mots, sa note et ses créations ;
+   * Une réponse d'Axolithe : sa ligne et sa trace, puis, pour chaque passage du tour, ses mots, sa note et ses créations ;
    * l'étape qui se fait reste en dernier. `parent` : le passage d'avant dans le même tour ; `host` : la page de sa
    * conversation `talkId` (sinon celle à l'écran), montrée ou mise de côté ; `nom` : un sous-agent répond au sien.
    */
-  function assistantMessage(parent = null, { host = null, nom = 'Moodix', aLaMain = false, talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
+  function assistantMessage(parent = null, { host = null, nom = 'Axolithe', aLaMain = false, talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
     const article = parent?.article ?? noeud('article', { classe: aLaMain ? 'message assistant a-la-main' : 'message assistant', 'aria-label': aLaMain ? 'Création lancée à la main' : 'Réponse du modèle' }),
       // Les maquettes qu'elle montre (chat/apercu/) : un bloc par fichier, là où elle l'a montré en dernier.
       maquettes = parent?.maquettes ?? state.maquettes.deReponse({ conversation: talkId, poser: bloc => trace.seule.before(bloc) }),
@@ -244,7 +244,7 @@ export function filDuChat(moodix) {
     for (const line of [...(thread.children ?? [])].filter(child => child.classList?.contains?.('pas-parti'))) line.remove();
     return thread;
   }
-  /** Une réponse d'un sous-agent dans sa conversation : comme celles de Moodix, à son nom. */
+  /** Une réponse d'un sous-agent dans sa conversation : comme celles d'Axolithe, à son nom. */
   function reponseDuSousAgent(host, parent, name) {
     const view = assistantMessage(parent, { host, nom: name });
     view.article.setAttribute('aria-label', `Réponse du sous-agent ${name}`);

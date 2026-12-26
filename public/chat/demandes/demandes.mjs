@@ -1,5 +1,5 @@
 /**
- * Tout ce qui vous attend dans le Chat. Moodix veut agir : une autorisation, une création, un message resté sans réponse, la
+ * Tout ce qui vous attend dans le Chat. Axolithe veut agir : une autorisation, une création, un message resté sans réponse, la
  * carte graphique restée prise, au bout du fil ; hors de vue, son rappel (rappel.mjs). Il vous pose une question, sur vos prises ou
  * vos fichiers, ou s'il doit continuer : à la place de la saisie (saisie.mjs). Une seule file (file.mjs).
  */

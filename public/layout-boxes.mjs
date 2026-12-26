@@ -17,7 +17,7 @@
 export const LAYOUT_LABELS = Object.freeze(['object', 'character', 'text']);
 /**
  * The limits of a layout. The official guide and compiler set none (no count, no smallest box, no length); these
- * are Moodix's, for the Studio: `boxes` at most; `caption` and `text`, the characters of a box's description and
+ * are Axolithe's, for the Studio: `boxes` at most; `caption` and `text`, the characters of a box's description and
  * of its words; `palette`, the colours of a box (ComfyUI's box editor keeps 5); `smallest`, the shortest side of
  * a box as a fraction of the picture (about 20 pixels at 1024, where a cell of the model is 16); `prompt`, the
  * characters the engine takes for a whole prompt (runner/families/moss.json), which a built layout must not pass.
@@ -342,7 +342,7 @@ export function drawnBox(from, to, frame) {
 /**
  * (0.6.477) Whether boxes can go to the model, and as what: `{ prompt, length, reason }`. Without a box, the prompt as
  * it is written, no reason. With boxes, the layout layoutPrompt makes and its length in UTF-16 units, as the server
- * counts it (moodix-models/workflows/regles.rs: the Studio never sends what the server refuses); or, with
+ * counts it (axolithe-models/workflows/regles.rs: the Studio never sends what the server refuses); or, with
  * `prompt` null, why it cannot go: the first box unfinished (its words before its description, as its window asks
  * them), no prompt, a size the model does not take, or a layout longer than LAYOUT_LIMITS.prompt (its `length` then
  * says by how much: layoutTooLong).

@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-export const IMAGES = join(process.env.MOODIX_MAQUETTE || 'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface', 'page', 'images');
+export const IMAGES = join(process.env.AXOLITHE_MAQUETTE || 'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface', 'page', 'images');
 /** Numéro, image, largeur, hauteur, mots, favori ou avis (la maquette, page/lieux.js). */
 const PRISES = [
   [12, 'aurore', 1152, 768, 'Le phare tout petit sous une immense aurore, longue pose, ciel vert et violet.', { favorite: true }],

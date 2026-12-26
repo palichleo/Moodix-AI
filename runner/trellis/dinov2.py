@@ -5,7 +5,7 @@
 #
 # Taken from DINOv2 (https://github.com/facebookresearch/dinov2, commit 7764ea0): dinov2/models/
 # vision_transformer.py, dinov2/layers/{attention,block,mlp,layer_scale,patch_embed}.py and dinov2/hub/backbones.py.
-# Changed for Moodix (30/11/2026): the ViT-L/14 with 4 registers alone (what TRELLIS reads an image with), for
+# Changed for Axolithe (30/11/2026): the ViT-L/14 with 4 registers alone (what TRELLIS reads an image with), for
 # images of 518 × 518 (no interpolation of the positions), in inference: no xformers, no nested tensors, no drop
 # path, no masks, no weight initialisation, no chunked blocks; built without memory and laid on the card from
 # the file (`load`); the files are put together.

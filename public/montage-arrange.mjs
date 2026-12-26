@@ -3,7 +3,7 @@
  * the user writes a request in the Bobine (« crée une vidéo sur le thème de l’espace », « invente la
  * suite »), a chat model is asked apart from the chat and answers a plan, an `Arrangement`, in JSON:
  *   { say, fill: [{ block, text }], add: [{ text, seconds, link, start, end } | { take, seconds }] }
- * The server reads that plan (moodix-agent, passages/arrangeur). Here it is laid on the bobine:
+ * The server reads that plan (axolithe-agent, passages/arrangeur). Here it is laid on the bobine:
  * takes to create added after its end, each against the one before it, the takes of the project it
  * names laid as they are, and the text of the takes to create that have none written. Nothing the user
  * laid is taken out, moved or changed. Every repair is said in a sentence, in the words of the screen

@@ -1,5 +1,5 @@
 /**
- * Les messages en attente : ce que vous écrivez pendant que Moodix répond attend au serveur, et part avant la prochaine
+ * Les messages en attente : ce que vous écrivez pendant qu'Axolithe répond attend au serveur, et part avant la prochaine
  * réponse du modèle, même en plein travail. Chacun est une bulle grise au bout du fil. Modifier le reprend dans la
  * saisie, Retirer l'enlève. Parti au modèle, il rejoint la conversation ; la réponse interrompue par vous, il revient
  * dans la saisie (`rendre`).
@@ -20,7 +20,7 @@ export function texteDe(message) {
 }
 /**
  * Des messages en attente partis pendant le travail rejoignent la conversation, dans `hote` (`dire(texte)` les y dessine,
- * au bout). Moodix n'a encore rien gardé dans son bloc `view` : au-dessus de lui. Sinon (`coupe`), dessous, et ce qu'il
+ * au bout). Axolithe n'a encore rien gardé dans son bloc `view` : au-dessus de lui. Sinon (`coupe`), dessous, et ce qu'il
  * écrit ensuite va sous eux : un bloc neuf, que `suivant()` fait, rendu.
  */
 export function poserLesLivres(hote, { view, arrivees, coupe }, dire, suivant) {

@@ -119,7 +119,7 @@ const scenes = {
     await a.clic('#bobine-view .montage-piece.is-todo');
     await a.pause(900);
   },
-  // Moodix propose une vidéo depuis le Chat, ouverte dans le Studio : tout y est réglé, « Refuser » et « Créer » en couleur.
+  // Axolithe propose une vidéo depuis le Chat, ouverte dans le Studio : tout y est réglé, « Refuser » et « Créer » en couleur.
   'l-propose': async a => {
     await studio(a, { prompt: '' });
     await a.clic('#chat-open');

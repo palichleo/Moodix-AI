@@ -57,7 +57,7 @@ export function resteDit(ms) {
 }
 /** Ce qui retient la lecture, en peu de mots, et ce que sa bulle ajoute. */
 const RETENUE = {
-  reponse: ['attend son tour', 'Moodix fait autre chose d’abord.'],
+  reponse: ['attend son tour', 'Axolithe fait autre chose d’abord.'],
   creation: ['attend la création', ''],
   modele: ['attend le modèle', 'Il est fermé. « Reprendre » l’ouvre.'],
   service: ['attend l’autre modèle', 'Vos fichiers ne partent pas chez celui-ci.'],

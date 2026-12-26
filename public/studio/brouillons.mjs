@@ -18,7 +18,7 @@ export function brouillons(studio) {
     arrivee: null, // ce que le modèle en main montrait en arrivant
     prompt: '',
     before: null, // what was typed before « Enrichir le prompt », to come back to
-    ecrit: null, // le dernier texte que Moodix AI a mis dans le prompt : tel quel, il n'est pas de l'utilisateur
+    ecrit: null, // le dernier texte qu'Axolithe a mis dans le prompt : tel quel, il n'est pas de l'utilisateur
     styles: [],
     shelved: {}, // the LoRAs of the other families of models, for the way back
     workflowLoras: {}, // per workflow, its own LoRAs: { id: { on, strength } }
@@ -47,8 +47,8 @@ export function brouillons(studio) {
     layout: false,
   });
   const drafts = Object.fromEntries(MODES.map(item => [item.id, blank()]));
-  /** Moodix AI écrit le prompt : celui de l'utilisateur, et non un texte qu'elle y avait mis, reste à un clic (enrichRow). */
-  const parMoodix = (draft, texte, avant = draft.prompt) => {
+  /** Axolithe écrit le prompt : celui de l'utilisateur, et non un texte qu'elle y avait mis, reste à un clic (enrichRow). */
+  const parAxolithe = (draft, texte, avant = draft.prompt) => {
     if (draft.before === null || avant !== draft.ecrit) draft.before = avant;
     draft.prompt = draft.ecrit = texte;
   };
@@ -68,7 +68,7 @@ export function brouillons(studio) {
     avant.startsWith(`${etat.draftsEpoch}:${etat.mode}:`) ? 'une autre prise est dans le panneau.' : 'la conversation ou le mode a changé entre-temps.';
   /**
    * (0.6.102) Whether a part of a workflow (a setting by its key, `lora:<id>`, `profiles`: changedParts
-   * in moodix-models/workflows/mod.rs) was changed in Paramètres › Workflows after `time` (of a take, of a
+   * in axolithe-models/workflows/mod.rs) was changed in Paramètres › Workflows after `time` (of a take, of a
    * saving « Enregistrer »): the Studio then takes it as the workflow has it now, the rest as it was
    * (« le plus récent des deux »).
    */
@@ -169,7 +169,7 @@ export function brouillons(studio) {
     else render();
   }
   return {
-    leftDrafts, lastSeen, kept, blank, drafts, parMoodix, ecritDans, ecrits, tenu, partie, changedSince, forget,
+    leftDrafts, lastSeen, kept, blank, drafts, parAxolithe, ecritDans, ecrits, tenu, partie, changedSince, forget,
     laissee, rendre, conversationChanged,
   };
 }

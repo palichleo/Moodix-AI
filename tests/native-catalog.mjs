@@ -16,7 +16,7 @@ test('every file of a shipped workflow has its source: a missing one offers its 
   assert.deepEqual(missing, []);
 });
 
-test('(0.6.506) a folder Moodix downloads lands with what its component reads at its root', async () => {
+test('(0.6.506) a folder Axolithe downloads lands with what its component reads at its root', async () => {
   const { readFile: read, readdir: list } = await import('node:fs/promises');
   const { families } = await import('./fixtures/contrats.mjs');
   const folder = new URL('../runner/workflows/', import.meta.url);

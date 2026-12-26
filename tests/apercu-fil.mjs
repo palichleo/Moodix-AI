@@ -106,7 +106,7 @@ test('arrêtée, elle le dit et se rouvre ; pas vérifiée, elle s’ouvre quand
   assert.equal(a.blocs()[0].querySelector('.creation-image').disabled, true);
   leBouton(a.blocs()[0], 'Rouvrir').onclick();
   assert.deepEqual(a.ouvertes, [[1, { rouvrir: true }]]);
-  a.maquettes.dire([montree('un', 1, 1, { defauts: undefined, erreur: 'Pas vérifiée : aucune page de Moodix n’était ouverte.' })], false);
+  a.maquettes.dire([montree('un', 1, 1, { defauts: undefined, erreur: 'Pas vérifiée : aucune page d’Axolithe n’était ouverte.' })], false);
   await attendre();
   assert.match(a.blocs()[0].textContent, /Pas vérifiée/);
   assert.doesNotMatch(a.blocs()[0].textContent, /sans fin/);
@@ -146,7 +146,7 @@ test('aucune erreur écrite pour le modèle ne se montre telle quelle', () => {
 
 test('la trace d’une réponse donne ses maquettes, et elles se remettent à leur place à la relecture', async t => {
   const a = reponse(t, [version(1, 1)]),
-    trace = traceDeReponse({ nom: 'Moodix', outils: { maquettes: a.maquettes.dire } });
+    trace = traceDeReponse({ nom: 'Axolithe', outils: { maquettes: a.maquettes.dire } });
   trace.relire({ bilan: null, pensees: [], etapes: [{ genre: 'lit', resume: 'x', ms: 1, appel: 'zero' }, montree('un', 1, 1)] });
   await attendre();
   assert.equal(a.blocs().length, 1);
@@ -181,7 +181,7 @@ test('la vue suit qui regarde la dernière version, ou celle du fichier après u
     suivie = (regardee, plus = {}) => versionASuivre({ avant, apres, regardee, fichier: celleDuFichier(plus.avant ?? avant), ...plus })?.numero ?? null;
   assert.equal(suivie(3), 4);
   assert.equal(suivie(1), null, 'une ancienne reste à l’écran');
-  // Revenu à la version 1, puis changé par Moodix sans être encore montré : c'est toujours elle qu'il suit.
+  // Revenu à la version 1, puis changé par Axolithe sans être encore montré : c'est toujours elle qu'il suit.
   const revenu = [version(3, 3), version(2, 2), version(1, 1, { actuelle: true })],
     change = [version(3, 3), version(2, 2), version(1, 1)];
   assert.equal(suivie(1, { avant: revenu }), 4);
@@ -316,7 +316,7 @@ test('d’une version à la suivante, on reste où l’on en était ; la page re
   assert.equal(ouverteAvant('c1'), null);
   assert.equal(reprise.arriver(prise(3), true), null);
   assert.equal(reprise.ecran(prise(3), ecrans).id, 'telephone');
-  garde.set('moodix.maquette', '{');
+  garde.set('axolithe.maquette', '{');
   assert.equal(ouverteAvant('c1'), null);
 });
 

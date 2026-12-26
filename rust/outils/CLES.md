@@ -1,7 +1,7 @@
 # La clé qui signe les mises à jour, et comment publier
 
-Chaque Moodix installé ne prend une mise à jour que si son manifeste (`canal.json`) est signé par une clé dont il
-connaît la partie publique (`rust/crates/moodix-setup/cle-publique.txt`, compilée dans le programme). La partie
+Chaque Axolithe installé ne prend une mise à jour que si son manifeste (`canal.json`) est signé par une clé dont il
+connaît la partie publique (`rust/crates/axolithe-setup/cle-publique.txt`, compilée dans le programme). La partie
 privée signe ; elle ne doit jamais entrer dans git, ni dans GitHub, ni dans un message.
 
 **Si la clé privée est perdue**, les copies installées ne prennent plus aucune mise à jour : il faudra réinstaller
@@ -14,10 +14,10 @@ de cet ordinateur pour l'une, et rien d'autre.
 node rust/outils/publier.mjs cle
 ```
 
-Elle est écrite dans `moodix-signature.cle`, dans le dossier `.moodix` de l'utilisateur ; sa moitié publique s'ajoute toute
-seule à `rust/crates/moodix-setup/cle-publique.txt`. Une clé qui existe n'est jamais remplacée. Puis :
+Elle est écrite dans `axolithe-signature.cle`, dans le dossier `.axolithe` de l'utilisateur (une clé déjà créée sous
+l'ancien nom du programme reste où elle est : elle est lue là aussi) ; sa moitié publique s'ajoute toute seule à `rust/crates/axolithe-setup/cle-publique.txt`. Une clé qui existe n'est jamais remplacée. Puis :
 
-1. copier `moodix-signature.cle` sur une clé USB rangée, ou dans un gestionnaire de mots de passe ;
+1. copier `axolithe-signature.cle` sur une clé USB rangée, ou dans un gestionnaire de mots de passe ;
 2. enregistrer `cle-publique.txt` (git commit) : les versions fabriquées ensuite la connaissent. Une copie installée avant ne
    la connaît pas : elle se met à jour une dernière fois avec l'installeur.
 
@@ -25,7 +25,7 @@ seule à `rust/crates/moodix-setup/cle-publique.txt`. Une clé qui existe n'est 
 
 1. Envoyer la branche `moodix-rust` : GitHub y joue tous les essais sur sa machine Windows (`essais-windows.yml`). Attendre
    qu'ils passent. Un raté s'y lit dans les annotations, et ne coûte pas un numéro de version.
-2. La première fois, ou après un gros changement : la répétition. Chez GitHub, « Actions », « Publier Moodix pour Windows »,
+2. La première fois, ou après un gros changement : la répétition. Chez GitHub, « Actions », « Publier Axolithe pour Windows »,
    « Run workflow » avec la version. Tout se fabrique et s'essaie, rien n'est publié.
 3. `node rust/outils/publier.mjs version` dit la version et les deux commandes de la balise. La balise envoyée, GitHub essaie,
    fabrique, installe et ouvre l'installeur fini (`verifier-installeur.mjs`), puis publie la version, avec sa page
@@ -39,7 +39,7 @@ seule à `rust/crates/moodix-setup/cle-publique.txt`. Une clé qui existe n'est 
 La branche `canal` ne tient que `stable/canal.json` et sa signature. Son numéro avance d'un à chaque fois : une copie refuse
 un manifeste plus ancien que le dernier qu'elle a vu, même bien signé.
 
-Trois systèmes d'un coup : le modèle `rust/outils/installeur-github.yml`, et `moodix-publier canal` avec un `--paquet` par
+Trois systèmes d'un coup : le modèle `rust/outils/installeur-github.yml`, et `axolithe-publier canal` avec un `--paquet` par
 système.
 
 Une copie installée ne revient jamais en arrière : une version égale ou plus ancienne que la sienne n'est pas
@@ -54,4 +54,4 @@ l'ancienne, attendre que les copies l'aient prise, puis signer avec la nouvelle 
 
 Aucune vraie clé n'y sert : ils en fabriquent une à la volée (toute la chaîne : `node rust/outils/essai-publication.mjs` ;
 la branche `main` seule, sur un dépôt fabriqué : `node --test tests/publier.mjs`). Un programme compilé sans optimisation (jamais
-distribué) prend aussi la clé publique de `MOODIX_CLE_PUBLIQUE_ESSAI` ; un programme de publication l'ignore.
+distribué) prend aussi la clé publique d'`AXOLITHE_CLE_PUBLIQUE_ESSAI` ; un programme de publication l'ignore.

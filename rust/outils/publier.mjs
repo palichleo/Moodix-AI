@@ -1,11 +1,12 @@
-// Publier une version de Moodix, en trois commandes (rust/outils/CLES.md) :
+// Publier une version d'Axolithe, en trois commandes (rust/outils/CLES.md) :
 //
 //   node rust/outils/publier.mjs cle              une seule fois : la clé qui signe les mises à jour
 //   node rust/outils/publier.mjs version          la version à publier, et la balise à envoyer
 //   node rust/outils/publier.mjs notes 0.7.165    le texte de sa page chez GitHub (la fabrication le fait seule)
 //   node rust/outils/publier.mjs signer 0.7.165   une fois la version publiée chez GitHub : les copies installées la prennent
 //
-// La clé privée reste sur cet ordinateur (`~/.moodix/moodix-signature.cle`, ou `--cle <fichier>`) : jamais dans git, chez
+// La clé privée reste sur cet ordinateur (`~/.axolithe/axolithe-signature.cle`, sinon le même fichier sous l'ancien nom du
+// programme, ou `--cle <fichier>`) : jamais dans git, chez
 // GitHub ni dans un message. « signer » relit les fichiers publiés tels que tout le monde les télécharge, signe leur
 // description, et l'envoie seule sur la branche `canal`, que les copies installées lisent. Puis `main`, la page d'accueil
 // chez GitHub, avance jusqu'à la balise de la version, par une avance simple, jamais forcée. Les fichiers de travail et les
@@ -18,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { avant } from '../../public/ancien-nom.mjs';
 
 const rust = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   depot = resolve(rust, '..'),
@@ -26,21 +28,24 @@ const rust = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
 const [quoi, ...suite] = process.argv.slice(2);
 const option = (nom, sinon) => (suite.includes(nom) ? suite.splice(suite.indexOf(nom), 2)[1] : sinon),
   drapeau = nom => suite.includes(nom) && Boolean(suite.splice(suite.indexOf(nom), 1));
-const cle = resolve(option('--cle', join(homedir(), '.moodix', 'moodix-signature.cle'))),
+const CLE = join('.axolithe', 'axolithe-signature.cle'),
+  // Celle d'une version d'avant sert toujours : elle ne se refait pas.
+  places = [CLE, avant(CLE)].map(place => join(homedir(), place));
+const cle = resolve(option('--cle', places.find(place => existsSync(place)) ?? places[0])),
   // Les essais publient ailleurs : une autre adresse des fichiers, un autre dépôt.
   adresse = option('--adresse', 'https://github.com/palichleo/Moodix-AI/releases/download'),
   distant = option('--distant', 'origin'),
-  PUBLIQUE = option('--publique', join(rust, 'crates', 'moodix-setup', 'cle-publique.txt')),
+  PUBLIQUE = option('--publique', join(rust, 'crates', 'axolithe-setup', 'cle-publique.txt')),
   dossierDesNotes = option('--dossier', join(process.env.CARGO_TARGET_DIR || join(rust, 'target'), 'paquet')),
   sansEnvoi = drapeau('--sans-envoi');
 const travail = option('--depot', depot);
 const git = (args, options = {}) => execFileSync('git', args, { cwd: travail, encoding: 'utf8', ...options }).trim();
 
-/** L'outil de signature, compilé d'abord. Le profil livré : il ne connaît que les clés du dépôt. (`MOODIX_PUBLIER` : un
+/** L'outil de signature, compilé d'abord. Le profil livré : il ne connaît que les clés du dépôt. (`AXOLITHE_PUBLIER` : un
     outil déjà compilé, pour les essais.) */
 function outil(...args) {
-  const essai = process.env.MOODIX_PUBLIER;
-  const fait = essai ? spawnSync(essai, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }) : spawnSync('cargo', ['run', '--quiet', '--locked', '--release', '-p', 'moodix-setup', '--no-default-features', '--bin', 'moodix-publier', '--', ...args], { cwd: rust, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  const essai = process.env.AXOLITHE_PUBLIER;
+  const fait = essai ? spawnSync(essai, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }) : spawnSync('cargo', ['run', '--quiet', '--locked', '--release', '-p', 'axolithe-setup', '--no-default-features', '--bin', 'axolithe-publier', '--', ...args], { cwd: rust, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
   if (fait.status !== 0) throw new Error('L’outil de signature a refusé (sa raison est au-dessus).');
   return fait.stdout.trim();
 }
@@ -57,7 +62,7 @@ function creerLaCle() {
 La clé est créée : ${cle}
 1. Copiez ce fichier sur une clé USB que vous rangez, ou dans votre gestionnaire de mots de passe. Perdu, plus aucune
    copie installée ne se mettrait à jour toute seule. Ne l'envoyez à personne.
-2. Sa moitié publique est ajoutée à rust/crates/moodix-setup/cle-publique.txt : elle est à enregistrer (git commit).
+2. Sa moitié publique est ajoutée à rust/crates/axolithe-setup/cle-publique.txt : elle est à enregistrer (git commit).
    Les installeurs fabriqués ensuite la connaissent.`);
 }
 
@@ -88,18 +93,18 @@ function enPlace() {
 
 /** La page de la version chez GitHub : notes-de-version.md, avec les noms, la taille et l'empreinte des fichiers de `dossier`. */
 function notes(version, dossier) {
-  const installeur = `Installer-Moodix-${version}-windows-x86_64.exe`,
+  const installeur = `Installer-Axolithe-${version}-windows-x86_64.exe`,
     octets = readFileSync(join(dossier, installeur)),
     signee = readFileSync(PUBLIQUE, 'utf8').split('\n').some(ligne => /^[0-9a-f]{64}$/.test(ligne.trim()));
   const mots = {
     installeur,
-    paquet: `moodix-${version}-windows-x86_64.zip`,
+    paquet: `axolithe-${version}-windows-x86_64.zip`,
     taille: `${Math.round(octets.length / 2 ** 20)} Mo`,
     empreinte: createHash('sha256').update(octets).digest('hex'),
     readme: 'https://github.com/palichleo/Moodix-AI#readme',
     // Sans la clé de signature, cette version n'acceptera aucune mise à jour : c'est dit.
     'mises-a-jour': signee
-      ? 'Ensuite, Moodix se met à jour tout seul, quand vous le lui dites.'
+      ? 'Ensuite, Axolithe se met à jour tout seul, quand vous le lui dites.'
       : 'Cette version ne se met pas encore à jour toute seule : pour passer à la suivante, vous lancerez son installeur. Tout ce que vous aurez fait restera.',
   };
   return readFileSync(join(rust, 'outils', 'notes-de-version.md'), 'utf8').replace(/\{([a-z-]+)\}/g, (tout, nom) => mots[nom] ?? tout);
@@ -141,10 +146,10 @@ async function signer(version) {
   if (!existsSync(cle)) throw new Error(`Pas de clé dans ${cle} : « node rust/outils/publier.mjs cle » la crée, une seule fois.`);
   const { commit, manifeste } = enPlace();
   if (manifeste && !plusRecente(version, manifeste.version)) throw new Error(`Les copies installées ont déjà la ${manifeste.version} : une mise à jour ne recule jamais.`);
-  const ici = mkdtempSync(join(tmpdir(), 'moodix-publier-'));
+  const ici = mkdtempSync(join(tmpdir(), 'axolithe-publier-'));
   try {
-    const paquet = `moodix-${version}-windows-x86_64.zip`,
-      installeur = `Installer-Moodix-${version}-windows-x86_64.exe`,
+    const paquet = `axolithe-${version}-windows-x86_64.zip`,
+      installeur = `Installer-Axolithe-${version}-windows-x86_64.exe`,
       dossier = `${adresse}/v${version}`;
     for (const nom of [paquet, installeur]) console.log(`${nom} : ${await telecharger(`${dossier}/${nom}`, join(ici, nom))}`);
     const sortie = join(ici, 'canal');
@@ -159,9 +164,9 @@ async function signer(version) {
       git(['update-index', '--add', '--cacheinfo', `100644,${objet},stable/${nom}`], { env });
     }
     const arbre = git(['write-tree'], { env }),
-      neuf = git(['commit-tree', arbre, ...(commit ? ['-p', commit] : []), '-m', `Moodix ${version}`]);
+      neuf = git(['commit-tree', arbre, ...(commit ? ['-p', commit] : []), '-m', `Axolithe ${version}`]);
     git(['push', distant, `${neuf}:refs/heads/${BRANCHE}`], { stdio: ['ignore', 'pipe', 'inherit'] });
-    console.log(`Fait : les copies installées verront Moodix ${version} dans les cinq minutes.`);
+    console.log(`Fait : les copies installées verront Axolithe ${version} dans les cinq minutes.`);
     avancerMain(version);
   } finally {
     rmSync(ici, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -172,7 +177,7 @@ try {
   if (quoi === 'cle') creerLaCle();
   else if (quoi === 'version') {
     const version = prochaine();
-    console.log(`Moodix ${version}\n\n  git tag v${version}\n  git push origin v${version}`);
+    console.log(`Axolithe ${version}\n\n  git tag v${version}\n  git push origin v${version}`);
   } else if (quoi === 'notes') process.stdout.write(notes(suite[0], resolve(dossierDesNotes)));
   else if (quoi === 'signer') await signer(suite[0]);
   else throw new Error('cle, version, notes ou signer (rust/outils/CLES.md)');

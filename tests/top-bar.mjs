@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { vues } from '../public/fenetre/vues.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 
 // The top bar of « Salle obscure » (0.6.0), which takes the place of the sidebar (sidebar-rows.mjs
 // before): what those tests checked of the places, the library and the model, now on the top bar.

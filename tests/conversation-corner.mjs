@@ -1,4 +1,4 @@
-// (0.6.602, l'atelier, étape 2) What the ball of Moodix AI says, the words of its input, the dictation sent and the
+// (0.6.602, l'atelier, étape 2) What the ball of Axolithe says, the words of its input, the dictation sent and the
 // chips of a message (public/conversation-corner.mjs). The ball and the small chat: tests/boule.mjs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -14,7 +14,7 @@ import {
   sameLook,
 } from '../public/conversation-corner.mjs';
 
-test('the pill says what Moodix AI does, composed from the page: rest, working, waiting, question, failed, done', () => {
+test('the pill says what Axolithe does, composed from the page: rest, working, waiting, question, failed, done', () => {
   const now = 10_000;
   assert.deepEqual(pillView({ title: 'space tiktok1', now }), { state: 'rest', text: 'space tiktok1', fraction: null });
   assert.equal(pillView({ now }).text, 'Nouvelle conversation');
@@ -23,15 +23,15 @@ test('the pill says what Moodix AI does, composed from the page: rest, working, 
     text: 'Génération',
     fraction: 0.4,
   });
-  assert.deepEqual(pillView({ title: 'x', now, answering: true, step: 'Moodix AI répond' }), {
+  assert.deepEqual(pillView({ title: 'x', now, answering: true, step: 'Axolithe répond' }), {
     state: 'working',
-    text: 'Moodix AI répond',
+    text: 'Axolithe répond',
     fraction: null,
   });
   assert.equal(pillView({ now, activity: { proposing: { words: 'un film de 1:30' } } }).text, 'À valider : un film de 1:30');
   assert.equal(pillView({ now, activity: { proposing: { question: 'Quel ciel ?', take: 184 } } }).text, 'Une question sur la 184');
   assert.equal(pillView({ now, activity: { proposing: { question: 'Quel ciel ?' } } }).state, 'question');
-  // Une demande dans le fil : ses mots, avant ce que Moodix est en train d'écrire.
+  // Une demande dans le fil : ses mots, avant ce qu'Axolithe est en train d'écrire.
   assert.deepEqual(pillView({ now, answering: true, asks: 'Autoriser cette commande ?' }), { state: 'waiting', text: 'Autoriser cette commande ?', fraction: null });
   const failed = { failure: { text: 'Le modèle n’a pas pu être chargé.', take: 71 } };
   assert.deepEqual(pillView({ now, activity: failed }), {
@@ -56,8 +56,8 @@ test('the pill says what Moodix AI does, composed from the page: rest, working, 
 
 test('the words of the input follow what is looked at (planche Invites)', () => {
   // (21/12, décision 17) Nothing looked at on the screen: the words of the maquette of the ball, in every page.
-  assert.equal(lookedWords(null, 'library'), 'Écrivez à Moodix…');
-  assert.equal(lookedWords(null, 'studio'), 'Écrivez à Moodix…');
+  assert.equal(lookedWords(null, 'library'), 'Écrivez à Axolithe…');
+  assert.equal(lookedWords(null, 'studio'), 'Écrivez à Axolithe…');
   assert.equal(lookedWords({ media: 'image', take: 183 }), 'Et l’image 183 ?');
   assert.equal(lookedWords({ media: 'video', take: 65 }), 'Et la vidéo 65 ?');
   assert.equal(lookedWords({ media: 'audio', take: 97 }), 'Et le son 97 ?');

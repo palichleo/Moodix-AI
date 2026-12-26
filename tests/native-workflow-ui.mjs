@@ -209,12 +209,12 @@ test('private setup progress refreshes without overwriting unsaved settings or b
 test('the folder of the models not found is said over its field, in the place of its words, which come back with it', async t => {
   const f = await setup(t),
     line = f.$('generation-models-dir-said');
-  line.textContent = 'Moodix y cherche tous vos modèles';
+  line.textContent = 'Axolithe y cherche tous vos modèles';
   const ui = setupNativeWorkflows({ api: f.api, state: {}, node: f.node, notice() {} });
   ui.modelsFolderMissing('E:\\Modèles');
   assert.equal(line.textContent, 'Dossier des modèles introuvable : E:\\Modèles. Son disque est-il branché ?');
   ui.modelsFolderMissing('');
-  assert.equal(line.textContent, 'Moodix y cherche tous vos modèles');
+  assert.equal(line.textContent, 'Axolithe y cherche tous vos modèles');
 });
 
 test('invalid server save preserves editor and last valid workflow', async t => {
@@ -231,7 +231,7 @@ test('invalid server save preserves editor and last valid workflow', async t => 
 
 test('settings read native generation values and descriptions come from workflow records', async t => {
   const f = await setup(t);
-  // (21/12) Ce que Moodix AI lance seul n'est plus envoyé d'ici : le serveur garde ce qu'il a.
+  // (21/12) Ce qu'Axolithe lance seul n'est plus envoyé d'ici : le serveur garde ce qu'il a.
   assert.deepEqual(f.ui.values(), {
     enabled: true,
     pythonPath: '',
@@ -324,9 +324,9 @@ for (const later of [undefined, { settings: false }])
 test('every static control used during settings initialization exists in the shipped HTML', async t => {
   const f = await setup(t);
   assert.ok(f.ui);
-  // (0.6.664) Génération in the groups of the maquette. (21/12) « Ce que Moodix AI lance seul » l'a quittée pour les
-  // Autorisations de Moodix AI, avec la ligne « Une création cloud ».
-  assert.doesNotMatch(html, /data-settings-section="Ce que Moodix AI lance seul"|id="generation-auto|id="generation-cloud"/);
+  // (0.6.664) Génération in the groups of the maquette. (21/12) « Ce qu'Axolithe lance seul » l'a quittée pour les
+  // Autorisations d'Axolithe, avec la ligne « Une création cloud ».
+  assert.doesNotMatch(html, /data-settings-section="Ce qu’Axolithe lance seul"|id="generation-auto|id="generation-cloud"/);
   assert.match(html, /class="settings-block workflow-settings models-page" data-settings-section="Modèles"/);
   // (0.6.119) The page « Création »: its tab, no word of help, the buttons of before never shown,
   // and at its foot « Fichiers »: the folder of the models and the token.
@@ -369,8 +369,8 @@ test('Krea 2 is created by Atelier’s engine: its tokenizer is asked for, and p
 
 // ----------------------------------------------------------------------------- (0.6.680-0.6.683) Paramètres › Modèles
 // The table of the usages and the page of a model (public/models-ui.mjs, maquette du 05/12). Every action of the list
-// of before (0.6.119-0.6.509) is in the page of its model: « Proposé à Moodix AI », its download and its licence, its
-// account, its versions and « Utiliser », « Rétablir les réglages de Moodix », « Réafficher les modèles retirés ».
+// of before (0.6.119-0.6.509) is in the page of its model: « Proposé à Axolithe », its download and its licence, its
+// account, its versions and « Utiliser », « Rétablir les réglages d'Axolithe », « Réafficher les modèles retirés ».
 const GIGA = 1024 ** 3;
 // (`under`, every element under a root, is the one of the tests of the page of a model, further down.)
 const find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
@@ -381,8 +381,8 @@ const entry = (id, name, usages, more = {}) => ({
   name,
   where: 'local',
   media: 'image',
-  description: `${name} : ce que Moodix AI lit.`,
-  original: `${name} : ce que Moodix AI lit.`,
+  description: `${name} : ce qu’Axolithe lit.`,
+  original: `${name} : ce qu’Axolithe lit.`,
   words: null,
   ready: true,
   reason: '',
@@ -430,7 +430,7 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
       f.calls.push({ route, body: structuredClone(body) });
       const row = f.table.usages.find(item => item.id === body.usage),
         before = row.default.id;
-      row.default = body.model ? { id: body.model, explicit: true } : { id: row.moodix ?? before, explicit: false };
+      row.default = body.model ? { id: body.model, explicit: true } : { id: row.axolithe ?? before, explicit: false };
       row.also = [...new Set([before, ...row.also])].filter(id => id !== row.default.id);
       return Response.json(f.table);
     }
@@ -565,15 +565,15 @@ test('the table: a row a usage, its model by default and the others, each a chip
     [['krea', 'Créer, modifier'], ['moss', 'Créer'], ['qwen', 'Modifier']],
   );
   assert.doesNotMatch(words(f.$('workflow-list')).join(' '), /[Cc]loud|en ligne/);
-  // The default is full, said Moodix's; a model not offered to Moodix AI is greyed, and says why.
-  assert.deepEqual([f.chip('image', 'Krea 2').dataset.default, f.chip('image', 'Krea 2').title], ['moodix', 'Par défaut · choix de Moodix']);
+  // The default is full, said Axolithe's; a model not offered to Axolithe is greyed, and says why.
+  assert.deepEqual([f.chip('image', 'Krea 2').dataset.default, f.chip('image', 'Krea 2').title], ['axolithe', 'Par défaut · choix d’Axolithe']);
   assert.deepEqual(
     [f.chip('image', 'MOSS Image').dataset.held, f.chip('image', 'MOSS Image').title],
-    ['true', 'Pas proposé à Moodix AI : il reste dans le Studio.'],
+    ['true', 'Pas proposé à Axolithe : il reste dans le Studio.'],
   );
   // « LTX 2.5 » in the row « Changer d’angle »: its whole name under the pointer; the usages of the Studio alone say it.
   assert.match(f.chip('camera', 'LTX 2.5').title, /^Changer d’angle \(LTX 2\.5\)/);
-  assert.equal(find(f.row('camera'), 'mx-usage')[0].title, 'Dans le Studio seulement : Moodix AI ne le fait pas.');
+  assert.equal(find(f.row('camera'), 'mx-usage')[0].title, 'Dans le Studio seulement : Axolithe ne le fait pas.');
   assert.deepEqual([f.row('object').dataset.off, find(f.row('object'), 'mx-usage')[0].title], ['true', 'Aucun modèle ne le fait ici.']);
   // A chip is a button: it opens the page of its model, « ‹ Modèles » before its name.
   const chip = f.chip('image_edit', 'Krea 2');
@@ -592,7 +592,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
   assert.equal(f.chip('image_edit', 'Krea 2').focused, true);
 });
 
-test('the chevron of a row lists the models that do it; one chosen is the default, « Choix de Moodix » gives it back', async t => {
+test('the chevron of a row lists the models that do it; one chosen is the default, « Choix d’Axolithe » gives it back', async t => {
   const base = await setup(t);
   const table = {
     usages: [usage('image', 'Créer une image', 'krea', ['moss']), usage('image_edit', 'Retoucher une image', 'qwen', ['krea'])],
@@ -616,13 +616,13 @@ test('the chevron of a row lists the models that do it; one chosen is the defaul
   assert.match(f.chip('image', 'MOSS Image').title, /choisi par vous/);
   const again = choices('image'),
     back = again.at(-1);
-  assert.equal(words(back)[0], 'Choix de Moodix');
+  assert.equal(words(back)[0], 'Choix d’Axolithe');
   await back.onclick();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image', model: null });
 });
 
-test('the page of a model: « Proposé à Moodix AI » first, its words, what it is for, « Prendre par défaut » (0.6.682)', async t => {
+test('the page of a model: « Proposé à Axolithe » first, its words, what it is for, « Prendre par défaut » (0.6.682)', async t => {
   const base = await setup(t);
   const table = {
     usages: [usage('image', 'Créer une image', 'krea', ['moss']), usage('image_edit', 'Retoucher une image', 'qwen', ['krea'])],
@@ -642,12 +642,12 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   });
   f.chip('image', 'Krea 2').onclick();
   const body = f.body();
-  // Its blocks, in the order of the maquette: what it is used for, Moodix AI, its starting settings, its files.
+  // Its blocks, in the order of the maquette: what it is used for, Axolithe, its starting settings, its files.
   assert.deepEqual(body.children.map(item => item.className), ['mx-group', 'mx-group mx-offer', 'mx-group mx-starting', 'mx-group']);
-  assert.deepEqual(find(body, 'mx-group-title').map(item => item.textContent), ['Il sert à', 'Moodix AI', 'Ses réglages de départ', 'Ses fichiers']);
-  // « Proposé à Moodix AI »: on, a switch the keys reach, saved at once (each workflow of the model, as before).
+  assert.deepEqual(find(body, 'mx-group-title').map(item => item.textContent), ['Il sert à', 'Axolithe', 'Ses réglages de départ', 'Ses fichiers']);
+  // « Proposé à Axolithe »: on, a switch the keys reach, saved at once (each workflow of the model, as before).
   const box = () => f.$('model-offered');
-  assert.deepEqual([box().type, box().checked, box().attributes.role, box().attributes['aria-label']], ['checkbox', true, 'switch', 'Proposer Krea 2 à Moodix AI']);
+  assert.deepEqual([box().type, box().checked, box().attributes.role, box().attributes['aria-label']], ['checkbox', true, 'switch', 'Proposer Krea 2 à Axolithe']);
   box().checked = false;
   await box().onchange();
   assert.deepEqual(
@@ -661,9 +661,9 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   assert.equal(box().checked, false);
   assert.match(f.$('model-page-status').textContent, /Composant incompatible/);
   f.failSave = false;
-  // « Quand il le choisit »: the text Moodix AI reads, saved as it is left; « Rétablir » gives its words of origin.
+  // « Quand il le choisit »: the text Axolithe reads, saved as it is left; « Rétablir » gives its words of origin.
   const area = () => f.$('model-when');
-  assert.equal(area().value, 'Krea 2 : ce que Moodix AI lit.');
+  assert.equal(area().value, 'Krea 2 : ce qu’Axolithe lit.');
   assert.equal(find(body, 'mx-reset-words')[0].hidden, true);
   area().value = 'Photos, illustrations.';
   await area().onblur();
@@ -673,11 +673,11 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   assert.match(reset.title, /^Reprendre le texte d’origine : Krea 2/);
   await reset.onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/words').at(-1).body, { model: 'krea', text: null });
-  assert.deepEqual([area().value, reset.hidden], ['Krea 2 : ce que Moodix AI lit.', true]);
-  // « Il sert à » : default of one usage (Moodix's choice), today Qwen-Image-Edit for the other, which it can take.
+  assert.deepEqual([area().value, reset.hidden], ['Krea 2 : ce qu’Axolithe lit.', true]);
+  // « Il sert à » : default of one usage (Axolithe's choice), today Qwen-Image-Edit for the other, which it can take.
   const purposes = () => find(f.body(), 'mx-purpose-line');
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
-    'Créer | Choix de Moodix | Utilisé',
+    'Créer | Choix d’Axolithe | Utilisé',
     'Modifier | Qwen-Image-Edit | L’utiliser',
   ]);
   // What it takes there, under the pointer.
@@ -685,12 +685,12 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   await f.button(purposes()[1], 'L’utiliser').onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').map(call => call.body), [{ usage: 'image_edit', model: 'krea' }]);
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
-    'Créer | Choix de Moodix | Utilisé',
-    'Modifier | Choisi par vous | Utilisé | Rendre à Moodix',
+    'Créer | Choix d’Axolithe | Utilisé',
+    'Modifier | Choisi par vous | Utilisé | Rendre à Axolithe',
   ]);
-  // Given back to Moodix.
-  f.table.usages[1].moodix = 'qwen';
-  await f.button(purposes()[1], 'Rendre à Moodix').onclick();
+  // Given back to Axolithe.
+  f.table.usages[1].axolithe = 'qwen';
+  await f.button(purposes()[1], 'Rendre à Axolithe').onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image_edit', model: null });
   // Its starting settings, set in the page itself: a change is saved as it is made, the window never opens.
   const regs = find(f.body(), 'mx-regs')[0];
@@ -717,7 +717,7 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   assert.deepEqual([read.href, read.target, words(read).join('')], ['https://krea.ai/license', '_blank', 'Lire']);
 });
 
-test('greyed, with why: a model to download first, one this computer cannot run, one Moodix AI never makes', async t => {
+test('greyed, with why: a model to download first, one this computer cannot run, one Axolithe never makes', async t => {
   const base = await setup(t);
   const table = {
     usages: [
@@ -747,7 +747,7 @@ test('greyed, with why: a model to download first, one this computer cannot run,
   assert.match(f.chip('replace', 'SCAIL').title, /Demande une carte NVIDIA\./);
   for (const [chip, why] of [
     [f.chip('replace', 'SCAIL'), 'Demande une carte NVIDIA.'],
-    [f.chip('object', 'TRELLIS'), 'Moodix AI ne fait pas d’objet 3D : il se fait dans le Studio.'],
+    [f.chip('object', 'TRELLIS'), 'Axolithe ne fait pas d’objet 3D : il se fait dans le Studio.'],
   ]) {
     chip.onclick();
     const box = f.$('model-offered'),
@@ -762,10 +762,10 @@ test('greyed, with why: a model to download first, one this computer cannot run,
   await f.ui.refresh();
   f.chip('image', 'MOSS Image').onclick();
   const take = f.button(f.body(), 'L’utiliser');
-  assert.deepEqual([take.disabled, take.dataset.unavailable, take.title], [true, 'true', 'MOSS Image n’est pas proposé à Moodix AI : allumez-le dans sa page d’abord.']);
+  assert.deepEqual([take.disabled, take.dataset.unavailable, take.title], [true, 'true', 'MOSS Image n’est pas proposé à Axolithe : allumez-le dans sa page d’abord.']);
 });
 
-test('« Proposé à Moodix AI » turned twice, or right after a setting of the page: each is kept, none puts the other back', async t => {
+test('« Proposé à Axolithe » turned twice, or right after a setting of the page: each is kept, none puts the other back', async t => {
   const base = await setup(t);
   const f = await modelsPage(t, {
     table: { usages: [usage('image', 'Créer une image', 'krea')], models: [entry('krea', 'Krea 2', ['image'], { offered: false })] },
@@ -848,7 +848,7 @@ test('« Quand il le choisit » typed, then the page drawn again before it is sa
   await saved;
 });
 
-test('its versions in the place of its page: « Utiliser », its own « Proposé à Moodix AI », what it cannot read, and back', async t => {
+test('its versions in the place of its page: « Utiliser », its own « Proposé à Axolithe », what it cannot read, and back', async t => {
   const base = await setup(t);
   const version = (name, file, more = {}) => ({ path: 'D:\\models\\' + file, file, name, format: 'INT8', how: 'direct', bytes: 1, source: 'found', used: false, offered: true, ...more });
   let used = 'ltx-distilled.safetensors';
@@ -884,9 +884,9 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   const files = find(f.body(), 'mx-group').at(-1),
     [versionLine] = find(files, 'mx-line');
   assert.deepEqual(words(versionLine), ['Version', 'Distillé · INT8', 'Utilisée', 'Changer']);
-  // « Rétablir les réglages de Moodix » where its settings were changed, on the line of its settings.
+  // « Rétablir les réglages d'Axolithe » where its settings were changed, on the line of its settings.
   const reset = find(f.body(), 'model-reset')[0];
-  assert.deepEqual([reset.textContent, reset.title], ['Rétablir les réglages de Moodix', 'Rétablir les réglages de Moodix pour LTX 2.5']);
+  assert.deepEqual([reset.textContent, reset.title], ['Rétablir les réglages d’Axolithe', 'Rétablir les réglages d’Axolithe pour LTX 2.5']);
   await reset.onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'generation/reset').map(call => call.body), [{ id: 'ltx' }]);
   // « Changer »: its versions in the place of the page, « ‹ LTX 2.5 » before their title.
@@ -923,7 +923,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   assert.deepEqual(words(cine()).slice(-2), ['Conversion · 25 %', 'Arrêter']);
   await f.button(cine(), 'Arrêter').onclick();
   assert.deepEqual(words(cine()).slice(-1), ['Convertir']);
-  // (0.6.782, retour du 05/12) A version it could make with has « Utiliser » alone: no switch « Proposé à Moodix AI »
+  // (0.6.782, retour du 05/12) A version it could make with has « Utiliser » alone: no switch « Proposé à Axolithe »
   // on its row (0.6.508), no checkbox at all in the list of the versions, and nothing sent for it.
   assert.deepEqual(find(rows()[1], 'history-toggle'), []);
   assert.deepEqual(find(f.body(), 'mx-actions').flatMap(side => side.children).filter(item => item.tagName === 'LABEL' || item.type === 'checkbox'), []);
@@ -994,9 +994,9 @@ test('a model to download: its page downloads it; a licence with conditions is r
     return answer(route, body);
   };
   // On the table: the chip of a model to download is dashed, its size under the pointer.
-  assert.deepEqual([f.chip('image', 'Krea 2').dataset.state, f.chip('image', 'Krea 2').title], ['download', 'Par défaut · choix de Moodix · À télécharger · 4,0 Go']);
+  assert.deepEqual([f.chip('image', 'Krea 2').dataset.state, f.chip('image', 'Krea 2').title], ['download', 'Par défaut · choix d’Axolithe · À télécharger · 4,0 Go']);
   f.chip('image', 'Krea 2').onclick();
-  // Its page: what it lacks first, in the place of « Proposé à Moodix AI ».
+  // Its page: what it lacks first, in the place of « Proposé à Axolithe ».
   const get = () => find(f.body(), 'model-download')[0];
   assert.equal(f.body().children[0].className, 'mx-ai mx-get');
   assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]).slice(0, 2), ['Krea 2 n’est pas encore sur cet ordinateur', '4,0 Go']);
@@ -1023,7 +1023,7 @@ test('a model to download: its page downloads it; a licence with conditions is r
   f.$('model-page-back').onclick();
   f.chip('image', 'Real-ESRGAN').onclick();
   assert.deepEqual(get().children.map(item => item.textContent).filter(Boolean), ['Télécharger · 2,1 Go']);
-  assert.match(get().title, /il manque le moteur de génération de Moodix, environ 2,1 Go/);
+  assert.match(get().title, /il manque le moteur de génération d’Axolithe, environ 2,1 Go/);
 });
 
 test('(0.6.506) « Arrêter » takes away what the start of the download said of the engine', async t => {
@@ -1049,7 +1049,7 @@ test('(0.6.506) « Arrêter » takes away what the start of the download said of
   };
   f.chip('upscale', 'Real-ESRGAN').onclick();
   const status = () => [f.$('model-page-status').hidden, f.$('model-page-status').textContent],
-    said = 'Le moteur de génération de Moodix s’installe maintenant : environ 2,1 Go, une seule fois pour tous les modèles.',
+    said = 'Le moteur de génération d’Axolithe s’installe maintenant : environ 2,1 Go, une seule fois pour tous les modèles.',
     poll = async () => {
       t.mock.timers.tick(1000);
       for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
@@ -1270,8 +1270,8 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /Cloud · payant, avec votre compte et votre accord à chaque création/);
   chip.onclick();
   assert.deepEqual([f.$('model-page-badge').textContent, f.$('model-page-title').textContent], ['CLOUD', 'Seedance 2.0 Mini']);
-  // Its page: Moodix AI first, then its account and its price, then what to know. No settings, no files.
-  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => words(item)[0]), ['Il sert à', 'Moodix AI', 'Son compte et son prix', 'À savoir']);
+  // Its page: Axolithe first, then its account and its price, then what to know. No settings, no files.
+  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => words(item)[0]), ['Il sert à', 'Axolithe', 'Son compte et son prix', 'À savoir']);
   const box = f.$('model-offered');
   box.checked = false;
   await box.onchange();
@@ -1371,8 +1371,8 @@ test('every shipped workflow comes out of the editor unchanged when saved untouc
 });
 
 // ------------------------------------------------------------------ The page of a model (0.6.128)
-// Maquette v2 du 19/11 : « Proposé à Moodix AI » en tête, une ligne par fichier, une ligne par réglage.
-// A setting is the user's alone, never Moodix AI's: no « Fixe / Assistant », no bounds to type. What is
+// Maquette v2 du 19/11 : « Proposé à Axolithe » en tête, une ligne par fichier, une ligne par réglage.
+// A setting is the user's alone, never Axolithe's: no « Fixe / Assistant », no bounds to type. What is
 // part of a request (the prompt, the size, the length, the denoise of an image to modify) has no line.
 const shippedWorkflow = async pipeline => {
   const { readdir, readFile } = await import('node:fs/promises');
@@ -1398,14 +1398,14 @@ const ticked = (control, value) => {
 };
 const lastSave = f => f.calls.findLast(call => call.route === 'generation/workflows').body;
 
-test('the page of a model opens on « Proposé à Moodix AI »: what it is offered for, what Moodix AI then chooses, what it is told', async t => {
+test('the page of a model opens on « Proposé à Axolithe »: what it is offered for, what Axolithe then chooses, what it is told', async t => {
   const f = await setup(t);
   assert.equal(await f.ui.edit({ ...structuredClone(f.template), enabled: true }, { name: 'Krea 2' }), true);
   assert.equal(f.$('settings-form').hidden, true);
   assert.equal(f.$('workflow-editor').hidden, false);
   assert.equal(f.$('native-workflow-title').textContent, 'Réglages de Krea 2');
-  assert.equal(f.$('native-workflow-offer').textContent, 'Moodix AI peut choisir Krea 2 quand vous lui demandez une image.');
-  // This one fixes its size: Moodix AI only writes its prompt.
+  assert.equal(f.$('native-workflow-offer').textContent, 'Axolithe peut choisir Krea 2 quand vous lui demandez une image.');
+  // This one fixes its size: Axolithe only writes its prompt.
   assert.equal(f.$('native-workflow-chosen').textContent, 'Il écrit le prompt ; les réglages plus bas restent les vôtres.');
   assert.equal(f.$('native-workflow-chosen').hidden, false);
   // On: its frame is lit; off, it goes out, and the model is no longer offered.
@@ -1413,7 +1413,7 @@ test('the page of a model opens on « Proposé à Moodix AI »: what it is offer
   assert.equal(f.$('native-workflow-hero').dataset.off, 'false');
   ticked(f.$('native-workflow-enabled'), false);
   assert.equal(f.$('native-workflow-hero').dataset.off, 'true');
-  // « Il le choisit pour » : what Moodix AI knows of the model, written in place.
+  // « Il le choisit pour » : what Axolithe knows of the model, written in place.
   f.$('native-workflow-description').value = 'Portraits en lumière douce';
   assert.equal(await f.ui.saveEditor(), true);
   // (0.6.784) Saved, the window stays open on what the user sees: nothing is left by a save.
@@ -1421,14 +1421,14 @@ test('the page of a model opens on « Proposé à Moodix AI »: what it is offer
   assert.deepEqual([lastSave(f).enabled, lastSave(f).description, lastSave(f).name], [false, 'Portraits en lumière douce', 'Portrait']);
   await f.ui.edit(f.workflows[0]);
   assert.equal(f.$('native-workflow-description').value, 'Portraits en lumière douce');
-  // Without a word of what it is for, nothing is saved: Moodix AI would choose it blind.
+  // Without a word of what it is for, nothing is saved: Axolithe would choose it blind.
   f.$('native-workflow-description').value = '  ';
   assert.equal(await f.ui.saveEditor(), false);
-  assert.match(f.$('native-workflow-error').textContent, /pour quoi Moodix AI choisit ce modèle/);
+  assert.match(f.$('native-workflow-error').textContent, /pour quoi Axolithe choisit ce modèle/);
 });
 
-test('what Moodix AI chooses of a request is said model by model, as its workflow leaves it: the size, the length, the denoise', async t => {
-  // (19/11: « le débruitage, la résolution, le temps doivent encore être choisis par Moodix ».)
+test('what Axolithe chooses of a request is said model by model, as its workflow leaves it: the size, the length, the denoise', async t => {
+  // (19/11: « le débruitage, la résolution, le temps doivent encore être choisis par Axolithe ».)
   const said = async (pipeline, name) => {
     const f = await setup(t);
     assert.equal(await f.ui.edit(await shippedWorkflow(pipeline), { name }), true);
@@ -1437,37 +1437,37 @@ test('what Moodix AI chooses of a request is said model by model, as its workflo
   const kept = ' ; les réglages plus bas restent les vôtres.';
   assert.deepEqual(await said('krea2', 'Krea 2'), [
     'Réglages de Krea 2',
-    'Moodix AI peut choisir Krea 2 quand vous lui demandez une image.',
+    'Axolithe peut choisir Krea 2 quand vous lui demandez une image.',
     'Il écrit le prompt et choisit la taille et le débruitage' + kept,
   ]);
   assert.deepEqual(await said('moss', 'MOSS Image'), [
     'Réglages de MOSS Image',
-    'Moodix AI peut choisir MOSS Image quand vous lui demandez une image.',
+    'Axolithe peut choisir MOSS Image quand vous lui demandez une image.',
     'Il écrit le prompt et choisit la taille' + kept,
   ]);
   assert.deepEqual(await said('ltx25', 'LTX 2.5'), [
     'Réglages de LTX 2.5',
-    'Moodix AI peut choisir LTX 2.5 quand vous lui demandez une vidéo.',
+    'Axolithe peut choisir LTX 2.5 quand vous lui demandez une vidéo.',
     'Il écrit le prompt et choisit le format, la durée et la version (brouillon ou finale)' + kept,
   ]);
   // (« d’ » before a vowel.)
   assert.deepEqual(await said('acestep15', 'ACE-Step 1.5'), [
     'Réglages d’ACE-Step 1.5',
-    'Moodix AI peut choisir ACE-Step 1.5 quand vous lui demandez un son.',
+    'Axolithe peut choisir ACE-Step 1.5 quand vous lui demandez un son.',
     'Il écrit le prompt et choisit la durée et les paroles' + kept,
   ]);
   assert.deepEqual(await said('rife', 'RIFE'), [
     'Réglages de RIFE',
-    'Moodix AI peut choisir RIFE quand vous lui demandez de rendre une vidéo plus fluide.',
+    'Axolithe peut choisir RIFE quand vous lui demandez de rendre une vidéo plus fluide.',
     'Il choisit la fluidité' + kept,
   ]);
   assert.deepEqual(await said('realesrgan_video', 'Real-ESRGAN · Vidéos'), [
     'Réglages de Real-ESRGAN · Vidéos',
-    'Moodix AI peut choisir Real-ESRGAN · Vidéos quand vous lui demandez d’agrandir une vidéo.',
+    'Axolithe peut choisir Real-ESRGAN · Vidéos quand vous lui demandez d’agrandir une vidéo.',
     'Il choisit l’agrandissement' + kept,
   ]);
   assert.deepEqual((await said('wan_scail2', 'Wan 2.1 SCAIL-2')).slice(1), [
-    'Moodix AI peut choisir Wan 2.1 SCAIL-2 quand vous lui demandez de remplacer un personnage dans une vidéo.',
+    'Axolithe peut choisir Wan 2.1 SCAIL-2 quand vous lui demandez de remplacer un personnage dans une vidéo.',
     'Il écrit le prompt et choisit qui remplacer' + kept,
   ]);
 });
@@ -1519,7 +1519,7 @@ test('a setting is one line: its name, its value, its « ? »; neither « Fixe �
     f.calls.some(call => call.route === 'generation/workflows'),
     false,
   );
-  // Changed: kept « Fixe » at the user's value (which holds Moodix AI, never the user).
+  // Changed: kept « Fixe » at the user's value (which holds Axolithe, never the user).
   typed(steps, '12');
   assert.equal(f.ui.editorDirty(), true);
   assert.equal(await f.ui.saveEditor(), true, f.$('native-workflow-error').textContent);
@@ -1562,7 +1562,7 @@ test('a setting a workflow of before left to the assistant is shown at its defau
   assert.deepEqual(lastSave(other).parameters.steps, kept.parameters.steps);
 });
 
-test('« Valeur de base »: what the user changed says the value of Moodix before it, takes it again at a click, and « Remettre les valeurs de base » takes them all', async t => {
+test('« Valeur de base »: what the user changed says the value of Axolithe before it, takes it again at a click, and « Remettre les valeurs de base » takes them all', async t => {
   const f = await setup(t),
     record = {
       ...structuredClone(f.template),
@@ -1571,7 +1571,7 @@ test('« Valeur de base »: what the user changed says the value of Moodix befor
       ready: false,
       unavailableReason: 'Aucune carte NVIDIA.',
       unavailableKind: 'hardware',
-      // What Moodix ships of it, as the list says it (NativeWorkflowCatalog.list).
+      // What Axolithe ships of it, as the list says it (NativeWorkflowCatalog.list).
       base: { description: 'Portraits in studio', parameters: structuredClone(f.template.parameters) },
     };
   record.parameters.steps = { policy: 'fixed', value: 12 };
@@ -1587,7 +1587,7 @@ test('« Valeur de base »: what the user changed says the value of Moodix befor
   assert.deepEqual([reset.hidden, reset.disabled, reset.dataset.unavailable], [false, false, 'false']);
   // What is in its way is said under the sentence of the model.
   assert.deepEqual([f.$('native-workflow-capability').textContent, f.$('native-workflow-capability').hidden], ['Aucune carte NVIDIA.', false]);
-  // At a click, the value of Moodix again: nothing left to take back.
+  // At a click, the value of Axolithe again: nothing left to take back.
   back.onclick();
   assert.deepEqual([steps.value, back.hidden, side.dataset.changed], [8, true, 'false']);
   assert.deepEqual([reset.disabled, reset.dataset.unavailable], [true, 'true']);
@@ -1608,7 +1608,7 @@ test('« Valeur de base »: what the user changed says the value of Moodix befor
     assert.equal(Object.hasOwn(saved, key), false, key);
   assert.doesNotThrow(() => validateNativeWorkflow(saved));
 
-  // A model as Moodix ships it: its own values are the base. Nothing is said until one changes.
+  // A model as Axolithe ships it: its own values are the base. Nothing is said until one changes.
   const shipped = await setup(t);
   await shipped.ui.edit({ ...structuredClone(shipped.template), builtin: true });
   const own = shipped.$('native-value-steps'),
@@ -1617,7 +1617,7 @@ test('« Valeur de base »: what the user changed says the value of Moodix befor
   typed(own, '9');
   assert.deepEqual([again.hidden, again.children[1].textContent, shipped.$('native-workflow-reset').disabled], [false, 'Valeur de base : 8', false]);
 
-  // A workflow Moodix does not ship has no value of Moodix to take again.
+  // A workflow Axolithe does not ship has no value of Axolithe to take again.
   const user = await setup(t);
   await user.ui.edit(structuredClone(user.template));
   assert.equal(user.$('native-workflow-reset').hidden, true);
@@ -1905,7 +1905,7 @@ test('a file the family can do without has its switch: off, it is not part of th
   assert.deepEqual(Object.keys(lastSave(f).components), Object.keys(ltx.components).filter(role => role !== 'upscaler'));
 });
 
-test('a LoRA is one line: its file, its strength, when it is on; « Au choix de Moodix AI » asks what it brings, and its strength is never Moodix AI’s', async t => {
+test('a LoRA is one line: its file, its strength, when it is on; « Au choix d’Axolithe » asks what it brings, and its strength is never Axolithe’s', async t => {
   const f = await setup(t),
     record = structuredClone(f.template),
     lora = {
@@ -1922,7 +1922,7 @@ test('a LoRA is one line: its file, its strength, when it is on; « Au choix de 
     told = f.$('native-lora-description-style').parent;
   assert.deepEqual(
     choice.children.map(option => [option.value, option.textContent]),
-    [['fixed', 'Toujours actif'], ['model', 'Au choix de Moodix AI'], ['off', 'Désactivé']],
+    [['fixed', 'Toujours actif'], ['model', 'Au choix d’Axolithe'], ['off', 'Désactivé']],
   );
   assert.deepEqual([choice.value, strength.value, told.hidden, f.$('native-lora-description-style').value], ['model', 0.55, false, 'Soft light']);
   assert.equal(f.$('native-lora-asset-style-file').value, 'lora.safetensors');
@@ -1941,7 +1941,7 @@ test('a LoRA is one line: its file, its strength, when it is on; « Au choix de 
   typed(f.$('native-lora-strength-value-style'), '0.8');
   assert.equal(await f.ui.saveEditor(), true);
   assert.deepEqual([lastSave(f).loras[0].enabled, lastSave(f).loras[0].strength], [{ policy: 'off' }, { policy: 'fixed', value: 0.8 }]);
-  // Always on; then given to Moodix AI again: off until it turns it on for a request it fits.
+  // Always on; then given to Axolithe again: off until it turns it on for a request it fits.
   await f.ui.edit(structuredClone(lastSave(f)));
   const always = f.$('native-lora-enabled-style');
   assert.equal(always.value, 'off');
@@ -2098,7 +2098,7 @@ test('the prompt, the seed and the size are no lines: what a workflow holds of t
   assert.deepEqual(lastSave(f).parameters.prompt, { policy: 'model', type: 'string' });
 });
 
-test('Krea 2: its denoise is Moodix AI’s, no line; one a copy of before fixed at 1 with an image to modify is said to ignore it', async t => {
+test('Krea 2: its denoise is Axolithe’s, no line; one a copy of before fixed at 1 with an image to modify is said to ignore it', async t => {
   const f = await setup(t),
     krea = await shippedWorkflow('krea2');
   await f.ui.edit(structuredClone(krea), { name: 'Krea 2' });
@@ -2173,7 +2173,7 @@ test('(0.6.784) what cannot be saved is said without taking the cursor; leaving 
   heard(f, 'change');
   await settled();
   assert.equal(saves(f).length, 0);
-  assert.match(f.$('native-workflow-error').textContent, /pour quoi Moodix AI choisit ce modèle/);
+  assert.match(f.$('native-workflow-error').textContent, /pour quoi Axolithe choisit ce modèle/);
   assert.notEqual(f.$('native-workflow-error').focused, true, 'the cursor stays in the field');
   // Leaving: said once, in sight (the window stays); again, the model stays as it was saved last.
   await f.ui.requestBack();
@@ -2308,7 +2308,7 @@ test('« Dossiers à part »: a folder a line (its name, the folder, « Localise
 test('(0.6.785) the model of the voice of a character: its row, its chip with its size, its page, its download, its folder', async t => {
   // (Retour du 05/12 : le modèle de clonage de voix n'était pas dans « Modèles ».) ZONOS3 Mini, read from GET
   // /api/voice: a row « Voix d'un personnage » after what makes the sounds, its chip in dashes with its size while it
-  // is to download, and a page of its own (no « Proposé à Moodix AI », no default, no settings).
+  // is to download, and a page of its own (no « Proposé à Axolithe », no default, no settings).
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const settled = () => new Promise(resolve => setImmediate(resolve));
   const base = await setup(t);
@@ -2357,7 +2357,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   // Its page: its download at the head, what it does, its files, their folder, its licence. Nothing of a creation.
   chip.onclick();
   assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent], ['modele', 'ZONOS3 Mini', 'LOCAL', 'Voix d’un personnage']);
-  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]), ['ZONOS3 Mini n’est pas encore sur cet ordinateur', '1,9 Go', ' · Moodix le télécharge dans le dossier de la voix.']);
+  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]), ['ZONOS3 Mini n’est pas encore sur cet ordinateur', '1,9 Go', ' · Axolithe le télécharge dans le dossier de la voix.']);
   assert.deepEqual(find(f.body(), 'mx-group-title').map(item => item.textContent), ['Ce qu’il fait', 'Fichiers']);
   const lineOf = kind => find(f.body(), 'mx-line').find(row => row.dataset.voice === kind);
   assert.deepEqual(find(f.body(), 'mx-name').map(item => item.textContent), ['Voix d’un personnage', '2 fichiers', 'Dossier', 'Licence']);

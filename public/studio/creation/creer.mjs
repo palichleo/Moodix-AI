@@ -67,7 +67,7 @@ export function creer(studio) {
     // (Rien à demander : elle part dans le même geste.)
     const may = mayBegin();
     if (may !== true && !(await may)) return refuse('');
-    // (0.6.554) A creation that is not the proposal's (a proposal goes by approve): what Moodix AI set and its summary
+    // (0.6.554) A creation that is not the proposal's (a proposal goes by approve): what Axolithe set and its summary
     // go. Stopped, they stayed (the mock-up, c4), and stayed on during a take of the user's own, for good if it failed.
     etat.lit = null;
     // (0.6.254) « − 3 + »: three takes one after the other. Not a take of the Bobine nor an action on a take, which make
@@ -219,7 +219,7 @@ export function creer(studio) {
         }
         // (0.6.549) Its maquette drawn at the size and the length of this very proposal, and given to it.
         if (wanted.maquette && proposed.maquette) {
-          work.label = 'Moodix prépare la caméra';
+          work.label = 'Axolithe prépare la caméra';
           if (etat.working === work) progress();
           await maquette.guide(proposed, { conversationId, ...wanted.maquette }, { signal: controller.signal });
         }
@@ -337,7 +337,7 @@ export function creer(studio) {
             kept[asked] = record;
             if (wanted?.slot) laySlot(wanted.slot, record);
             if (wanted?.swap) laySwap(wanted.swap, record);
-            // (0.6.539) A creation made: what Moodix AI had set is lit no more (stopped, it stayed lit).
+            // (0.6.539) A creation made: what Axolithe had set is lit no more (stopped, it stayed lit).
             if (etat.lit?.mode === asked) etat.lit = null;
             // (0.6.256) Agrandie or interpolée: on the screen, its page left (as a continuation is once made).
             if (wanted?.finish && etat.finishing?.record.id === wanted.finish.record.id) etat.finishing = null;

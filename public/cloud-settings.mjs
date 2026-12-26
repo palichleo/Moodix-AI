@@ -6,16 +6,16 @@ import { linesThatHold, listPage } from './llm-lines.mjs';
  * (0.6.685) Paramètres › Cloud, les comptes (parametres-prompt-claude-code.md, étapes 7 et 8 ; maquette « Cloud · vos
  * comptes », « Cloud · aucun compte », « Un compte : OpenRouter », « On active les créations cloud »).
  *
- * Tous les comptes au même endroit : ceux de Moodix AI (ChatGPT, Claude, OpenRouter, un service par clé), ceux qui
+ * Tous les comptes au même endroit : ceux d'Axolithe (ChatGPT, Claude, OpenRouter, un service par clé), ceux qui
  * créent (OpenRouter, Runware : lib/cloud/providers) et Hugging Face. Chaque ligne dit à quoi le compte sert
- * (MOODIX AI, CRÉATIONS, TÉLÉCHARGEMENTS) et son état ; un clic ouvre sa page : ce à quoi il sert, l'interrupteur des
+ * (AXOLITHE, CRÉATIONS, TÉLÉCHARGEMENTS) et son état ; un clic ouvre sa page : ce à quoi il sert, l'interrupteur des
  * créations (l'accord la première fois), ses dépenses et son plafond, « Vos données », sa clé, Déconnecter.
  *
- * Les connexions de Moodix AI ne sont pas refaites ici : leurs fiches (remote-llm-ui.mjs, `rows`) sont prises telles
+ * Les connexions d'Axolithe ne sont pas refaites ici : leurs fiches (remote-llm-ui.mjs, `rows`) sont prises telles
  * quelles, leurs boutons rangés dans la page du compte ; seul le texte d'état est le nôtre (jamais d'adresse e-mail).
  * Le serveur fait foi (claude_design/cloud/CONTRAT.md, partie 3) : l'accord, le plafond, le registre des dépenses.
  */
-export const BADGE = Object.freeze({ chat: 'MOODIX AI', create: 'CRÉATIONS', download: 'TÉLÉCHARGEMENTS' });
+export const BADGE = Object.freeze({ chat: 'AXOLITHE', create: 'CRÉATIONS', download: 'TÉLÉCHARGEMENTS' });
 /** Où l'on voit soi-même ses dépenses chez un service (« Voir chez OpenRouter »). */
 const ACTIVITY = { openrouter: 'https://openrouter.ai/activity' };
 const HF_TOKENS = 'https://huggingface.co/settings/tokens';
@@ -24,7 +24,7 @@ const EXA_KEYS = 'https://dashboard.exa.ai/api-keys';
 /** (0.6.746) Quand une création perdue de vue est partie : « 5 déc., 14:02 ». */
 const WHEN = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
 
-/** « 0,00 $ », « 6,60 $ », « 0,005 $ » : comme le registre du serveur (moodix-create/distant/registre.rs). */
+/** « 0,00 $ », « 6,60 $ », « 0,005 $ » : comme le registre du serveur (axolithe-create/distant/registre.rs). */
 export const money = value =>
   `${(Number.isFinite(value) && value > 0 ? value : 0).toFixed(value > 0 && value < 0.01 ? 3 : 2).replace('.', ',')} $`;
 /** « d’OpenRouter », « de Runware ». */
@@ -49,9 +49,9 @@ const restOf = creator =>
  * Les comptes, d'après ce que le serveur dit : `cloud` (GET /api/cloud), `remote` (GET /api/remote), `hf` (un jeton
  * Hugging Face est gardé). Rend `{ mine, offers }` : les comptes connectés (VOS COMPTES), et ceux qu'on peut ajouter
  * (CE QU'UN COMPTE APPORTE). Un compte : `{ id, name, kind, badges: [{ text, on }], state, offer, connected, paid,
- * cloud, fiche, service }`. `kind` : 'provider' (une fiche de Moodix AI), 'service' (un service par adresse),
+ * cloud, fiche, service }`. `kind` : 'provider' (une fiche d'Axolithe), 'service' (un service par adresse),
  * 'create' (un compte qui ne fait que créer), 'download' (Hugging Face), 'search' (Exa : `exa`, une clé d'Exa est
- * gardée ; facultative, la recherche web de Moodix AI marche sans).
+ * gardée ; facultative, la recherche web d'Axolithe marche sans).
  */
 export function accountsOf({ cloud = null, remote = null, hf = false, exa = false } = {}) {
   const creators = new Map((cloud?.accounts ?? []).map(account => [account.id, account])),
@@ -74,11 +74,11 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
           : account.expired
             ? 'Abonnement · session expirée'
             : 'Abonnement · aucun';
-      offer = 'Moodix AI, avec votre abonnement Plus ou Pro';
+      offer = 'Axolithe, avec votre abonnement Plus ou Pro';
     } else if (line.id === 'claude') {
       connected = Boolean(kept?.hasKey);
       state = connected ? 'Clé · enregistrée' : 'Clé · aucune';
-      offer = 'Moodix AI, avec une clé de la Claude Console';
+      offer = 'Axolithe, avec une clé de la Claude Console';
     } else {
       connected = Boolean(kept?.hasKey || creator?.connected);
       const rest = restOf(creator);
@@ -87,7 +87,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
         : connected
           ? `Compte · connecté${rest}`
           : 'Compte · aucun';
-      offer = 'Moodix AI et créations, payant à l’usage';
+      offer = 'Axolithe et créations, payant à l’usage';
     }
     list.push({
       id: line.id,
@@ -120,7 +120,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
       service: item,
     });
   }
-  // (21/12) Exa : la recherche web de Moodix AI, sans la limite gratuite partagée. Facultatif, gratuit.
+  // (21/12) Exa : la recherche web d'Axolithe, sans la limite gratuite partagée. Facultatif, gratuit.
   list.push({
     id: 'exa',
     name: 'Exa',
@@ -228,7 +228,7 @@ export function accordPoints(lines, account) {
  * La page Cloud dans les Paramètres. `pages` : les trois boîtes `home`, `account`, `add` (une sous-page chacune) ;
  * `show(name)` : la sous-page montrée ('' : la liste) ; `onAmount(label, summary)` : le montant à droite de « Cloud »,
  * et ce que le serveur dit des comptes (GET /api/cloud ; null s'il ne répond pas) ;
- * `onGo(tab)` : vers un autre onglet ; `remoteUI` : les fiches de Moodix AI (remote-llm-ui.mjs) ; `api(route, body)`.
+ * `onGo(tab)` : vers un autre onglet ; `remoteUI` : les fiches d'Axolithe (remote-llm-ui.mjs) ; `api(route, body)`.
  */
 export function setupCloudSettings({
   pages,
@@ -274,7 +274,7 @@ export function setupCloudSettings({
     const answer = await api(route, body);
     return answer.json();
   }
-  /** Tout relu : les comptes, les connexions de Moodix AI, le jeton Hugging Face, la clé d'Exa. */
+  /** Tout relu : les comptes, les connexions d'Axolithe, le jeton Hugging Face, la clé d'Exa. */
   async function load() {
     const [given, connections, downloads, search] = await Promise.all([
       json('cloud'),
@@ -459,12 +459,12 @@ export function setupCloudSettings({
   }
 
   /**
-   * La fiche de Moodix AI d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. Trouvée
+   * La fiche d'Axolithe d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. Trouvée
    * par son nom (`data-account` : chatgpt, claude, openrouter), jamais par son rang (0.6.730).
    */
   const ficheNamed = name => (remoteUI?.rows?.(working, name) ?? []).find(row => row?.dataset?.account === name) ?? null;
   const fiche = id => ficheNamed(id);
-  /** La fiche d'un service à une adresse : sa ligne des « Autres services » de Moodix AI (`service:<id>`). */
+  /** La fiche d'un service à une adresse : sa ligne des « Autres services » d'Axolithe (`service:<id>`). */
   const serviceFiche = service => ficheNamed('service:' + service.id);
   /** Ce qu'une fiche fait faire, hors de son rond : ses boutons, le champ de la clé, ce qui l'a arrêtée. */
   const ficheActions = row => (row ? [...row.children].filter(child => !child.classList?.contains('llm-pick')) : []);
@@ -502,14 +502,14 @@ export function setupCloudSettings({
   function offersCard() {
     const { offers } = accountsOf({ cloud, remote, hf, exa });
     const rows = offers.map(offerRow);
-    // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Moodix AI.
+    // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Axolithe.
     const address = button('Ajouter', () => {
       onGo('ai');
       queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
     });
     // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (parametres/comptes.mjs, addressLeft).
     address.dataset.opens = 'address';
-    rows.push(row('Mistral, OpenAI, Groq…', 'Moodix AI, avec une clé, à l’adresse du service', address));
+    rows.push(row('Mistral, OpenAI, Groq…', 'Axolithe, avec une clé, à l’adresse du service', address));
     return card(
       'cloud compte comptes ajouter connecter openrouter chatgpt claude mistral runware hugging face exa recherche web jeton clé ' +
         'abonnement',
@@ -519,7 +519,7 @@ export function setupCloudSettings({
   /**
    * (0.6.746, relecture 2, D-1 et D-2) Ce que l'utilisateur doit avoir vu, en haut de la liste, avec ou sans
    * compte : le registre des dépenses mis de côté (les créations CLOUD l'attendent, le refus 409 renvoie ici), une
-   * création perdue de vue quand Moodix s'est arrêté. Une ligne chacune, sa phrase entière dans sa bulle ; « J'ai vu »,
+   * création perdue de vue quand Axolithe s'est arrêté. Une ligne chacune, sa phrase entière dans sa bulle ; « J'ai vu »,
    * et « Retrouver » pour une création (une lecture chez son service, jamais un nouvel envoi).
    */
   function seenParts() {
@@ -639,7 +639,7 @@ export function setupCloudSettings({
       if (spending.length) {
         const top = section(
           `Dépenses de ${new Date().toLocaleDateString('fr-FR', { month: 'long' })}`,
-          'Ce que Moodix a dépensé en créations avec chaque compte. Ce que dit le service lui-même est dans la ' +
+          'Ce qu’Axolithe a dépensé en créations avec chaque compte. Ce que dit le service lui-même est dans la ' +
             'page du compte.',
         );
         top.append(node('span', 'cloud-mono cloud-total', amountOf(cloud)));
@@ -737,7 +737,7 @@ export function setupCloudSettings({
     const caps = node('div', 'settings-segments cloud-caps');
     caps.setAttribute('role', 'radiogroup');
     caps.setAttribute('aria-label', 'Plafond du mois');
-    caps.title = 'Tenu par Moodix pour les créations de ce compte : au-delà, aucune n’est envoyée.';
+    caps.title = 'Tenu par Axolithe pour les créations de ce compte : au-delà, aucune n’est envoyée.';
     for (const cap of cloud?.caps ?? [10, 25, 50, null]) {
       const choose = () => void post('cloud/cap', { account: creator.id, cap }),
         pick = button(capLabel(cap), choose, 'settings-segment');
@@ -815,7 +815,7 @@ export function setupCloudSettings({
       help = [creator.reads, creator.tried ? '' : 'Jamais essayé avec une vraie clé.'].filter(Boolean).join(' ');
     const sub = creator.creations
       ? 'Les modèles en ligne de ce compte · leur prix, puis votre accord, avant chaque création'
-      : 'Éteint : aucun modèle en ligne de ce compte dans Moodix';
+      : 'Éteint : aucun modèle en ligne de ce compte dans Axolithe';
     const line = row(
       'Créer des images, des vidéos et des sons',
       sub,
@@ -851,7 +851,7 @@ export function setupCloudSettings({
       node(
         'small',
         '',
-        `Avec votre compte ${creator.name}, Moodix crée aussi avec des modèles ` +
+        `Avec votre compte ${creator.name}, Axolithe crée aussi avec des modèles ` +
           'qui ne tournent pas sur cet ordinateur. ' +
           'Vos modèles locaux restent là, gratuits.',
       ),
@@ -899,7 +899,7 @@ export function setupCloudSettings({
     }
     const capRow = row(
       'Plafond de dépenses du mois',
-      'Tenu par Moodix pour les créations de ce compte : au-delà, rien n’est envoyé.',
+      'Tenu par Axolithe pour les créations de ce compte : au-delà, rien n’est envoyé.',
       caps,
     );
     const missing = accordMissing(accord, cloud?.caps),
@@ -1037,7 +1037,7 @@ export function setupCloudSettings({
       ficheRow = serviceFiche(account.service);
       const edit = ficheRow?.querySelector?.('.llm-edit'),
         remove = ficheRow?.querySelector?.('.llm-remove');
-      // (0.6.730) Son éditeur, dans sa sous-page de Moodix AI (avant : l'onglet seul, l'éditeur ouvert hors de vue).
+      // (0.6.730) Son éditeur, dans sa sous-page d'Axolithe (avant : l'onglet seul, l'éditeur ouvert hors de vue).
       if (edit)
         end.push(
           button('Modifier', () => {
@@ -1068,7 +1068,7 @@ export function setupCloudSettings({
       if (choose && (!account.connected || !pick)) choose = greyed(choose, 'Connectez d’abord ce compte.');
       const end = node('div', 'cloud-row-actions');
       end.append(...[state, choose].filter(Boolean));
-      const line = row('Moodix AI', 'Dans la liste de vos LLM', end);
+      const line = row('Axolithe', 'Dans la liste de vos LLM', end);
       serves.push(line);
       // Le champ de la clé de Claude, ce qui a arrêté la fiche : sous sa ligne.
       for (const extra of ficheActions(ficheRow))
@@ -1077,10 +1077,10 @@ export function setupCloudSettings({
     if (account.cloud) serves.push(creationsRow(account));
     if (account.kind === 'download')
       serves.push(row('Télécharger les modèles qui demandent un compte', 'LTX 2.5, et les modèles à accès restreint'));
-    if (account.kind === 'search') serves.push(row('Moodix AI', 'La recherche web, sans la limite partagée'));
+    if (account.kind === 'search') serves.push(row('Axolithe', 'La recherche web, sans la limite partagée'));
     parts.push(
       section('Ce compte sert à'),
-      card('compte sert moodix ai chat créer images vidéos sons créations interrupteur activer', ...serves),
+      card('compte sert axolithe chat créer images vidéos sons créations interrupteur activer', ...serves),
     );
     if (account.kind === 'create' || account.kind === 'download' || account.kind === 'search')
       parts.push(
@@ -1091,7 +1091,7 @@ export function setupCloudSettings({
       parts.push(
         section(
           'Dépenses',
-          'Le registre de Moodix : ce que ses créations ont coûté. ' +
+          'Le registre d’Axolithe : ce que ses créations ont coûté. ' +
             'Le solde de tout votre compte se voit chez le service.',
         ),
         spendingCard(account),
@@ -1231,8 +1231,8 @@ export function setupCloudSettings({
   }
 
   /**
-   * (0.6.730) A connection of Moodix AI changed (a key kept, an account left, another LLM chosen, from here or from
-   * Moodix AI): its accounts drawn again from what it holds now, then the accounts of the server read again (an
+   * (0.6.730) A connection of Axolithe changed (a key kept, an account left, another LLM chosen, from here or from
+   * Axolithe): its accounts drawn again from what it holds now, then the accounts of the server read again (an
    * account that also creates follows its key), while the tab is shown.
    */
   function changed() {
@@ -1289,7 +1289,7 @@ export function setupCloudSettings({
     /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
     fit: () => visible() && page === '' && fitHome(),
     /** La page d'un compte, ouverte d'un autre onglet (le jeton de Hugging Face, depuis Modèles ; l'éditeur d'un
-     *  serveur quitté, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
+     *  serveur quitté, depuis Axolithe) ; les comptes lus d'abord s'il le faut. */
     async open(id, key = false) {
       if (!cloud) await load().catch(() => null);
       openAccount(id, key);

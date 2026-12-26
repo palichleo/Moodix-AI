@@ -1,5 +1,5 @@
 /**
- * Moodix vous interroge : la question prend la place de la saisie, qui s'ouvre vers le haut (saisie.mjs). Une phrase, puis une
+ * Axolithe vous interroge : la question prend la place de la saisie, qui s'ouvre vers le haut (saisie.mjs). Une phrase, puis une
  * ligne par réponse : un mot, et ce qu'il entraîne. Un seul fond clair va de l'une à l'autre, sous la souris ou le clavier.
  *
  * Rien ne répond à votre place : au départ aucune réponse n'est visée, et une question qui arrive d'elle-même n'entend ni touche

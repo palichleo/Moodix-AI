@@ -1,0 +1,27 @@
+[package]
+name = "axolithe-store"
+description = "Axolithe, les fiches : la base SQLite, ses migrations, la reprise de l'ancien dossier."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axolithe-core.workspace = true
+base64.workspace = true
+hex.workspace = true
+jiff.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

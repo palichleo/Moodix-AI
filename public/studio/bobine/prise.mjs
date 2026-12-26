@@ -37,7 +37,7 @@ export function priseDeLaBobine(studio) {
       if (item?.source?.resource && !boundToldResource) {
         boundToldResource = true;
         notice(
-          'Une prise de la bobine part de prises de Moodix : ' +
+          'Une prise de la bobine part de prises d’Axolithe : ' +
             'ce fichier reste dans le panneau, il ne part pas avec elle.',
         );
       }

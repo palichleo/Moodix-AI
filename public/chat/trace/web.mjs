@@ -1,5 +1,5 @@
 /**
- * Ce que Moodix dit du web : le site d'une adresse, pourquoi une page ou une recherche n'a pas abouti, et le texte reçu
+ * Ce qu'Axolithe dit du web : le site d'une adresse, pourquoi une page ou une recherche n'a pas abouti, et le texte reçu
  * mis en paragraphes. Rien n'est inventé : le texte est celui que le modèle a lu.
  */
 
@@ -13,7 +13,7 @@ export function siteDe(adresse) {
 }
 
 /**
- * La limite gratuite d'Exa : le début que Moodix écrit lui-même quand il la reconnaît à la forme de la réponse d'Exa
+ * La limite gratuite d'Exa : le début qu'Axolithe écrit lui-même quand il la reconnaît à la forme de la réponse d'Exa
  * (un 429, ou son marqueur `ai.exa/rateLimited`), jamais la phrase d'Exa.
  */
 export const estUneLimite = erreur => /^Web search rate limited/.test(String(erreur ?? ''));
@@ -27,7 +27,7 @@ export function raisonDite(erreur) {
   if (/^Web search authentication failed/.test(texte)) return 'Exa refuse cette connexion';
   const exa = /^Web search request failed \(HTTP (\d+)\)/.exec(texte);
   if (exa) return exa[1] === '403' ? 'Exa refuse cette connexion' : `Exa a répondu ${exa[1]}`;
-  if (/answered in an unexpected form/.test(texte)) return 'Le service de recherche a changé : Moodix doit être mis à jour';
+  if (/answered in an unexpected form/.test(texte)) return 'Le service de recherche a changé : Axolithe doit être mis à jour';
   if (/^Web search failed: /.test(texte)) return 'Exa n’a pas pu chercher';
   if (/^web_search_exa request timed out/.test(texte)) return 'Exa n’a pas répondu à temps';
   if (/^web_search_exa response exceeded/.test(texte)) return 'Réponse d’Exa trop grande';

@@ -24,7 +24,7 @@
 }
 
 /* La bande du bas, à toute la largeur : les avis à gauche, les actions au milieu, Refaire, Studio et Télécharger à droite. La
-   boule de Moodix AI monte au-dessus (chat/petit.mjs). */
+   boule d'Axolithe monte au-dessus (chat/petit.mjs). */
 #original-dialog.media-window .media-bar {
   position: absolute;
   right: 0;

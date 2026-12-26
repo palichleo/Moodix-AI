@@ -38,13 +38,13 @@ async function returned(name, seen = new Set()) {
   return names;
 }
 
-// Each module's interface as app.js and the parts of the page (moodix) use it: a name it calls that the module no longer gives is a
+// Each module's interface as app.js and the parts of the page (axolithe) use it: a name it calls that the module no longer gives is a
 // button that stops half-way (« Nouvelle conversation » and workflowsUI.reset, gone in 0.5.87).
 const MODULES = {
   workflowsUI: ['native-workflow-ui.mjs'],
   assetsUI: ['assets-ui.mjs'],
   studioUI: ['studio.mjs'],
-  // Les créations du Chat, ses films et ce que Moodix demande, gardés dans l'état de la page.
+  // Les créations du Chat, ses films et ce qu'Axolithe demande, gardés dans l'état de la page.
   'state.creations': ['chat/creations/creations.mjs'],
   'state.films': ['chat/film/films.mjs'],
   'state.demandes': ['chat/demandes/demandes.mjs'],
@@ -56,7 +56,7 @@ const MODULES = {
 test('app.js and the parts of the page call only what their modules give', async () => {
   const parties = [...(await read('app.js')).matchAll(/ from '\.\/([^']+)';/g)].map(match => match[1]),
     sources = await Promise.all(parties.map(read)),
-    app = [await read('app.js'), ...sources.filter(source => source.includes('(moodix) {'))].join('\n');
+    app = [await read('app.js'), ...sources.filter(source => source.includes('(axolithe) {'))].join('\n');
   for (const [name, files] of Object.entries(MODULES)) {
     const given = new Set();
     for (const file of files) for (const key of await returned(file)) given.add(key);

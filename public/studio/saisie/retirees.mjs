@@ -13,7 +13,7 @@ export function retirees(studio) {
    * (0.6.202, capture 96) What is given that the model in hand does not take (the end image and the subject
    * of LTX 2.5 under Wan 2.2): kept in the draft for a model that takes it, as before, and shown now, greyed
    * on the plateau, one line under it saying that it will not go; it was gone without a word. `[{ role,
-   * index }]`, in the order of the plateau. Not while a proposal of Moodix AI waits (its notes say what does
+   * index }]`, in the order of the plateau. Not while a proposal of Axolithe waits (its notes say what does
    * not go) nor in a continuation (its clip is all it starts from).
    */
   function offPieces(workflow) {

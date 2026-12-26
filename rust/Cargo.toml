@@ -1,4 +1,4 @@
-# Moodix en Rust : le serveur, puis la fenêtre et l'installeur (rust/ARCHITECTURE.md).
+# Axolithe en Rust : le serveur, puis la fenêtre et l'installeur (rust/ARCHITECTURE.md).
 [workspace]
 resolver = "3"
 members = ["crates/*", "juge/relais", "outils/livrer"]
@@ -10,46 +10,46 @@ rust-version = "1.89"
 publish = false
 
 [workspace.dependencies]
-moodix-core = { path = "crates/moodix-core" }
-moodix-store = { path = "crates/moodix-store" }
-moodix-machine = { path = "crates/moodix-machine" }
-moodix-models = { path = "crates/moodix-models" }
-moodix-engines = { path = "crates/moodix-engines" }
-moodix-create = { path = "crates/moodix-create" }
-moodix-server = { path = "crates/moodix-server" }
-moodix-net = { path = "crates/moodix-net" }
-moodix-agent = { path = "crates/moodix-agent" }
-moodix-distants = { path = "crates/moodix-distants" }
-moodix-media = { path = "crates/moodix-media" }
-moodix-boucle = { path = "crates/moodix-boucle" }
-moodix-outils = { path = "crates/moodix-outils" }
-moodix-setup = { path = "crates/moodix-setup" }
-moodix-app = { path = "crates/moodix-app" }
-moodix-essais = { path = "crates/moodix-essais" }
+axolithe-core = { path = "crates/axolithe-core" }
+axolithe-store = { path = "crates/axolithe-store" }
+axolithe-machine = { path = "crates/axolithe-machine" }
+axolithe-models = { path = "crates/axolithe-models" }
+axolithe-engines = { path = "crates/axolithe-engines" }
+axolithe-create = { path = "crates/axolithe-create" }
+axolithe-server = { path = "crates/axolithe-server" }
+axolithe-net = { path = "crates/axolithe-net" }
+axolithe-agent = { path = "crates/axolithe-agent" }
+axolithe-distants = { path = "crates/axolithe-distants" }
+axolithe-media = { path = "crates/axolithe-media" }
+axolithe-boucle = { path = "crates/axolithe-boucle" }
+axolithe-outils = { path = "crates/axolithe-outils" }
+axolithe-setup = { path = "crates/axolithe-setup" }
+axolithe-app = { path = "crates/axolithe-app" }
+axolithe-essais = { path = "crates/axolithe-essais" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }
-# La fenêtre (moodix-app, étape 8) : Tauri, comme le Moodix.exe d'avant. « unstable » : plusieurs vues dans une
+# La fenêtre (axolithe-app, étape 8) : Tauri, comme le programme d'avant Rust. « unstable » : plusieurs vues dans une
 # fenêtre (la barre, la page, l'écran de démarrage) ; « tray-icon » : l'icône près de l'horloge.
 tauri = { version = "2.13", features = ["unstable", "tray-icon"] }
 tauri-build = { version = "2.8", features = [] }
 # Les informations du programme sous Windows (icône, version, manifeste), comme tauri-build les écrit.
 tauri-winres = "0.3"
-# Une ressource par programme (moodix-setup) : ce que tauri-winres emploie lui-même.
+# Une ressource par programme (axolithe-setup) : ce que tauri-winres emploie lui-même.
 embed-resource = "3"
 
-# Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
+# Le coffre des clés (axolithe-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
 keyring = "4"
 
 # Le texte envoyé au modèle de chat (étape 6) : les reconnaissances de phrases de l'ancien code, avec leurs regards
 # en arrière (lookbehind), que la bibliothèque regex n'a pas.
 fancy-regex = "0.21"
 
-# Le web lu par l'agent (moodix-outils::web) : une page HTML lue et écrite en markdown. Déjà dans le programme,
+# Le web lu par l'agent (axolithe-outils::web) : une page HTML lue et écrite en markdown. Déjà dans le programme,
 # tiré par tauri-utils (BIBLIOTHEQUES.txt) ; licence MIT. « markdown » ne tire que memchr, déjà présent.
 dom_query = { version = "0.30", default-features = false, features = ["markdown"] }
 
-# Les écritures des vieilles pages web (moodix-outils::web) : celles des navigateurs. Déjà dans le programme, tirée par
+# Les écritures des vieilles pages web (axolithe-outils::web) : celles des navigateurs. Déjà dans le programme, tirée par
 # le lecteur de PDF.
 encoding_rs = "0.8"
 
@@ -62,42 +62,42 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-# La place libre et totale d'un disque (moodix-core::disque), sur les trois systèmes.
+# La place libre et totale d'un disque (axolithe-core::disque), sur les trois systèmes.
 fs4 = { version = "0.13", default-features = false, features = ["sync"] }
 hex = "0.4"
 hmac = "0.12"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
-# L'installeur et les mises à jour (moodix-setup) : la signature des manifestes des canaux (Ed25519), l'entrée
+# L'installeur et les mises à jour (axolithe-setup) : la signature des manifestes des canaux (Ed25519), l'entrée
 # de « Applications installées » (Windows), la fenêtre de l'installeur (les versions de Tauri 2, pour n'en avoir qu'une).
 ed25519-dalek = "3"
 winreg = "0.55"
 tao = "0.38"
 wry = "0.58"
-# La machine (moodix-machine) : appels du système pour les processus liés à Moodix.
+# La machine (axolithe-machine) : appels du système pour les processus liés à Axolithe.
 libc = "0.2"
-# La machine (moodix-machine) : les liens ouverts dans le navigateur.
+# La machine (axolithe-machine) : les liens ouverts dans le navigateur.
 url = "2"
 rand = "0.9"
-# Les téléchargements (moodix-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
+# Les téléchargements (axolithe-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
-# La signature du jeton d'identité de ChatGPT (moodix-distants) : le calcul que rustls tire déjà.
+# La signature du jeton d'identité de ChatGPT (axolithe-distants) : le calcul que rustls tire déjà.
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# Les médias (moodix-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
+# Les médias (axolithe-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
 lzma-rs = "0.3"
 tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-# Les documents Word, Excel, PowerPoint et LibreOffice que lit l'agent (moodix-outils) : la version que Tauri prend déjà.
+# Les documents Word, Excel, PowerPoint et LibreOffice que lit l'agent (axolithe-outils) : la version que Tauri prend déjà.
 quick-xml = { version = "0.42", default-features = false }
-# Le texte des PDF que lit l'agent (moodix-outils), sans son option de reconnaissance de texte : ni PDFium, ni modèle, ni
+# Le texte des PDF que lit l'agent (axolithe-outils), sans son option de reconnaissance de texte : ni PDFium, ni modèle, ni
 # téléchargement. Licence MIT ; elle embarque les tables de caractères d'Adobe (THIRD_PARTY_NOTICES.md).
 pdf-inspector = { version = "1.27.2", default-features = false }
 # Les essais seuls (un flux compressé qui gonfle) : la version que zip prend déjà.
 flate2 = "1"
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
-# Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
+# Les modèles (axolithe-models) : les motifs qui reconnaissent les fichiers d'une famille.
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 # L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.
@@ -112,13 +112,13 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 
-# La mémoire et le processeur de la machine (moodix-machine).
+# La mémoire et le processeur de la machine (axolithe-machine).
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
-# Le nombre de noms d'un fichier sous Windows (moodix-core), sans code « unsafe » chez nous.
+# Le nombre de noms d'un fichier sous Windows (axolithe-core), sans code « unsafe » chez nous.
 winapi-util = "0.1"
-# Les pannes des processus de WebView2 (moodix-app, Windows) : la version que Tauri prend déjà.
+# Les pannes des processus de WebView2 (axolithe-app, Windows) : la version que Tauri prend déjà.
 webview2-com = "0.39"
-# Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus), et ce qu'une fenêtre montre.
+# Les processus liés à Axolithe sous Windows (axolithe-machine : Job Object, fils suspendus), et ce qu'une fenêtre montre.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 # Les dates ISO 8601 comme `toISOString` (en temps universel), et celles que lisent les services distants.

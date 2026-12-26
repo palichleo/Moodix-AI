@@ -1,8 +1,8 @@
 # MODÈLE, NON ACTIVÉ : le copier dans .github/workflows/ pour s'en servir (rust/outils/CLES.md, « Publier »).
-# Fabrique, sur les trois systèmes, le paquet de Moodix et l'installeur complet (node rust/outils/fabriquer.mjs),
+# Fabrique, sur les trois systèmes, le paquet d'Axolithe et l'installeur complet (node rust/outils/fabriquer.mjs),
 # puis les joint au brouillon de la publication `v<version>`. Il ne signe rien : la clé privée ne quitte jamais
 # l'ordinateur de qui publie ; le manifeste du canal est signé et envoyé à la main (CLES.md).
-name: Installeur de Moodix
+name: Installeur d’Axolithe
 
 on:
   push:
@@ -48,11 +48,11 @@ jobs:
         run: node rust/outils/fabriquer.mjs --version ${{ env.VERSION }}
       - uses: actions/upload-artifact@v4
         with:
-          name: moodix-${{ env.VERSION }}-${{ matrix.os }}
+          name: axolithe-${{ env.VERSION }}-${{ matrix.os }}
           path: |
-            rust/target/paquet/moodix-*.zip
-            rust/target/paquet/Installer-Moodix-*
-            rust/target/paquet/Installer Moodix *.app
+            rust/target/paquet/axolithe-*.zip
+            rust/target/paquet/Installer-Axolithe-*
+            rust/target/paquet/Installer Axolithe *.app
           if-no-files-found: error
 
   publier:
@@ -70,5 +70,5 @@ jobs:
           version="${{ github.event.inputs.version }}"
           if [ -z "$version" ]; then version="${GITHUB_REF_NAME#v}"; fi
           gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "v$version" --repo "$GITHUB_REPOSITORY" --draft --title "Moodix $version" --notes ""
-          gh release upload "v$version" --repo "$GITHUB_REPOSITORY" --clobber fabriques/moodix-*.zip fabriques/Installer-Moodix-*
+            || gh release create "v$version" --repo "$GITHUB_REPOSITORY" --draft --title "Axolithe $version" --notes ""
+          gh release upload "v$version" --repo "$GITHUB_REPOSITORY" --clobber fabriques/axolithe-*.zip fabriques/Installer-Axolithe-*

@@ -1,0 +1,253 @@
+/*
+ * L'installateur. Les valeurs, les polices et les composants sont ceux de la page d'Axolithe (public/), servis tels quels ;
+ * ici, la fenêtre et ses places ; dans pieces.css, ce qu'elles contiennent. La fenêtre fait 860 × 560
+ * (src/fenetre/milieu.rs) : tout y tient, rien ne défile, sauf une liste trop longue dans son bloc.
+ */
+@layer valeurs, base, composants, lieux;
+@import url('/style/polices.css');
+@import url('/style/valeurs.css') layer(valeurs);
+@import url('/style/base.css') layer(base);
+@import url('/composants/bouton.css') layer(composants);
+@import url('/composants/champ.css') layer(composants);
+@import url('/composants/interrupteur.css') layer(composants);
+@import url('/pieces.css') layer(lieux);
+
+@layer lieux {
+  :root {
+    --marge: 110px;
+  }
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: #050505;
+    user-select: none;
+  }
+  #fenetre {
+    position: relative;
+    height: 100vh;
+    overflow: hidden;
+    text-align: center;
+  }
+  /* Le tour de la fenêtre, par-dessus la lumière. */
+  #fenetre::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+    pointer-events: none;
+  }
+  /* (Le « all: revert » de la base rend aussi visible ce que « hidden » cache.) */
+  [hidden] {
+    display: none;
+  }
+  /* La couronne : une seule toile, sous tout le reste (couronne.mjs). */
+  .toile {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* ---------- la barre : la version, réduire, fermer */
+  .barre {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--barre);
+    padding: 0 6px 0 18px;
+    color: var(--gris-2);
+  }
+  #barre-boutons {
+    display: flex;
+    margin-left: auto;
+  }
+  #barre-boutons > button {
+    height: 32px;
+    color: var(--gris-1);
+    transition:
+      opacity 0.4s,
+      color var(--d-couleur);
+  }
+  #barre-boutons > button:hover {
+    color: var(--ivoire);
+  }
+  #barre-boutons .icone {
+    width: 16px;
+    height: 16px;
+  }
+  /* Des fichiers s'écrivent : elle s'efface, et revient à la fin. */
+  #barre-boutons > button:disabled {
+    opacity: 0;
+  }
+  /* ---------- le nombre, au centre du disque (scene.mjs le place et le met à sa taille) */
+  #nombre {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 160px;
+    height: 160px;
+    border-radius: 50%;
+    font: 400 46px/1 var(--gloock);
+    font-variant-numeric: tabular-nums;
+  }
+  #nombre:disabled {
+    pointer-events: none;
+  }
+  #nombre:enabled {
+    font-size: 54px;
+  }
+  #nombre:enabled:hover {
+    color: #fff;
+    text-shadow: 0 0 24px rgba(238, 232, 222, 0.6);
+  }
+  /* ---------- ce qui est écrit : une colonne sous la couronne, qui monte et descend avec elle */
+  .colonne {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    padding: 0 var(--marge);
+    transition: translate 0.9s var(--arrive);
+  }
+  .colonne > h1 {
+    margin: 0 -80px;
+    font: 400 34px/42px var(--gloock);
+    outline: none;
+  }
+  [data-place='moyenne'] > .colonne:not(.part) > h1 {
+    font-size: 30px;
+  }
+  [data-place='petite'] > .colonne:not(.part) > h1 {
+    font-size: 28px;
+  }
+  .phrase {
+    padding-top: 6px;
+    color: var(--gris-1);
+    font-variant-numeric: tabular-nums;
+    white-space: pre-line;
+  }
+  .phrase.suite {
+    padding-top: 0;
+    color: var(--gris-2);
+  }
+  .phrase > .coupe {
+    display: inline-block;
+    max-width: 100%;
+    font-size: 12.5px;
+    vertical-align: bottom;
+    translate: 0 -1px;
+  }
+  .gestes {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    padding-top: 20px;
+  }
+  .colonne > .rangs {
+    max-height: 150px;
+    margin-top: 18px;
+  }
+  .bloc {
+    position: absolute;
+    top: 172px;
+    right: var(--marge);
+    left: var(--marge);
+    text-align: left;
+  }
+  .bas {
+    position: absolute;
+    right: 0;
+    bottom: 20px;
+    left: 0;
+  }
+  .coin {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+  }
+  .coin > .bouton {
+    margin-left: -10px;
+  }
+  .pied {
+    position: absolute;
+    right: var(--marge);
+    bottom: 20px;
+    left: var(--marge);
+    display: flex;
+    justify-content: space-between;
+  }
+  .pied > span:first-child > .bouton {
+    margin-left: -12px;
+  }
+  /* ---------- venir, partir : de bas en haut, jamais de côté */
+  .vient > * {
+    animation: vient 0.6s var(--arrive) backwards 0.07s;
+  }
+  .colonne.vient > :nth-child(2) {
+    animation-delay: 0.11s;
+  }
+  .colonne.vient > :nth-child(n + 3) {
+    animation-delay: 0.15s;
+  }
+  @keyframes vient {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  .part {
+    animation: part 0.16s ease forwards;
+    pointer-events: none;
+  }
+  @keyframes part {
+    to {
+      opacity: 0;
+    }
+  }
+  /* ---------- la bulle : ce qui s'explique (bulles.mjs) */
+  #bulle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 9;
+    width: max-content;
+    max-width: 300px;
+    padding: 8px 12px;
+    border-radius: 2px;
+    background: #1a1918;
+    box-shadow:
+      inset 0 0 0 1px rgba(238, 232, 222, 0.16),
+      0 8px 30px rgba(0, 0, 0, 0.6);
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    opacity: 0;
+    translate: 0 4px;
+    transition:
+      opacity 0.14s,
+      translate 0.3s var(--arrive);
+    pointer-events: none;
+  }
+  #bulle.la {
+    opacity: 1;
+    translate: 0 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

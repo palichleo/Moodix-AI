@@ -134,7 +134,7 @@ test('(0.6.760) the planche is made at the format of its image: no width nor hei
     source,
   });
   assert.equal('SHEET_SIZE' in model, false);
-  // Apart from its parameters (the Studio, the tools of Moodix AI, the page Modèles read those): tests/tool-proposals.mjs.
+  // Apart from its parameters (the Studio, the tools of Axolithe, the page Modèles read those): tests/tool-proposals.mjs.
   assert.deepEqual(['width', 'height'].filter(key => key in shipped.parameters), []);
   assert.deepEqual(Object.keys(shipped.optional), ['width', 'height']);
 });

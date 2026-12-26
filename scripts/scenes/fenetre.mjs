@@ -21,7 +21,7 @@ async function peupler(a, projets, prises = []) {
 /** La page rouverte avec ces onglets. */
 async function avecOnglets(a, ids, noms, ouvert = noms[0]) {
   const liste = noms.map((nom, i) => ({ cle: 'k' + i, id: ids[nom], projet: 'inbox', vue: null }));
-  await a.js(`localStorage.setItem('moodix.onglets.ouverts', ${JSON.stringify(JSON.stringify({ liste, ouvert: 'k' + noms.indexOf(ouvert) }))}); addEventListener('pagehide', () => sessionStorage.clear()); location.reload()`);
+  await a.js(`localStorage.setItem('axolithe.onglets.ouverts', ${JSON.stringify(JSON.stringify({ liste, ouvert: 'k' + noms.indexOf(ouvert) }))}); addEventListener('pagehide', () => sessionStorage.clear()); location.reload()`);
   await a.pause(1200);
   await a.attendre(`document.querySelectorAll('.onglet').length === ${noms.length} && document.getElementById('conversation-title').textContent === ${JSON.stringify(ouvert)}`, 12_000);
   // Les commandes de la fenêtre se voient comme dans la vraie, agrandie.
@@ -66,7 +66,7 @@ export default {
   'projets-menu': Object.assign(async a => (await lesProjets(a), await a.clicDroit('.projets-ligne.une')), { seule: true }),
   'projets-question': Object.assign(
     async a => {
-      await a.remplacer('agent/travaux', { path: 'F:\\Moodix\\travaux', travaux: [{ folder: 'compteur-de-mots', path: 'F:\\Moodix\\travaux\\compteur-de-mots', about: 'Compte les mots d’un fichier texte', project: null }, { folder: 'horloge', path: 'F:\\Moodix\\travaux\\horloge', about: '', project: null }] });
+      await a.remplacer('agent/travaux', { path: 'F:\\Axolithe\\travaux', travaux: [{ folder: 'compteur-de-mots', path: 'F:\\Axolithe\\travaux\\compteur-de-mots', about: 'Compte les mots d’un fichier texte', project: null }, { folder: 'horloge', path: 'F:\\Axolithe\\travaux\\horloge', about: '', project: null }] });
       await lesProjets(a);
       await a.attendre(`document.querySelector('[data-cle="t"] button')`);
       await a.js(`document.querySelector('[data-cle="t"] button').click()`);
@@ -102,7 +102,7 @@ export default {
       // Tirer le premier au bout : il s'y range, la conversation ouverte reste la même, et c'est gardé.
       await a.tirer('.onglet:nth-child(1)', '.onglet:nth-child(3)');
       await exiger(a, `${noms} === 'Deux | Trois | Un' && document.getElementById('conversation-title').textContent === 'Un'`, 'un onglet tiré ne se range pas : ' + (await a.js(noms)));
-      await exiger(a, `JSON.parse(localStorage.getItem('moodix.onglets.ouverts')).liste.map(o => o.id).join() === ${JSON.stringify([ids.Deux, ids.Trois, ids.Un].join())}`, 'son rang n’est pas gardé');
+      await exiger(a, `JSON.parse(localStorage.getItem('axolithe.onglets.ouverts')).liste.map(o => o.id).join() === ${JSON.stringify([ids.Deux, ids.Trois, ids.Un].join())}`, 'son rang n’est pas gardé');
       await a.clic('.onglet:nth-child(1) .onglet-corps');
       await exiger(a, `document.getElementById('conversation-title').textContent === 'Deux'`, 'un clic n’ouvre pas l’onglet');
       // Le clic droit : Renommer, dans l'onglet.

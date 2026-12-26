@@ -1,13 +1,13 @@
 /**
- * (0.6.611) The window of a take, everywhere in Moodix (the Archives, the Studio, its Prises, a conversation…):
- * claude_design, canvas « Moodix — la fenêtre d'un média » (planches Image, Plus de détails, Image 16:9, Vidéo 9:16,
+ * (0.6.611) The window of a take, everywhere in Axolithe (the Archives, the Studio, its Prises, a conversation…):
+ * claude_design, canvas « Axolithe — la fenêtre d'un média » (planches Image, Plus de détails, Image 16:9, Vidéo 9:16,
  * Objet 3D, Son, 86 prises, F4) and claude_design/fenetre-media-plan.md.
  *
  * The panel: where it was made and « PRISE n », its prompt folded at seven lines, its essential, what it was made
  * from, « Plus de détails », and at its foot Télécharger. Échap or a click beside it closes it.
  *
- * (0.6.911, « voir une prise », étape 1) It opens under the bar of Moodix and is no longer a modal dialog: a modal one
- * made everything else inert, the Moodix AI of the bar too. The page and the rest of the bar are made inert and dimmed
+ * (0.6.911, « voir une prise », étape 1) It opens under the bar of Axolithe and is no longer a modal dialog: a modal one
+ * made everything else inert, the Axolithe of the bar too. The page and the rest of the bar are made inert and dimmed
  * by app.js (takeOpened) while it is open.
  *
  * (0.6.912, étape 2, claude_design/maquette-voir-une-prise) The scene (take-scene.mjs): the take in a box of 1180 × 720
@@ -951,7 +951,7 @@ export function setupMediaWindow({
   }
   dialog.addEventListener('keydown', event => {
     // (0.6.911) Échap closes it (no longer a modal dialog: the browser does not), or with the image at 100 %, makes it
-    // whole again. The focus in the bar above it (Moodix AI): app.js.
+    // whole again. The focus in the bar above it (Axolithe): app.js.
     if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
       event.preventDefault();
       // Dans un champ de la fiche, Échap le quitte seulement (ce qui est écrit est gardé) : la prise reste.
@@ -1426,7 +1426,7 @@ export function setupMediaWindow({
     if (opening) {
       opener = globalThis.document?.activeElement ?? null;
       aSaPlace = placeGardee(opener);
-      // (0.6.911) Not modal: under the bar of Moodix, whose Moodix AI stays in reach (app.js, takeOpened).
+      // (0.6.911) Not modal: under the bar of Axolithe, whose chat stays in reach (app.js, takeOpened).
       dialog.show();
       layout();
       // The take itself in hand, not its player: the arrows go to the next one.

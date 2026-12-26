@@ -1,7 +1,7 @@
 /** Les tailles d'écran d'une maquette dans la vue des prises, et sa place dans la carte. */
 import { BOX, INSET } from '../take-scene.mjs';
 
-/** Celles que l'outil connaît par leur nom (`moodix_outils::apercu::Ecran`). */
+/** Celles que l'outil connaît par leur nom (`axolithe_outils::apercu::Ecran`). */
 export const ECRANS = [
   { id: 'telephone', mot: 'Téléphone', largeur: 390, hauteur: 844 },
   { id: 'tablette', mot: 'Tablette', largeur: 820, hauteur: 1180 },

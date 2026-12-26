@@ -1,5 +1,5 @@
 /**
- * Remettre les fichiers comme avant une réponse de Moodix, ou les rétablir : les mots de l'icône et de la question, et la
+ * Remettre les fichiers comme avant une réponse d'Axolithe, ou les rétablir : les mots de l'icône et de la question, et la
  * question elle-même, à la place de la saisie ; celle, aussi, que pose une réponse qui va partir. Le serveur dit ce qui peut revenir
  * et ce qui ne bouge pas (`/api/changements`).
  */
@@ -37,7 +37,7 @@ const RAISONS = {
   'trop-gros': ['ne bouge pas : plus de 10 Mo, pas gardé.', 'ne bougent pas : plus de 10 Mo, pas gardés.'],
   'trop-ancien': ['ne bouge pas : trop ancien, plus gardé.', 'ne bougent pas : trop anciens, plus gardés.'],
   'pas-garde': ['n’a pas pu être gardé : il ne bouge pas.', 'n’ont pas pu être gardés : ils ne bougent pas.'],
-  interrompu: ['ne bouge pas : Moodix a été coupé pendant ce changement.', 'ne bougent pas : Moodix a été coupé pendant ces changements.'],
+  interrompu: ['ne bouge pas : Axolithe a été coupé pendant ce changement.', 'ne bougent pas : Axolithe a été coupé pendant ces changements.'],
   'disque-absent': ['ne bouge pas : son disque n’est pas branché.', 'ne bougent pas : leur disque n’est pas branché.'],
   refuse: ['ne bouge pas : refusé par le système.', 'ne bougent pas : refusés par le système.'],
 };
@@ -79,7 +79,7 @@ export function suiteDite(prevu) {
     sauf = saufDit(laisses.length),
     { seul } = fichiersDits(prevu);
   // Il n'y avait rien avant : ce qui a été créé s'en va, et cela se dit.
-  if (!reviennent) return seul ? 'Il sera supprimé : Moodix l’a créé' : `Ils seront supprimés${sauf} : Moodix les a créés`;
+  if (!reviennent) return seul ? 'Il sera supprimé : Axolithe l’a créé' : `Ils seront supprimés${sauf} : Axolithe les a créés`;
   return `${seul ? 'Votre fichier redevient' : 'Vos fichiers redeviennent'} comme ${sens === 'remettre' ? 'avant' : 'après cette réponse'}${sauf}`;
 }
 
@@ -101,7 +101,7 @@ export function groupesDe({ sens, laisses = [], commande = false }, fichiers) {
     ...(commande && remettre ? [{ titre: 'Ce que ses commandes ont changé d’autre ne revient pas', rangs: [] }] : []),
     ...(remettre
       ? [
-          ...groupe(de('cree'), 'sera supprimé : créé par Moodix', 'seront supprimés : créés par Moodix'),
+          ...groupe(de('cree'), 'sera supprimé : créé par Axolithe', 'seront supprimés : créés par Axolithe'),
           ...groupe(de('deplace'), 'revient à sa place', 'reviennent à leur place'),
           ...groupe(de('modifie'), SENS.remettre.un, SENS.remettre.plusieurs),
         ]

@@ -38,7 +38,7 @@ export function argumentsLus(appel) {
 export const texteDe = (lus, ...noms) => noms.map(nom => lus[nom]).find(valeur => typeof valeur === 'string') ?? '';
 
 /**
- * Les appels d'agent du tour dont `depuis` est le premier message de Moodix, dans l'ordre :
+ * Les appels d'agent du tour dont `depuis` est le premier message d'Axolithe, dans l'ordre :
  * `{id, nom, genre, arguments, resultat, image}` ; `resultat` null : il n'a rien rendu.
  */
 export function appelsDuTour(messages, depuis) {
@@ -57,7 +57,7 @@ export function appelsDuTour(messages, depuis) {
   }
   return appels;
 }
-/** Ce qu'un appel a rendu ; rien pour celui que Moodix a clos lui-même, resté sans réponse. */
+/** Ce qu'un appel a rendu ; rien pour celui qu'Axolithe a clos lui-même, resté sans réponse. */
 function rendu(contenu) {
   if (typeof contenu !== 'string') return null;
   try {
@@ -66,7 +66,7 @@ function rendu(contenu) {
   return contenu;
 }
 
-/** Tout ce que la conversation garde du tour dont `depuis` est le premier message de Moodix : ce que sa trace relit. */
+/** Tout ce que la conversation garde du tour dont `depuis` est le premier message d'Axolithe : ce que sa trace relit. */
 export const tourGarde = (messages, depuis) => ({
   etapes: etapesDuTour(messages, depuis),
   pensees: penseesDuTour(messages, depuis),
@@ -104,7 +104,7 @@ export function avecLeursAppels(etapes, appels) {
     const resultat = appel.resultat ?? '',
       // (Arrêté pendant une autre étape : elle n'a pas commencé.)
       laissee = appel.genre === 'commande' && appel.resultat === null && etapes.at(-1)?.genre !== 'attend' && etapes.at(-1)?.issue !== 'arrete';
-    // (Le même appel refait à l'identique : Moodix ne l'a pas fait.)
+    // (Le même appel refait à l'identique : Axolithe ne l'a pas fait.)
     if (resultat.startsWith('Error: this exact ') || !(laissee || (!etapes.length && appel.resultat !== null))) continue;
     const lus = argumentsLus(appel);
     dites.push({

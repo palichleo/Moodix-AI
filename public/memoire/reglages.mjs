@@ -1,5 +1,5 @@
 /**
- * Le bloc « Mémoire » de Paramètres › Moodix AI : l'interrupteur, et combien il y a de souvenirs.
+ * Le bloc « Mémoire » de Paramètres › Axolithe : l'interrupteur, et combien il y a de souvenirs.
  */
 import { quandDit } from './mots.mjs';
 

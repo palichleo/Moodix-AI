@@ -31,7 +31,7 @@ const reponse = texte => ({ role: 'assistant', content: texte, etapes: [], bilan
 const CONVERSATION = [
   { role: 'user', content: 'Lance le site et laisse-le ouvert, je veux le montrer.' },
   ...passage('', [lancee(SITE)], { avant: [pensee('Le site est prêt, je le lance.', 2)] }),
-  reponse('Votre site est ouvert. Il le reste jusqu’à ce que vous l’arrêtiez, ou que vous fermiez Moodix.'),
+  reponse('Votre site est ouvert. Il le reste jusqu’à ce que vous l’arrêtiez, ou que vous fermiez Axolithe.'),
 ];
 
 /** La conversation ouverte, et ces programmes lancés dedans. */

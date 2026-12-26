@@ -515,7 +515,7 @@
   text-underline-offset: 3px;
   cursor: help;
 }
-/* Le grand bloc : « Proposé à Moodix AI », puis « Quand il le choisit » et « Pour quoi ». */
+/* Le grand bloc : « Proposé à Axolithe », puis « Quand il le choisit » et « Pour quoi ». */
 #settings .mx-ai {
   padding: 16px 18px 14px;
   background: var(--mx-well);
@@ -1324,7 +1324,7 @@
   padding: 9px 18px 18px;
 }
 
-/* « Moodix AI » : l'interrupteur, puis « Quand il le choisit ». */
+/* « Axolithe » : l'interrupteur, puis « Quand il le choisit ». */
 #settings .model-page .mx-offer .mx-ai {
   padding: 18px;
   background: var(--noir);

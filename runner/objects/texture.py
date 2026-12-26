@@ -1,4 +1,4 @@
-"""The texture of a mesh: a place in one image for each triangle, and the colour of every texel (written for Moodix,
+"""The texture of a mesh: a place in one image for each triangle, and the colour of every texel (written for Axolithe,
 2/12/2026; numpy and torch only, no library to unwrap a mesh).
 
 Each square cell of the image holds two triangles, one each side of its diagonal; every texel of the cell belongs to

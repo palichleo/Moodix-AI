@@ -14,7 +14,7 @@
 # limitations under the License.
 #
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050),
-# trellis/representations/mesh/flexicubes/tables.py. Changed for Moodix (30/11/2026): the table of tetrahedra
+# trellis/representations/mesh/flexicubes/tables.py. Changed for Axolithe (30/11/2026): the table of tetrahedra
 # (unused here) is left out, and one line too long is cut in two; the numbers are the same.
 dmc_table = [
 [[-1, -1, -1, -1, -1, -1, -1], [-1, -1, -1, -1, -1, -1, -1],

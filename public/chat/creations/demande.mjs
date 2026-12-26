@@ -1,5 +1,5 @@
 /**
- * La demande d'une création, au bout du fil : ce que Moodix veut créer, avec quoi, et vos boutons. Une création payante
+ * La demande d'une création, au bout du fil : ce qu'Axolithe veut créer, avec quoi, et vos boutons. Une création payante
  * dit son prix, et le compte débité ; elle se demande toujours.
  */
 import { blocDeDemande } from '../demandes/bloc.mjs';
@@ -28,7 +28,7 @@ export function titreDe(request) {
     titre = nombre > 1 ? verbe.plusieurs(nombre) : verbe.une;
   return request.cloud ? `${titre} pour ${request.cloud.priceLabel}` : titre;
 }
-/** Ce qu'il faut savoir avant de répondre : pourquoi elle n'a pas pu partir, la question de Moodix, ce qu'il a adapté, ce que le compte paie. */
+/** Ce qu'il faut savoir avant de répondre : pourquoi elle n'a pas pu partir, la question d'Axolithe, ce qu'il a adapté, ce que le compte paie. */
 export const A_VERIFIER = 'Un réglage a changé depuis : vérifiez avant de créer.';
 function phraseDe({ question, notes = [], cloud, askedAgain, refus }) {
   return [
@@ -42,7 +42,7 @@ function phraseDe({ question, notes = [], cloud, askedAgain, refus }) {
     .filter(Boolean)
     .join(' ');
 }
-/** L'image d'un personnage que Moodix vient de faire, avant de le mettre dans la vidéo. `repondre('ok' | 'again' | 'cancel')`. */
+/** L'image d'un personnage qu'Axolithe vient de faire, avant de le mettre dans la vidéo. `repondre('ok' | 'again' | 'cancel')`. */
 export const demandeDuPersonnage = repondre =>
   blocDeDemande({
     nom: 'Ce personnage vous convient ?',

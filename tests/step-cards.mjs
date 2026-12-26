@@ -1,5 +1,5 @@
 /**
- * Où va chaque chose d'une réponse de Moodix (public/chat/fil/ecrire.mjs, assistantMessage) : sa ligne et sa trace, puis, pour chaque
+ * Où va chaque chose d'une réponse d'Axolithe (public/chat/fil/ecrire.mjs, assistantMessage) : sa ligne et sa trace, puis, pour chaque
  * passage du tour, ses mots, sa note et ses créations ; ce qu'il fait en ce moment reste en dernier.
  */
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ test('une réponse d’un seul passage : sa ligne, sa trace, ses mots, ses créa
     vue = assistantMessage();
   assert.deepEqual(noms(vue.article), ['tete', 'trace', 'message-body', 'message-note', 'creations', 'etape']);
   assert.equal(vue.article.getAttribute('aria-label'), 'Réponse du modèle');
-  assert.deepEqual([messages.children, vue.article.querySelector('.tete-nom').textContent], [[vue.article], 'Moodix']);
+  assert.deepEqual([messages.children, vue.article.querySelector('.tete-nom').textContent], [[vue.article], 'Axolithe']);
   // Dans la page d'une conversation mise de côté ; un sous-agent répond à son nom.
   const autre = assistantMessage(null, { host: ailleurs, nom: 'Grille' });
   assert.deepEqual([ailleurs.children, autre.article.querySelector('.tete-nom').textContent], [[autre.article], 'Grille']);

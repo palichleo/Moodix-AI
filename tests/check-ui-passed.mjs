@@ -9,7 +9,7 @@ import { fingerprint, notePassed, passed } from '../scripts/check-ui-passed.mjs'
 const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 
 test('the check of the interface is not run twice on the same code (0.6.876)', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'moodix-passed-'));
+  const root = await mkdtemp(join(tmpdir(), 'axolithe-passed-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
     for (const folder of ['public', 'scripts', 'rust', 'rust/crates', 'runner']) await mkdir(join(root, folder));
@@ -71,22 +71,22 @@ test('the check notes what it went through, and the commit asks before running i
   const [check, hook] = await Promise.all(['scripts/check-ui.mjs', '.githooks/pre-commit'].map(read));
   assert.ok(check.includes("import { fingerprint, notePassed } from './check-ui-passed.mjs';"));
   // Read before the browser is started; noted only when every step passed, never by a measure of fluidity.
-  assert.match(check, /const CHECKED = process\.env\.MOODIX_CHECK_SERVEUR \? null : await fingerprint\(\)\.catch\(\(\) => null\);/);
+  assert.match(check, /const CHECKED = process\.env\.AXOLITHE_CHECK_SERVEUR \? null : await fingerprint\(\)\.catch\(\(\) => null\);/);
   // (0.6.877) Nor after a measure of the styles or of the rules: neither is the check a commit asks for.
   // (23/12) Nor by one part alone (`others`), nor when a source changed while the parts went on.
   assert.match(check, /if \(!FLUIDITY && !STYLES && !RULES && others && CHECKED && \(await fingerprint\(\)\.catch\(\(\) => null\)\) === CHECKED\) await notePassed\(CHECKED\);\n {2}await finish\(0\);\n\} catch/);
   assert.match(check, /const others = SEULE \? null : lancer\(/);
   assert.match(hook, /node scripts\/check-ui-passed\.mjs \|\| node scripts\/check-ui\.mjs \|\| exit 1/);
   // Le contrôle du paquet est celui de l'installeur qui l'ouvrira.
-  assert.match(hook, /cargo test .* -p moodix-setup --lib \|\| exit 1/);
+  assert.match(hook, /cargo test .* -p axolithe-setup --lib \|\| exit 1/);
 });
 
 test('le contrôle utilise le programme Rust même sans le serveur historique', async () => {
   const [check, stamp, hook] = await Promise.all(['scripts/check-ui.mjs', 'scripts/check-ui-passed.mjs', '.githooks/pre-commit'].map(read));
   for (const source of [check, stamp]) assert.doesNotMatch(source, /(?:from |import\()['"]\.\.\/lib\//);
   assert.doesNotMatch(check, /createApplication|\.\.\/server\.mjs/);
-  assert.match(check, /MOODIX_COFFRE: 'memoire'/);
-  assert.match(check, /MOODIX_CONFIGURATION: join\(data, 'configuration'\)/);
+  assert.match(check, /AXOLITHE_COFFRE: 'memoire'/);
+  assert.match(check, /AXOLITHE_CONFIGURATION: join\(data, 'configuration'\)/);
   assert.match(check, /'--models-dir', join\(data, 'models'\)/);
   assert.match(check, /essai\/studio/);
   assert.match(hook, /rust\/crates\//);

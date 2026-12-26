@@ -74,7 +74,7 @@ export const leaf = name =>
     .split(/[\\/]/)
     .pop()
     .replace(/\.safetensors$/i, '');
-// A length as the Studio writes it everywhere (moodix-design.md 27): two figures before the
+// A length as the Studio writes it everywhere (axolithe-design.md 27): two figures before the
 // point, two after (« 05.17 s »); in capitals on the screen (« 05.17 S »). The value is the true
 // one, from the frames the model makes (5 s asked can be 5.17 s made).
 const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).padStart(5, '0');
@@ -109,7 +109,7 @@ export const modelOfRequest = (request, offered) =>
   offered.find(item => item.id === request.args?.workflow_id) ??
   offered.find(item => item.name === request.workflowName);
 /**
- * What a proposal of Moodix AI sets, in the Studio's terms: the workflow, the prompt, the size,
+ * What a proposal of Axolithe sets, in the Studio's terms: the workflow, the prompt, the size,
  * the length, the seed, the settings and the inputs; and what of it the assistant may change
  * (the parameters its workflow leaves to « Assistant »). The rest is shown as it will be made.
  */
@@ -130,7 +130,7 @@ export function proposedValues(request, offered = []) {
   const laid = readLayoutPrompt(String(plan.prompt ?? request.args?.prompt ?? ''), { width, height });
   const settings = {},
     roles = references.map(ref => ref.role),
-    // (0.6.102) What its workflow fixes is no choice of Moodix AI: shown at once, as it will be made,
+    // (0.6.102) What its workflow fixes is no choice of Axolithe: shown at once, as it will be made,
     // it is not lit (a size « Fixe » neither: `assistantSize`).
     fixed = new Set((workflow?.settings ?? []).filter(setting => setting.fixed).map(setting => setting.key));
   // (Not a setting read only with an input the proposal does not have: the Studio keeps its own.)

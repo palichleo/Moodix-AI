@@ -22,7 +22,7 @@ export function touches(studio) {
       // (0.6.253) « Générer » greyed: its keys say why and light what lacks, as a press on it does.
       void pressGo();
     } else if (String(event.key).toLowerCase() === 'e' && !event.shiftKey && !promptless(etat.mode) && etat.info?.enabled) {
-      // « Enrichir le prompt » (moodix-design.md 17): Ctrl+E, ⌘+E on a Mac.
+      // « Enrichir le prompt » (axolithe-design.md 17): Ctrl+E, ⌘+E on a Mac.
       event.preventDefault();
       void enrich();
     }
@@ -30,7 +30,7 @@ export function touches(studio) {
   const view = $('studio-view');
   if (view) {
     view.onkeydown = shortcut;
-    // While Moodix AI sets the Studio it is locked (inert, lockStudio): nothing of the user reaches it (16/11).
+    // While Axolithe sets the Studio it is locked (inert, lockStudio): nothing of the user reaches it (16/11).
     // (0.6.539) Then a field the user changes loses its light at once, the others keep theirs (what is changed
     // otherwise, as it is drawn again: lightUp); the proposal stays, theirs.
     const touched = event => {

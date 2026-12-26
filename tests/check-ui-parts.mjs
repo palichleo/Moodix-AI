@@ -75,12 +75,12 @@ test('les bilans des parts s’ajoutent comme si une seule avait tout fait', () 
 });
 
 test('une part arrêtée en route, une étape faite deux fois : le contrôle le sait', async () => {
-  const dossier = await mkdtemp(join(tmpdir(), 'moodix-parts-')),
+  const dossier = await mkdtemp(join(tmpdir(), 'axolithe-parts-')),
     fichier = join(dossier, 'part.mjs');
   try {
     // La part 2 rend son bilan ; la 3 refait une étape de la 2 ; les suivantes s'arrêtent avant la fin.
     await writeFile(fichier, `import { PART, LANCEE, remettre } from ${JSON.stringify(new URL('../scripts/check-ui-parts.mjs', import.meta.url).href)};
-      if (!LANCEE || process.env.MOODIX_CHECK_SERVEUR !== 'le-serveur') process.exit(3);
+      if (!LANCEE || process.env.AXOLITHE_CHECK_SERVEUR !== 'le-serveur') process.exit(3);
       if (PART > 3) process.exit(1);
       await remettre({ results: [['étape ' + PART, true], ['commune', true]], problems: [], seenLines: new Set([String(PART)]) });
       process.exit(0);`);
@@ -99,7 +99,7 @@ test('une part arrêtée en route, une étape faite deux fois : le contrôle le 
 });
 
 test('arrêté, le contrôle fait finir ses parts', { timeout: 20000 }, async () => {
-  const dossier = await mkdtemp(join(tmpdir(), 'moodix-parts-')),
+  const dossier = await mkdtemp(join(tmpdir(), 'axolithe-parts-')),
     fichier = join(dossier, 'part.mjs');
   try {
     await writeFile(fichier, `import { sansControle } from ${JSON.stringify(new URL('../scripts/check-ui-parts.mjs', import.meta.url).href)};

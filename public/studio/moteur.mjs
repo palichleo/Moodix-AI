@@ -15,7 +15,7 @@ export function moteur(studio) {
   let engineTimer = null;
   // The user sets the Studio to make something: the chat model leaves the GPU now, not at the
   // first « Générer ». Asked in the background, never under an answer, a message waiting for the
-  // model or a proposal of Moodix AI; a refusal changes nothing, a generation unloads it anyway.
+  // model or a proposal of Axolithe; a refusal changes nothing, a generation unloads it anyway.
   function release() {
     if (released || etat.releasing || etat.working || etat.enriching || etat.proposal || etat.ai || blocked()) return;
     released = true;
@@ -67,7 +67,7 @@ export function moteur(studio) {
    * The Studio while its engine starts (ten seconds at each launch, minutes the first time it is installed), in the
    * place of « Aucun modèle prêt »: its four blocks as they will be (skeleton), and in the place of « Générer » its
    * glass, whose bar goes and comes, « Le moteur démarre… ». Drawn whole once the engine is ready: app.js reads the
-   * tools again then (prefetch), and they are read again meanwhile (waitEngine). Moodix AI stays at hand.
+   * tools again then (prefetch), and they are read again meanwhile (waitEngine). Axolithe stays at hand.
    */
   function engineWait() {
     const installing = etat.info.engine.state === 'installing',

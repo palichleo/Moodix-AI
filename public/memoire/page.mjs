@@ -8,8 +8,8 @@ import { listeDeLaMemoire } from './liste.mjs';
 import { blocDeLaMemoire } from './reglages.mjs';
 import { memoireDuServeur } from './serveur.mjs';
 
-export function memoireDeLaPage(moodix) {
-  const { $, state, api, notice, holderOf, messagesOf, allAsides } = moodix;
+export function memoireDeLaPage(axolithe) {
+  const { $, state, api, notice, holderOf, messagesOf, allAsides } = axolithe;
   const serveur = memoireDuServeur(api);
   /** Oubliés (`ids` ; rien : tous) : plus aucun « Rappelé » de la page ne les montre, comme à la réouverture. */
   function sortir(ids) {
@@ -30,13 +30,13 @@ export function memoireDeLaPage(moodix) {
       return rendu;
     },
   };
-  // « Moodix AI / Mémoire » coupé par une fenêtre étroite se lit en entier au survol.
+  // « Axolithe / Mémoire » coupé par une fenêtre étroite se lit en entier au survol.
   wholeWhenCut($('memoire-titre'));
   /** Ouvrir une ancienne conversation, depuis la réflexion ou depuis les Paramètres (qui se ferment). */
   function ouvrirConversation(id) {
     if (!(state.historyItems ?? []).some(item => item.id === id)) return notice('Cette conversation n’est plus dans votre historique.');
-    if ($('settings').open) moodix.requestSettingsClose(() => moodix.openInFace(id));
-    else void moodix.openInFace(id);
+    if ($('settings').open) axolithe.requestSettingsClose(() => axolithe.openInFace(id));
+    else void axolithe.openInFace(id);
   }
   const bloc = blocDeLaMemoire({ $, api, notice, relire: () => relire() }),
     liste = listeDeLaMemoire({ racine: () => $('memoire-liste'), gestes, projets: () => state.projects, notice, ouvrirConversation, change: lue => bloc.dire(lue) });
@@ -56,7 +56,7 @@ export function memoireDeLaPage(moodix) {
   const memoireUI = {
     gestes,
     ouvrirConversation,
-    /** La page `page` de « Moodix AI » est montrée ('' : l'onglet, avec son bloc ; `memoire` : la liste). */
+    /** La page `page` d'« Axolithe » est montrée ('' : l'onglet, avec son bloc ; `memoire` : la liste). */
     montree(page) {
       if (page === 'memoire') liste.ouvrir();
       if (page === '' || page === 'memoire') void relire();

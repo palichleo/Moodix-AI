@@ -11,7 +11,7 @@ const QUIET = /AbortError|ResizeObserver loop|The user aborted|The operation was
  * stack tells: it has frames, and none names a file of the page's origin. The script an extension of the
  * browser puts in the page is in this case, and a promise it lets fail has no file name to be told by: said
  * as ours, « Cannot read properties of undefined (reading 'M_ID') » came with every message, for a name
- * Moodix has nowhere. Without a stack or without a frame nothing is known: the error is said.
+ * Axolithe has nowhere. Without a stack or without a frame nothing is known: the error is said.
  */
 export function elsewhere(error, origin) {
   if (!origin) return false;

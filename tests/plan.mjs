@@ -1,4 +1,4 @@
-/** Le plan de travail de Moodix, à droite du fil (public/chat/plan.mjs). */
+/** Le plan de travail d'Axolithe, à droite du fil (public/chat/plan.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lignesDuPlan, panneauDuPlan, placeDuPlan, tachesLues } from '../public/chat/plan.mjs';
@@ -69,7 +69,7 @@ test('le plan d’une réponse se montre, suit ses étapes, et s’en va à sa f
   assert.equal(element.hidden, true);
 });
 
-test('Moodix vous attend : l’étape en cours le dit par son signe, et reprend le sien ensuite', t => {
+test('Axolithe vous attend : l’étape en cours le dit par son signe, et reprend le sien ensuite', t => {
   let attend = false;
   const { plan, element } = monter(t, { attend: () => attend }),
     signes = () => element.children.map(ligne => ligne.children[0].className);

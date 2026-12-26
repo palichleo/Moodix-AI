@@ -2,7 +2,7 @@
  * Paramètres › Application › Cartes graphiques (claude_design/cartes-graphiques, maquette V3 and Léo's prompt of
  * 11/12): two lines, Génération · LLM, each a row of choices of the same size: Automatique, one per
  * card detected, « Les deux » (« Toutes » past two cards), Processeur. What cannot be chosen is greyed with its reason
- * in its bubble, never hidden; what Moodix takes by itself, in Automatique, is marked by a discreet ground. (Léo, 12/12:
+ * in its bubble, never hidden; what Axolithe takes by itself, in Automatique, is marked by a discreet ground. (Léo, 12/12:
  * « Quand on n'a qu'une seule carte graphique, ça n'a aucun sens. On l'affiche pas du tout. ») « Les deux » is not
  * there at all with fewer than two cards detected.
  *
@@ -10,10 +10,10 @@
  * kept (the server reads them with the same function, /api/preferences), what Automatique takes, what is greyed and
  * why, and whether the generation and the local LLM share a card.
  *
- * The server runs each engine where `placement` says (moodix-machine/affectation.rs): the same reckoning as the page, so that
+ * The server runs each engine where `placement` says (axolithe-machine/affectation.rs): the same reckoning as the page, so that
  * what the page shows in Automatique is what the engines do. « Où il tourne » of the LLM in use still says how much of
  * it goes on its card. The dictation has no line (Léo, 23/12): it goes by itself where there is room at each use
- * (moodix-machine/affectation/dictee.rs).
+ * (axolithe-machine/affectation/dictee.rs).
  */
 
 export const ROWS = Object.freeze(['generation', 'llm']);
@@ -24,7 +24,7 @@ export const AUTO = 'auto',
   CPU = 'cpu';
 /**
  * The generation engine is PyTorch built for CUDA 13 (runner/pyproject.toml, cu130), which no longer serves the cards
- * before Turing (compute capability 7.5, the GeForce RTX 20): the same limit moodix-machine/detection.rs keeps for the CUDA 13
+ * before Turing (compute capability 7.5, the GeForce RTX 20): the same limit axolithe-machine/detection.rs keeps for the CUDA 13
  * builds of llama.cpp. Those cards still take llama.cpp (its CUDA 12 builds): the LLM and the dictation.
  */
 export const GENERATION_CAPABILITY = 7.5;
@@ -40,17 +40,17 @@ export const REASONS = Object.freeze({
   generationAll: 'Une création ne tourne encore que sur une carte à la fois.',
   generationCpu: 'Les modèles d’image et de vidéo ont besoin d’une carte graphique.',
   generationCard: 'Le moteur de génération ne prend pas cette carte en charge : il lui faut une RTX 20 ou plus récente.',
-  missing: 'Cette carte n’est plus détectée. En attendant, Moodix fait comme en Automatique.',
-  cloud: 'Moodix AI passe par un modèle en ligne : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
+  missing: 'Cette carte n’est plus détectée. En attendant, Axolithe fait comme en Automatique.',
+  cloud: 'Axolithe passe par un modèle en ligne : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
   address:
-    'Moodix AI passe par un serveur à une adresse, qui choisit lui-même où il tourne. Votre choix est gardé pour le retour à un LLM local.',
+    'Axolithe passe par un serveur à une adresse, qui choisit lui-même où il tourne. Votre choix est gardé pour le retour à un LLM local.',
   generationCloud:
     'Vos créations passent par défaut par des modèles en ligne, qui ne prennent aucune carte : aucune ne leur est réservée. Ce réglage vaut pour un modèle de cet ordinateur choisi pour une création.',
 });
 
 /**
  * (Léo, 11/12: « les modèles cloud de génération sont aussi possibles ») Where the generation runs by default, from the
- * table of the usages (GET /api/capabilities, moodix-agent/directeur.rs): 'cloud' when no usage takes a model of this
+ * table of the usages (GET /api/capabilities, axolithe-agent/directeur.rs): 'cloud' when no usage takes a model of this
  * computer by default, or when no model of this computer is ready; else 'local'. Not read yet (null): 'local', as
  * before. There is no single model of generation: each creation takes its own, local and cloud side by side.
  */
@@ -63,13 +63,13 @@ export function generationPlace(table) {
     localReady = models.some(model => model?.where === 'local' && model.ready === true);
   return localDefault && localReady ? 'local' : 'cloud';
 }
-/** The bubble of the segment Moodix takes by itself. */
-export const AUTO_TIP = 'Ce que Moodix prend en Automatique.';
+/** The bubble of the segment Axolithe takes by itself. */
+export const AUTO_TIP = 'Ce qu’Axolithe prend en Automatique.';
 /** The same on the line of the generation, when a picture is made on another card than a video (`besideCard`). */
-const BIG_TIP = 'En Automatique : les vidéos et les objets 3D, et tout le reste quand Moodix AI est arrêté.',
-  BESIDE_TIP = 'En Automatique : les images et les sons quand Moodix AI est ouvert. Il continue de répondre.';
+const BIG_TIP = 'En Automatique : les vidéos et les objets 3D, et tout le reste quand Axolithe est arrêté.',
+  BESIDE_TIP = 'En Automatique : les images et les sons quand Axolithe est ouvert. Il continue de répondre.';
 
-/** « NVIDIA GeForce RTX 4070 SUPER » → « RTX 4070 SUPER »: the maker and the range said by the rest of Moodix. */
+/** « NVIDIA GeForce RTX 4070 SUPER » → « RTX 4070 SUPER »: the maker and the range said by the rest of Axolithe. */
 export function shortCardName(name) {
   return (
     String(name || '')
@@ -86,7 +86,7 @@ export function cardSize(bytes) {
 }
 
 /**
- * The cards as the server reads them (moodix-machine/direct.rs: { id, name, memory, computeCap }), in its order, named
+ * The cards as the server reads them (axolithe-machine/direct.rs: { id, name, memory, computeCap }), in its order, named
  * for the page: their short name, and #1, #2… after the name of identical cards, in that same order (the order of
  * nvidia-smi, that of their slots: stable while they stay in place). Their identifier is never their name.
  */
@@ -151,10 +151,10 @@ const bySize = (a, b) => a.memory - b.memory;
 const largestFor = context => [...usableCards('generation', context)].sort((a, b) => b.memory - a.memory)[0];
 
 /**
- * What Moodix takes by itself for each line, as card identifiers or `cpu` (none for the LLM that runs elsewhere):
+ * What Axolithe takes by itself for each line, as card identifiers or `cpu` (none for the LLM that runs elsewhere):
  * - the generation: the largest card that can generate, alone, wherever the LLM runs (its engine does not split a
  *   model over several cards yet). (23/12) Each creation chooses again when it starts: a picture or a sound goes on a
- *   card the open LLM does not use (`besideCard`), so that it stays open (moodix-machine/affectation/creation.rs).
+ *   card the open LLM does not use (`besideCard`), so that it stays open (axolithe-machine/affectation/creation.rs).
  * - the LLM in use runs here on a card (its « Où il tourne » not on the processor): the fewest cards other than the
  *   generation's that are enough for it, the smallest ones; else the fewest of them all; else every card (llama.cpp
  *   spreads it over them). The server reckons which groups are enough (`enough`, `cards` of /api/models); unknown: the
@@ -175,7 +175,7 @@ export function automatic(context) {
 /**
  * What each line takes in Automatique with the choices `choices`: a line follows what the lines before it really take,
  * chosen by hand or not. The LLM is placed against the generation in effect; the generation comes first (the largest card that can generate, even with the LLM put on it by hand). The server
- * reckons the same (moodix-machine, `placement`).
+ * reckons the same (axolithe-machine, `placement`).
  */
 function automaticWith(context, choices, cardsOf) {
   const generation = automaticGeneration(context);
@@ -192,7 +192,7 @@ function automaticGeneration(context) {
 /**
  * The card of a picture or a sound in Automatique, when the LLM open here uses the largest one: the largest of the
  * others that can generate. Null when there is none, or when the generation has a card chosen by hand. The server also
- * looks at the size of the model and at what is free then (moodix-machine/affectation/creation.rs).
+ * looks at the size of the model and at what is free then (axolithe-machine/affectation/creation.rs).
  */
 function besideCard(context, choices, cardsOf, generation, llm) {
   const byHand = choices.generation !== AUTO && !choiceReason('generation', choices.generation, context, cardsOf);
@@ -239,7 +239,7 @@ function fewestCards(enough, cards, generationHere) {
 
 /**
  * Where each engine runs now, line by line, as card identifiers, `cpu`, or nothing (the LLM that runs elsewhere): the
- * choice of the line when it can be taken, else Automatique. The server runs the engines with it (moodix-machine/affectation.rs),
+ * choice of the line when it can be taken, else Automatique. The server runs the engines with it (axolithe-machine/affectation.rs),
  * the page shows the same. One thing more than the page marks: the generation in the cloud by default keeps no card
  * in Automatique, and a creation made here all the same takes the largest that can generate.
  */
@@ -297,8 +297,8 @@ export function sharedCards(context, choices = gpuChoices()) {
 export function shareTip(names, beside = '') {
   const said = names.length > 1 ? `les cartes ${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : `la ${names[0]}`;
   if (beside)
-    return `La génération et le LLM partagent ${said}. Pendant une vidéo ou un objet 3D, Moodix AI s’arrête, puis revient. Les images se font sur la ${beside} : il reste ouvert.`;
-  return `La génération et le LLM partagent ${said}. Pendant une création sur cet ordinateur, Moodix AI s’arrête, puis revient une fois la création finie.`;
+    return `La génération et le LLM partagent ${said}. Pendant une vidéo ou un objet 3D, Axolithe s’arrête, puis revient. Les images se font sur la ${beside} : il reste ouvert.`;
+  return `La génération et le LLM partagent ${said}. Pendant une création sur cet ordinateur, Axolithe s’arrête, puis revient une fois la création finie.`;
 }
 
 /** The cards detected, then those chosen on a line that are no longer there (named as they were). */
@@ -316,7 +316,7 @@ function withMissing(context, choices) {
 
 /**
  * What the block shows, line by line: its name, its segments (value, label, the small line of a card, whether it is
- * chosen, whether Moodix takes it in Automatique, why it cannot be chosen) and the sign beside its name, if any
+ * chosen, whether Axolithe takes it in Automatique, why it cannot be chosen) and the sign beside its name, if any
  * (`shared`: the generation and the LLM on one card; `cloud`, `address`: the LLM runs elsewhere; `cloud` on the line
  * of the generation: its models by default are cloud ones, its choices stay in reach). Every line has the same
  * segments in the same order, whatever can be chosen on it. (Léo, 12/12) « Les deux » only with two cards detected

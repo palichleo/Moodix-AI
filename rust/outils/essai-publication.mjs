@@ -1,6 +1,6 @@
 // Toute la chaîne d'une mise à jour, avec une clé jetable et rien dehors (Windows, compilation de mise au point) :
 //
-//   node rust/outils/essai-publication.mjs <dossier de installer-moodix.exe, moodix-lanceur.exe, moodix-publier.exe et moodix.exe>
+//   node rust/outils/essai-publication.mjs <dossier de installer-axolithe.exe, axolithe-lanceur.exe, axolithe-publier.exe et axolithe.exe>
 //
 // La clé, deux versions fabriquées, « publiées » par un petit serveur de cet ordinateur, signées par publier.mjs sur la
 // branche `canal` d'un dépôt d'essai (`main` avance jusqu'à la balise de la version) ;
@@ -32,27 +32,27 @@ const bac = mkdtempSync(join(tmpdir(), 'publication-')),
   origine = join(bac, 'origine.git'),
   racine = join(bac, 'Chez lui é');
 const commande = (programme, args, options = {}) => execFileSync(programme, args, { encoding: 'utf8', windowsHide: true, ...options });
-const env = { ...process.env, MOODIX_COFFRE: 'memoire', MOODIX_PUBLIER: exe('moodix-publier'), MOODIX_MAJ_DELAI: '20' };
+const env = { ...process.env, AXOLITHE_COFFRE: 'memoire', AXOLITHE_PUBLIER: exe('axolithe-publier'), AXOLITHE_MAJ_DELAI: '20' };
 
 /** Une version telle qu'elle s'installe, son paquet. */
 function fabriquer(version, casser = false) {
   const etage = join(bac, `etage-${version}`);
   mkdirSync(join(etage, 'outils'), { recursive: true });
-  const programme = readFileSync(exe('moodix')),
+  const programme = readFileSync(exe('axolithe')),
     ancien = Buffer.from(DE),
     neuf = Buffer.from(version.padEnd(DE.length));
   for (let i = programme.indexOf(ancien); version !== DE && i >= 0; i = programme.indexOf(ancien, i + 1)) neuf.copy(programme, i);
-  writeFileSync(join(etage, 'moodix.exe'), casser ? 'pas un programme' : programme);
-  copyFileSync(exe('moodix-lanceur'), join(etage, 'outils', 'moodix-lanceur.exe'));
-  copyFileSync(exe('installer-moodix'), join(etage, 'outils', 'installer-moodix.exe'));
+  writeFileSync(join(etage, 'axolithe.exe'), casser ? 'pas un programme' : programme);
+  copyFileSync(exe('axolithe-lanceur'), join(etage, 'outils', 'axolithe-lanceur.exe'));
+  copyFileSync(exe('installer-axolithe'), join(etage, 'outils', 'installer-axolithe.exe'));
   cpSync(join(depot, 'public'), join(etage, 'public'), { recursive: true });
   mkdirSync(join(etage, 'runner'));
   copyFileSync(join(depot, 'runner', 'downloads.json'), join(etage, 'runner', 'downloads.json'));
   const dossier = join(publiees, `v${version}`);
   mkdirSync(dossier, { recursive: true });
-  const paquet = join(dossier, `moodix-${version}-windows-x86_64.zip`);
-  commande(exe('moodix-publier'), ['paquet', '--dossier', etage, '--version', version, '--vers', paquet], { stdio: 'ignore' });
-  commande(exe('moodix-publier'), ['complet', '--installeur', exe('installer-moodix'), '--paquet', paquet, '--vers', join(dossier, `Installer-Moodix-${version}-windows-x86_64.exe`)], { stdio: 'ignore' });
+  const paquet = join(dossier, `axolithe-${version}-windows-x86_64.zip`);
+  commande(exe('axolithe-publier'), ['paquet', '--dossier', etage, '--version', version, '--vers', paquet], { stdio: 'ignore' });
+  commande(exe('axolithe-publier'), ['complet', '--installeur', exe('installer-axolithe'), '--paquet', paquet, '--vers', join(dossier, `Installer-Axolithe-${version}-windows-x86_64.exe`)], { stdio: 'ignore' });
   rmSync(etage, { recursive: true, force: true });
   return paquet;
 }
@@ -131,12 +131,12 @@ async function mettreAJour(prompt) {
 try {
   // ---------- le geste de Léo, une fois : la clé
   const publique = join(bac, 'cle-publique.txt'),
-    cle = join(bac, 'cle', 'moodix-signature.cle');
+    cle = join(bac, 'cle', 'axolithe-signature.cle');
   writeFileSync(publique, '# essai\n');
   // (Sans bloquer : c'est ce programme qui lui sert les fichiers publiés.)
   const publier = (...args) => promisify(execFile)(process.execPath, [join(ici, 'publier.mjs'), ...args, '--cle', cle], { env, windowsHide: true });
   await publier('cle', '--publique', publique);
-  env.MOODIX_CLE_PUBLIQUE_ESSAI = readFileSync(publique, 'utf8').trim().split('\n').at(-1);
+  env.AXOLITHE_CLE_PUBLIQUE_ESSAI = readFileSync(publique, 'utf8').trim().split('\n').at(-1);
   await assert.rejects(publier('cle', '--publique', publique), 'une clé ne se refait pas');
   dit('la clé, et sa moitié publique');
 
@@ -167,19 +167,19 @@ try {
 
   // ---------- une copie installée la voit, la prend, redémarre seule
   mkdirSync(racine);
-  commande(exe('installer-moodix'), ['--sans-fenetre', '--sans-moteurs', '--racine-essai', racine, '--paquet', premier], { env, stdio: 'ignore' });
+  commande(exe('installer-axolithe'), ['--sans-fenetre', '--sans-moteurs', '--racine-essai', racine, '--paquet', premier], { env, stdio: 'ignore' });
   const donnees = join(racine, 'Donnees'),
-    maison = join(racine, 'Programmes', 'Moodix');
+    maison = join(racine, 'Programmes', 'Axolithe');
   writeFileSync(join(donnees, 'a-moi.txt'), 'à moi');
-  spawn(join(maison, 'versions', DE, 'moodix.exe'), ['serve', '--port', '0', '--data-dir', donnees], { env: { ...env, MOODIX_CANAL_ADRESSE: `${adresse}/canal/stable/canal.json`, MOODIX_CONFIGURATION: join(racine, 'Configuration') }, stdio: 'ignore', windowsHide: true, detached: true }).unref();
-  port = (await jusqu_a('Moodix ouvert', () => existsSync(join(donnees, 'moodix.instance')) && JSON.parse(readFileSync(join(donnees, 'moodix.instance'), 'utf8')))).port;
-  jeton = (await jusqu_a('Moodix répond', bref)).token;
+  spawn(join(maison, 'versions', DE, 'axolithe.exe'), ['serve', '--port', '0', '--data-dir', donnees], { env: { ...env, AXOLITHE_CANAL_ADRESSE: `${adresse}/canal/stable/canal.json`, AXOLITHE_CONFIGURATION: join(racine, 'Configuration') }, stdio: 'ignore', windowsHide: true, detached: true }).unref();
+  port = (await jusqu_a('Axolithe ouvert', () => existsSync(join(donnees, 'axolithe.instance')) && JSON.parse(readFileSync(join(donnees, 'axolithe.instance'), 'utf8')))).port;
+  jeton = (await jusqu_a('Axolithe répond', bref)).token;
   const offre = await jusqu_a('la nouvelle version', async () => {
     const vue = await demander('updates?refresh=1');
     return vue.available && vue;
   });
   assert.equal(offre.version, VERS);
-  assert.equal(offre.size, statSync(join(publiees, `v${VERS}`, `moodix-${VERS}-windows-x86_64.zip`)).size);
+  assert.equal(offre.size, statSync(join(publiees, `v${VERS}`, `axolithe-${VERS}-windows-x86_64.zip`)).size);
   assert.equal(offre.date, new Date().toISOString().slice(0, 10));
   dit(`proposée : ${offre.version}, ${offre.date}, ${(offre.size / 2 ** 20).toFixed(0)} Mo`);
 
@@ -218,7 +218,7 @@ try {
   await attendre(2500);
   // La clé de registre d'essai et les raccourcis partent avec une vraie désinstallation.
   try {
-    commande(exe('installer-moodix'), ['--sans-fenetre', '--racine-essai', racine, '--desinstaller', '--avec-donnees', '--avec-modeles'], { env, stdio: 'ignore' });
+    commande(exe('installer-axolithe'), ['--sans-fenetre', '--racine-essai', racine, '--desinstaller', '--avec-donnees', '--avec-modeles'], { env, stdio: 'ignore' });
   } catch {}
   rmSync(bac, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }

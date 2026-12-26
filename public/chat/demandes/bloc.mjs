@@ -1,5 +1,5 @@
 /**
- * Ce que Moodix demande, au bout du fil : son signe, ce qu'il veut faire et sur quoi, une phrase courte, ses boutons. Le
+ * Ce qu'Axolithe demande, au bout du fil : son signe, ce qu'il veut faire et sur quoi, une phrase courte, ses boutons. Le
  * même dessin pour une autorisation, une création, un message qui n'a pas pu partir, la carte restée prise.
  */
 import { bouton } from '../../composants/bouton.mjs';
@@ -41,7 +41,7 @@ function repliable(classe, lignes, { reste = 0, bulle = '' } = {}) {
  * tel quel, en police fixe ; `bulle` : ce qu'elles abrègent) ; ou `titre`, une phrase seule. `ecrit` : `{lignes, reste}`, ce qui sera écrit, sous le
  * chemin. `phrase` : en gris, dessous. `corps` : ce qu'elle montre
  * encore. `boutons` : ceux de composants/bouton.mjs, dans l'ordre. `marque` : une icône à la place du signe `etat`.
- * `seule` : rien de Moodix au-dessus d'elle.
+ * `seule` : rien d'Axolithe au-dessus d'elle.
  */
 export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, bulle = '', titre = '', ecrit = null, phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
   const compte = noeud('span', { classe: 'demande-compte', hidden: true }),

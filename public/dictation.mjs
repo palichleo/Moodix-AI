@@ -7,7 +7,7 @@
  * before they are sent: nothing leaves by itself, and nothing is sent while the dictation listens or writes.
  * The sound is taken here as it is heard (public/dictation-worklet.mjs), at 16 kHz where the browser brings the
  * microphone to it (Chromium), else at its own rate and brought there at the end; mono, 16 bits, it is posted to the
- * server (moodix-engines/dictee.rs), which hands it to Qwen3-ASR on this computer and keeps none of it.
+ * server (axolithe-engines/dictee.rs), which hands it to Qwen3-ASR on this computer and keeps none of it.
  * (0.6.514) The arrow of the chat (Entrée too) is no longer greyed while it listens or writes: one
  * press there ends the listening as a second click on the microphone does, and the message leaves once its words are
  * written (sendAfter), where the user had to click the microphone, then the arrow (his words: « Il appuierait une seule
@@ -15,8 +15,8 @@
  * (23/12, Léo : « qu'on voit nos mots apparaître pendant qu'on les dicte ») Its words come in grey in the box while one
  * speaks (dictee/apercu.mjs asks for them, dictee/mots.mjs shows them): a preview only. What is written in the box at the
  * end is the text of the whole sound, as before; Échap takes the preview away.
- * (21/12, les onglets en haut, décision 4) The dictation of the atelier (the microphone of the capsule of Moodix AI,
- * 0.6.602) is gone with the capsule: one dictates to Moodix AI by the microphone of the input of its window.
+ * (21/12, les onglets en haut, décision 4) The dictation of the atelier (the microphone of the capsule of Axolithe,
+ * 0.6.602) is gone with the capsule: one dictates to Axolithe by the microphone of the input of its window.
  */
 import { creerApercu } from './dictee/apercu.mjs';
 import { creerMots } from './dictee/mots.mjs';
@@ -24,11 +24,11 @@ import { creerMots } from './dictee/mots.mjs';
 export const LISTEN_PLACEHOLDER = 'Je vous écoute…';
 export const WRITE_PLACEHOLDER = 'J’écris ce que vous avez dit…';
 export const SHORTCUT = 'Ctrl+M';
-/** The microphone chosen in Paramètres › Moodix AI › Dictée (its deviceId), kept by this browser. */
-export const MIC_KEY = 'moodix.dictation.mic';
-// As moodix-engines/dictee.rs says it (tests/dictation.mjs checks they are the same).
+/** The microphone chosen in Paramètres › Axolithe › Dictée (its deviceId), kept by this browser. */
+export const MIC_KEY = 'axolithe.dictation.mic';
+// As axolithe-engines/dictee.rs says it (tests/dictation.mjs checks they are the same).
 export const UNAVAILABLE =
-  'Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › La dictée.';
+  'Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Axolithe › La dictée.';
 export const BLOCKED =
   'Le micro est bloqué pour cette page. Autorisez-le dans le navigateur (le cadenas à gauche de l’adresse), puis réessayez.';
 export const NO_MIC = 'Aucun micro trouvé sur cet ordinateur.';
@@ -44,13 +44,13 @@ const WRITING = 'La dictée écrit ce que vous avez dit.',
 const UNSUPPORTED = 'Ce navigateur ne donne pas le micro à cette page.';
 const TAKEN = 'Le micro est pris par un autre programme. Fermez-le, puis réessayez.';
 const ELSEWHERE = 'Une dictée est déjà en cours.';
-const SILENT = 'Le micro n’a rien entendu. Vérifiez qu’il n’est pas coupé (Paramètres › Moodix AI › La dictée › Essayer).';
+const SILENT = 'Le micro n’a rien entendu. Vérifiez qu’il n’est pas coupé (Paramètres › Axolithe › La dictée › Essayer).';
 const NOTHING = 'La dictée n’a reconnu aucun mot.';
 const CLOSED = 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « ';
 const FULL = 'La case est pleine : la fin de la dictée n’y tient pas.';
 const GARDEE = 'Ce que vous avez dicté vous attend dans la saisie de sa conversation.';
 const DEJA_COMPRIS = ' Les mots déjà compris sont écrits.';
-// (0.6.455) A box closed for a moment (the chat while its history is read, the Studio while Moodix AI sets it).
+// (0.6.455) A box closed for a moment (the chat while its history is read, the Studio while Axolithe sets it).
 const SHUT = 'Cette case est fermée pour le moment : la dictée ne peut pas y écrire.';
 const ENDED = 'Le micro s’est arrêté : ce qui a été dit jusque-là est écrit.';
 const RATE = 16000;
@@ -79,7 +79,7 @@ const PLACES = {
     host: field => field.closest?.('.studio-prompt-field') ?? null,
     tip: 'Dicter le prompt',
   },
-  // (0.6.552) The answer to the question of Moodix AI, over « Générer » in the Studio (studio/moodix/repondre.mjs, askBox).
+  // (0.6.552) The answer to the question of Axolithe, over « Générer » in the Studio (studio/axolithe/repondre.mjs, askBox).
   ask: {
     field: '#studio-ask-words',
     host: field => field.closest?.('.studio-ask-field') ?? null,
@@ -124,7 +124,7 @@ export const clock = seconds => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
-/** The sound posted to the server, as moodix-engines/dictee.rs reads it: WAV, PCM 16 bits, mono, 16 kHz. */
+/** The sound posted to the server, as axolithe-engines/dictee.rs reads it: WAV, PCM 16 bits, mono, 16 kHz. */
 export function wavOf(samples, rate = RATE) {
   const bytes = new ArrayBuffer(44 + samples.length * 2),
     view = new DataView(bytes),
@@ -421,7 +421,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       armed: null,
     });
     changed();
-    // The engine of the dictation starts while one speaks (moodix-engines/dictee.rs).
+    // The engine of the dictation starts while one speaks (axolithe-engines/dictee.rs).
     void api('dictation/warm', {}).catch(() => {});
     if (!(await hearing(mine)) || session !== mine) return;
     mine.phase = 'listening';
@@ -488,7 +488,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       }
       await context.audioWorklet.addModule(WORKLET);
       if (session !== mine) return false;
-      const sound = new page.AudioWorkletNode(context, 'moodix-dictation', { numberOfOutputs: 1, outputChannelCount: [1] }),
+      const sound = new page.AudioWorkletNode(context, 'axolithe-dictation', { numberOfOutputs: 1, outputChannelCount: [1] }),
         quiet = context.createGain();
       // Pulled to the speakers to be heard by the browser, at no volume: nothing comes out of them.
       quiet.gain.value = 0;
@@ -860,7 +860,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     const open = document?.querySelector?.('dialog:modal');
     for (const where of order) {
       const field = fieldOf(where);
-      // (0.6.455) Nor a box made inert (the Studio while Moodix AI sets it).
+      // (0.6.455) Nor a box made inert (the Studio while Axolithe sets it).
       if (!field || field.disabled || field.closest?.('[inert]') || !field.getClientRects?.().length) continue;
       if (open && !open.contains(field)) continue;
       return where;

@@ -55,11 +55,11 @@ CUT_BACK = 6
 CUT_BACK_SHARE = 0.75
 # The folders of the work (the guide, the clip timed again), in the temporary folder of the system;
 # one a killed worker left is removed by the next creation, once this old.
-WORK = 'moodix-refilm-'
+WORK = 'axolithe-refilm-'
 STALE_SECONDS = 3600
 
 # The words of the refusals, those of the Studio (public/camera-orbit.mjs, ORBIT_WARNS) and of the server
-# (rust/crates/moodix-core/textes/fr.toml, refilm-…).
+# (rust/crates/axolithe-core/textes/fr.toml, refilm-…).
 SAID = dict(
     out='Hors de ce que le modèle sait faire : il n’a pas appris cet angle.',
     near='Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.',

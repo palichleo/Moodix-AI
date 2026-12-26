@@ -1,9 +1,9 @@
 /**
- * La mise à jour de Moodix, sans jamais prendre la page : le petit bloc en bas à gauche des Paramètres, la barre en bas à
- * gauche de la fenêtre pendant qu'elle se prépare, la notification avant que Moodix redémarre, et un mot au retour.
+ * La mise à jour d'Axolithe, sans jamais prendre la page : le petit bloc en bas à gauche des Paramètres, la barre en bas à
+ * gauche de la fenêtre pendant qu'elle se prépare, la notification avant qu'Axolithe redémarre, et un mot au retour.
  *
  * Le serveur sait où elle en est (`GET /api/updates/install`) : la page le relit, et le dit. Une page rechargée au milieu
- * la reprend. Moodix ne redémarre que quand tout est prêt, que plus rien n'est en cours, et que la notification a eu le
+ * la reprend. Axolithe ne redémarre que quand tout est prêt, que plus rien n'est en cours, et que la notification a eu le
  * temps d'être lue ; la page donne alors tout ce qu'elle tient (`session`), et la page suivante le reprend.
  */
 import { bouton, boutonIcone } from '../composants/bouton.mjs';
@@ -14,7 +14,7 @@ import * as leVif from '../vivant/vif.mjs';
 export const PAS = 500,
   LIRE = 8000,
   RESTE = 14000;
-/** Sans nouvelles du serveur suivant après ce temps, Moodix n'a pas redémarré. */
+/** Sans nouvelles du serveur suivant après ce temps, Axolithe n'a pas redémarré. */
 const RETOUR = 360_000;
 const MOTS_DU_RETOUR = 4600;
 
@@ -31,11 +31,11 @@ export function ditDeLaVersion({ date = '', size = 0 } = {}, maintenant = new Da
     .join(' · ');
 }
 
-/** Ce qui doit finir avant que Moodix redémarre, tel que la barre le dit. */
+/** Ce qui doit finir avant qu'Axolithe redémarre, tel que la barre le dit. */
 const DABORD = {
   creation: 'Dès que la création sera finie',
   reponse: 'Dès que la réponse sera finie',
-  vous: 'Dès que vous aurez répondu à Moodix',
+  vous: 'Dès que vous aurez répondu à Axolithe',
   telechargement: 'Dès que le téléchargement en cours sera fini',
   travail: 'Dès que ce qui est en cours sera fini',
 };
@@ -45,11 +45,11 @@ const DABORD = {
  * version qui tourne. `couve` : plus rien n'avance, elle attend ou redémarre.
  */
 export function ditDeLaMiseAJour(suivi, installee = '') {
-  const titre = `Moodix ${suivi.version || installee}`,
+  const titre = `Axolithe ${suivi.version || installee}`,
     dit = (mot, champs = {}) => ({ titre, mot, bulle: '', fait: null, gestes: [], ...champs });
   switch (suivi.etat) {
     case 'cherche':
-      return dit('Recherche…', { titre: `Moodix ${installee}` });
+      return dit('Recherche…', { titre: `Axolithe ${installee}` });
     case 'disponible':
       return dit(ditDeLaVersion(suivi), { titre: titre + ' est disponible', gestes: ['installer'] });
     case 'telechargement':
@@ -59,24 +59,24 @@ export function ditDeLaMiseAJour(suivi, installee = '') {
     case 'attend':
       return dit(DABORD[suivi.attend] ?? DABORD.travail, { fait: 1, couve: true, gestes: ['annuler'] });
     case 'annonce':
-      return dit('Moodix va redémarrer', { fait: 1, couve: true, gestes: ['annuler'] });
+      return dit('Axolithe va redémarrer', { fait: 1, couve: true, gestes: ['annuler'] });
     case 'redemarrage':
-      return dit('Moodix redémarre', { fait: 1, couve: true });
+      return dit('Axolithe redémarre', { fait: 1, couve: true });
     case 'echec':
       return dit(suivi.mot, { bulle: suivi.raison ?? '', gestes: suivi.sansReprise ? ['fermer'] : ['reessayer', 'plus-tard'] });
     default:
-      return dit(suivi.mot ?? '', { titre: `Moodix ${installee}`, bulle: suivi.raison ?? '', gestes: ['chercher'] });
+      return dit(suivi.mot ?? '', { titre: `Axolithe ${installee}`, bulle: suivi.raison ?? '', gestes: ['chercher'] });
   }
 }
 
-/** Ce qui a manqué, et que Moodix marche toujours. */
+/** Ce qui a manqué, et qu'Axolithe marche toujours. */
 export function ditDeLEchec(quoi, installee) {
-  const suite = `Moodix ${installee} continue de fonctionner.`;
+  const suite = `Axolithe ${installee} continue de fonctionner.`;
   if (quoi === 'telechargement') return `Le téléchargement s’est coupé. ${suite}`;
   if (quoi === 'installation') return `L’installation n’a pas abouti. ${suite}`;
-  if (quoi === 'session') return `Votre travail n’a pas pu être enregistré : Moodix ne redémarre pas. ${suite}`;
+  if (quoi === 'session') return `Votre travail n’a pas pu être enregistré : Axolithe ne redémarre pas. ${suite}`;
   if (quoi === 'retour') return `La nouvelle version n’a pas démarré. ${suite}`;
-  if (quoi === 'muet') return 'Moodix n’a pas redémarré. Fermez-le, puis rouvrez-le.';
+  if (quoi === 'muet') return 'Axolithe n’a pas redémarré. Fermez-le, puis rouvrez-le.';
   return `La mise à jour n’a pas abouti. ${suite}`;
 }
 
@@ -112,7 +112,7 @@ export function ditDeLaRecherche({ available = false, error = '', checked = true
  * - `api(route, corps)`, `suivant()` (ce que dit le serveur qui répond maintenant : jeton, `updating`), `jeton()` ;
  * - `installee()` : la version qui tourne ; `trouvee(version)` : celle qui est proposée, ou '' ;
  * - `occupeIci()` : ce que la page fait et que le serveur ne voit pas encore ('creation'…), ou '' ;
- * - `permettre(acceptes, { seul })` : faux, Moodix ne doit pas redémarrer et la version reste proposée ; demandé au clic, et de
+ * - `permettre(acceptes, { seul })` : faux, Axolithe ne doit pas redémarrer et la version reste proposée ; demandé au clic, et de
  *   nouveau juste avant de redémarrer (`seul` : sans geste de personne). `acceptes` : ce qui l'a déjà été, d'une fois à l'autre ;
  * - `figer(oui)` : plus rien ne se lance, le temps de redémarrer ; `enregistrer()` : tout ce qui se garde est gardé (faux :
  *   ce n'est pas possible) ; `session()` : ce que la page suivante reprendra ; `rendre(jeton, session)` : la session telle
@@ -156,14 +156,14 @@ export function setupMiseAJour({
     reessayer: () => bouton({ mot: 'Réessayer', sorte: 'creux', action: () => void installer() }),
     'plus-tard': () => bouton({ mot: 'Plus tard', sorte: 'doux', action: () => void annuler() }),
     fermer: () => bouton({ mot: 'Fermer', sorte: 'doux', action: () => void annuler() }),
-    chercher: () => boutonIcone({ icone: 'refaire', nom: 'Chercher une mise à jour de Moodix', action: () => void chercher({ encore: true }) }),
+    chercher: () => boutonIcone({ icone: 'refaire', nom: 'Chercher une mise à jour d’Axolithe', action: () => void chercher({ encore: true }) }),
   };
   /** Le bloc ou la barre : les mêmes mots, la même avancée, les mêmes gestes ; chacun sa place (mise-a-jour.css). */
   function piece(classe) {
     const titre = noeud('p', { classe: 'maj-titre' }),
       mot = noeud('p', { classe: 'maj-mot' }),
       // La couronne de l'installateur, dans une petite case ; dessinée à la première avancée, pas avant.
-      astre = noeud('div', { classe: 'maj-astre', role: 'progressbar', 'aria-label': 'Mise à jour de Moodix', 'aria-valuemin': '0', 'aria-valuemax': '100' }),
+      astre = noeud('div', { classe: 'maj-astre', role: 'progressbar', 'aria-label': 'Mise à jour d’Axolithe', 'aria-valuemin': '0', 'aria-valuemax': '100' }),
       gestes = noeud('div', { classe: 'maj-gestes' }),
       element = noeud('div', { classe: 'neuf ' + classe }, titre, mot, astre, gestes);
     let montres = '',
@@ -235,7 +235,7 @@ export function setupMiseAJour({
   const avis = noeud(
     'div',
     { classe: 'neuf maj-avis', role: 'alert', popover: 'manual' },
-    noeud('p', { classe: 'maj-avis-titre', texte: 'Moodix va redémarrer' }),
+    noeud('p', { classe: 'maj-avis-titre', texte: 'Axolithe va redémarrer' }),
     noeud('p', { texte: 'Ne lancez pas de création. Tout ce que vous faites est enregistré et revient au retour.' }),
   );
   doc.body.append(avis);
@@ -339,7 +339,7 @@ export function setupMiseAJour({
           poser({ etat: 'attend', version, attend });
         } else {
           poser({ etat: 'annonce', version });
-          // Repliée pendant l'attente, elle revient avant que Moodix ne redémarre.
+          // Repliée pendant l'attente, elle revient avant qu'Axolithe ne redémarre.
           montrerAvis();
           if (maintenant() - paruLe >= LIRE) {
             const permis = await permettre(acceptes, { seul: true });
@@ -355,7 +355,7 @@ export function setupMiseAJour({
     }
   }
 
-  /** Vrai : Moodix redémarre, ou ne le peut pas ; faux : quelque chose vient de commencer, il attend encore. */
+  /** Vrai : Axolithe redémarre, ou ne le peut pas ; faux : quelque chose vient de commencer, il attend encore. */
   async function redemarrer(ce, version) {
     figer(true);
     const avant = jeton();
@@ -377,7 +377,7 @@ export function setupMiseAJour({
     for (const fin = maintenant() + RETOUR; maintenant() < fin; await pause(PAS)) {
       const la = await suivant().catch(() => null);
       if (!la?.token || la.token === avant || la.updating) continue;
-      // Ce qui a été écrit pendant que Moodix redémarrait.
+      // Ce qui a été écrit pendant qu'Axolithe redémarrait.
       await rendre(la.token, session()).catch(() => {});
       recharger();
       return true;
@@ -391,7 +391,7 @@ export function setupMiseAJour({
   const retour = noeud('p', { classe: 'neuf maj-retour', role: 'status', hidden: true });
   doc.body.append(retour);
   async function installeeDite(version = installee()) {
-    retour.textContent = `Moodix ${version} est installé`;
+    retour.textContent = `Axolithe ${version} est installé`;
     retour.hidden = false;
     await pause(MOTS_DU_RETOUR);
     retour.classList.add('part');

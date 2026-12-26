@@ -33,7 +33,7 @@ function paragraphe(bloc) {
 }
 const page = ({ titre, adresse, blocs }) => [noeud('p', { classe: 'titre', title: adresse, texte: titre }), ...blocs.map(paragraphe)];
 
-/** Le signe d'un site : son initiale, puis son icône quand Moodix l'a. */
+/** Le signe d'un site : son initiale, puis son icône quand Axolithe l'a. */
 function signeDuSite(site, icone) {
   const place = noeud('span', { classe: 'site-signe', 'aria-hidden': 'true', texte: site.slice(0, 1).toUpperCase() });
   Promise.resolve(icone(site))

@@ -1,4 +1,4 @@
-/** Une question de Moodix (public/composants/question.mjs), et plus aucune du navigateur. */
+/** Une question d'Axolithe (public/composants/question.mjs), et plus aucune du navigateur. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';

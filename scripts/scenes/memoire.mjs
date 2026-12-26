@@ -158,7 +158,7 @@ async function deux(a) {
   await teteDe(a, 1);
   await a.pause(400);
 }
-/** Les Paramètres sur « Moodix AI », au bloc « Mémoire ». */
+/** Les Paramètres sur « Axolithe », au bloc « Mémoire ». */
 async function parametres(a, memoire) {
   await poser(a, 'Page d’accueil', memoire);
   await a.clic('#settings-open');

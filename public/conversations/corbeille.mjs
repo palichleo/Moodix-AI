@@ -38,11 +38,11 @@ const emporte = ({ memories = 0 }) => (memories ? [`avec ${memories} ${memories 
 const binnedTakeName = item =>
   item.takes?.length ? (item.takes.length > 1 ? 'Prises ' : 'Prise ') + item.takes.join(', ') : item.workflowName || 'Prise';
 
-export function corbeille(moodix) {
+export function corbeille(axolithe) {
   const {
     $, state, node, api, notice, updateControls, historiqueEcrit, dropAside, setConversationTitle, renderHistory,
     refreshHistory,
-  } = moodix;
+  } = axolithe;
   /**
    * Every conversation to the bin (Paramètres › Application), its question first. (0.6.937) One conversation goes there
    * from the panel of the bar, after the question that takes the place of its line (project-navigation.mjs).
@@ -70,7 +70,7 @@ export function corbeille(moodix) {
   async function putInBin(target) {
     if (state.clearingHistory) return;
     // Never during a work (0.6.81): its take would be written in a conversation gone. (The server
-    // refuses while a generation runs or Moodix answers, not while a card waits for the user.)
+    // refuses while a generation runs or Axolithe answers, not while a card waits for the user.)
     if (state.work || state.generating) throw new Error('Attendez la fin de la génération en cours pour supprimer.');
     state.clearingHistory = true;
     state.loadingHistory = true;
@@ -81,7 +81,7 @@ export function corbeille(moodix) {
       forgetCopies(target?.id ?? null);
       state.historyItems = target ? state.historyItems.filter(item => item.id !== target.id) : [];
       // (21/12) Its tab closes (the page's: a new conversation in its place, as the page).
-      moodix.tabsUI.retiree(target?.id ?? null);
+      axolithe.tabsUI.retiree(target?.id ?? null);
       // The conversation set aside goes with it (its work is over: deleting one is refused during a work).
       // (21/12) Toutes sans `target`, sinon la sienne.
       dropAside(target?.id ?? null);
@@ -94,13 +94,13 @@ export function corbeille(moodix) {
         $('messages').replaceChildren();
         $('welcome').hidden = false;
         setConversationTitle(UNTITLED);
-        moodix.assetsUI.quitterLaMaquette(null);
+        axolithe.assetsUI.quitterLaMaquette(null);
         state.studio?.conversationChanged?.();
       }
       renderHistory();
       // Deleted from the panel over the Archives: its takes leave the sheet.
-      if (state.view === 'library') void moodix.libraryUI.refresh();
-      moodix.projectUI.takesChanged();
+      if (state.view === 'library') void axolithe.libraryUI.refresh();
+      axolithe.projectUI.takesChanged();
       notice('');
       $('live-status').textContent = target ? 'Conversation mise à la corbeille.' : 'Historique mis à la corbeille.';
       // The bin of Paramètres › Application says it at once when it is open (0.6.103).
@@ -109,7 +109,7 @@ export function corbeille(moodix) {
       state.clearingHistory = false;
       state.loadingHistory = false;
       updateControls();
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
     }
   }
   async function refreshTrash() {
@@ -175,11 +175,11 @@ export function corbeille(moodix) {
       if (item.kind === 'take') {
         await api('takes/restore', { conversationId: item.conversationId, id: item.id });
         $('live-status').textContent = `${item.title} restaurée.`;
-        if (state.view === 'library') void moodix.libraryUI.refresh();
+        if (state.view === 'library') void axolithe.libraryUI.refresh();
       } else if (item.kind === 'reel') {
         await api('montages/restore', { id: item.id });
         $('live-status').textContent = `« ${item.title} » restaurée.`;
-        if (state.view === 'library') void moodix.libraryUI.refresh();
+        if (state.view === 'library') void axolithe.libraryUI.refresh();
       } else {
         await api('history/restore', { id: item.id });
         $('live-status').textContent = `« ${item.title || 'Sans titre'} » restaurée.`;

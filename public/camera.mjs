@@ -5,7 +5,7 @@
  * § 2.4.1 and 4.1). No measure says yet how well each model follows each movement: a simple one alone is
  * usually followed, an orbit less so.
  *
- * The server has the same table (moodix-agent, camera.rs) and adds the sentence; here the Studio sets the choice, the
+ * The server has the same table (axolithe-agent, camera.rs) and adds the sentence; here the Studio sets the choice, the
  * page of a take names it.
  */
 

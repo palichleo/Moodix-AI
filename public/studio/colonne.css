@@ -226,7 +226,7 @@
   display: flex;
   align-items: center;
 }
-/* Une proposition de Moodix : « Refuser », « Créer », rien d'autre à régler sur cette ligne. */
+/* Une proposition d'Axolithe : « Refuser », « Créer », rien d'autre à régler sur cette ligne. */
 .colonne .is-proposal > .studio-tries {
   display: none;
 }
@@ -289,7 +289,7 @@
   color: var(--ivoire);
 }
 
-/* Une proposition de Moodix attend ce bouton : lui seul est de métal. */
+/* Une proposition d'Axolithe attend ce bouton : lui seul est de métal. */
 .colonne .is-asked > .studio-go:not(:disabled, [aria-disabled='true']) {
   background: url('../assets/matiere/metal.webp') 30% 0 / 210px 100%;
   box-shadow: 0 0 18px rgba(96, 74, 224, 0.4);
@@ -633,7 +633,7 @@
   font-size: var(--t-bouton);
   line-height: 38px;
 }
-/* La question de Moodix, et sa réponse. */
+/* La question d'Axolithe, et sa réponse. */
 .colonne .studio-ask {
   display: grid;
   flex: none;

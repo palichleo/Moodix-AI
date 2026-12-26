@@ -1,10 +1,10 @@
 // Le banc des 23 demandes (claude_design/economie-contexte/banc/banc.mjs), le texte envoyé au modèle fait par le code
 // Rust : la même scène (40 prises, deux références, les workflows livrés), le corps de chaque demande construit par
-// moodix-agent (`corps::charge`, `corps::avec_outils`, `corps::corps_local`, ce que `/api/chat` et la boucle du
+// axolithe-agent (`corps::charge`, `corps::avec_outils`, `corps::corps_local`, ce que `/api/chat` et la boucle du
 // serveur appellent) au lieu des modules de l'ancien code. Mêmes cas, mêmes critères, même modèle sur la carte.
 //
 //   node rust/juge/banc/banc.mjs <nom> <modele.gguf> [tirages]     (llama-server de data/engines, sur la carte)
-// Le programme `comparer` (cargo build -p moodix-agent --example comparer) fait les corps.
+// Le programme `comparer` (cargo build -p axolithe-agent --example comparer) fait les corps.
 import { readFile, readdir, writeFile, appendFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';

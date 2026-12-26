@@ -1,5 +1,5 @@
 /**
- * Les dessins de la page : un élément, une icône d'`index.html` (`i-…`), la marque de Moodix AI.
+ * Les dessins de la page : un élément, une icône d'`index.html` (`i-…`), la marque d'Axolithe.
  */
 export function node(tag, className, text) {
   const result = document.createElement(tag);
@@ -15,10 +15,10 @@ export function icon(name) {
   svg.append(use);
   return svg;
 }
-// The mark of Moodix AI (claude_design/maquettes/logo.md, Éclipse): a sphere in the dark, lit from
+// The mark of Axolithe (claude_design/maquettes/logo.md, Éclipse): a sphere in the dark, lit from
 // below, and the light ring that draws the rest of it (studio/studio.css). Each mark has a mask of its own.
 let eclipseCount = 0;
-export function moodixMark() {
+export function axolitheMark() {
   const id = `eclipse-${++eclipseCount}`,
     svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'eclipse');

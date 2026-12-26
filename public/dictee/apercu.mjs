@@ -1,5 +1,5 @@
 /**
- * Les mots pendant qu'on parle, demandés au serveur (moodix-engines/dictee/direct.rs). La page garde le son qui n'est pas
+ * Les mots pendant qu'on parle, demandés au serveur (axolithe-engines/dictee/direct.rs). La page garde le son qui n'est pas
  * encore figé, le renvoie avec la suite reçue (`next`, qu'elle ne lit pas), et attend ce que le serveur lui dit : une
  * demande à la fois, jamais deux. Ce que le serveur ne sait pas faire, ou plus assez vite, s'arrête ici sans un mot : la
  * dictée montre alors sa voix, et son texte à la fin.

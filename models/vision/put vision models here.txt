@@ -5,5 +5,5 @@ models/LLMs/Your model name/model.gguf
 models/vision/Your model name/mmproj.gguf
 
 A matching projector next to the main GGUF takes priority.
-Loose projectors can still be selected manually in Paramètres > Moodix AI > Vos LLM.
+Loose projectors can still be selected manually in Paramètres > Axolithe > Vos LLM.
 Weights are local only and ignored by Git.

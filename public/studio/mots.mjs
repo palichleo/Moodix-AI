@@ -73,7 +73,7 @@ export const ROLES = {
   // (0.6.722) The reply of LTX 2.5: a sound the video says (runner/video/dialogue.py).
   dialogue: 'Réplique',
 };
-// Each input image says what it is with a picto (moodix-design.md 13), and (0.6.201, his decision of 21/11:
+// Each input image says what it is with a picto (axolithe-design.md 13), and (0.6.201, his decision of 21/11:
 // « des mots sous les pièces, en 12 px ») with a word under it (WORDS). Its whole name is in its tooltip
 // and for screen readers. A subject shows « @ », and « @1 » once given.
 export const PICTO = { source: 'edit', start_image: 'start', end_image: 'end', dialogue: 'wave' };
@@ -122,7 +122,7 @@ export const FINISH = {
   },
 };
 export const VIDEO_TYPES = ['video/mp4', 'video/webm'];
-// (0.6.722) The reply of LTX 2.5, a WAV (moodix-engines/voix.rs).
+// (0.6.722) The reply of LTX 2.5, a WAV (axolithe-engines/voix.rs).
 export const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
 // (0.6.742) Why the case « Réplique » is greyed for a take of the bobine.
 export const BOBINE_REPLY = 'Une prise de la bobine ne prend pas de réplique : détachez-la (×) pour la créer avec un son.';
@@ -144,7 +144,7 @@ export const KEPT = {
 // (0.6.600) « Changer la caméra » of an image without a model that turns the view of an image here.
 export const REANGLE_NONE = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.';
 export const EDIT_NONE = 'Aucun modèle ne sait modifier une image.';
-export const PROPOSE = 'Moodix AI est en train de proposer';
+export const PROPOSE = 'Axolithe est en train de proposer';
 // The box the format frame fits in before its stage is laid out.
 export const FRAME = { width: 264, height: 176 };
 // The tools of the Studio are read again in the background past this age.
@@ -167,7 +167,7 @@ export const SCROLLED = [
 // (0.6.175) What is said where a creation waits for the end of another one of this conversation.
 export const BUSY_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
 // (0.6.466) The wand while a take is made: the model of the chat has left the card for it (B4: greyed, silent).
-export const WAND_HELD = 'Moodix AI est en pause pendant la génération.';
+export const WAND_HELD = 'Axolithe est en pause pendant la génération.';
 // (0.6.600) How far « Reculer » and « Avancer » of the bar under the screen go, as the arrows of the player of a
 // take.
 export const STEP_SECONDS = 1;

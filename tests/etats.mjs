@@ -150,7 +150,7 @@ test('(0.6.479) 53 · a new installation: the engine comes with the file, in its
   assert.equal(premier(host).textContent, 'Télécharger · 22,1 Go');
   assert.match(
     texte(host, 'manque-note'),
-    / Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, une seule fois pour tous les modèles\.$/,
+    / Le moteur de génération d’Axolithe se télécharge avec : environ 2,1 Go, une seule fois pour tous les modèles\.$/,
   );
   await card.start();
   assert.ok(said.includes('Préparation du moteur de génération : quelques minutes, une seule fois.'), said.join(' | '));
@@ -187,10 +187,10 @@ test('(0.6.479) 53 · its files all here, on a new installation: the engine alon
   await settle();
   assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque le moteur de génération');
   assert.equal(texte(host, 'demande-titre'), 'Il manque le moteur de génération · Image · Qwen-Image-Edit');
-  assert.deepEqual(fichiers(host), [['Moteur de génération de Moodix', '2,1 Go']]);
+  assert.deepEqual(fichiers(host), [['Moteur de génération d’Axolithe', '2,1 Go']]);
   assert.equal(
     texte(host, 'manque-note'),
-    'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
+    'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
       'installé une seule fois pour tous les modèles.',
   );
   assert.equal(premier(host).textContent, 'Télécharger · 2,1 Go');
@@ -230,7 +230,7 @@ test('(0.6.479) 53 · behind a Hugging Face account: the model named, its token,
     texte(host, 'manque-note'),
     'LTX 2.5 demande un compte Hugging Face : acceptez la licence sur huggingface.co/Lightricks/LTX-2.5 avec ce ' +
       'compte, créez un jeton de lecture sur huggingface.co/settings/tokens, puis enregistrez votre jeton dans ' +
-      'Paramètres › Cloud › Hugging Face. Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, ' +
+      'Paramètres › Cloud › Hugging Face. Le moteur de génération d’Axolithe se télécharge avec : environ 2,1 Go, ' +
       'une seule fois pour tous les modèles.',
   );
   assert.equal(premier(host).textContent, 'Télécharger · 22,1 Go');
@@ -284,7 +284,7 @@ test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubbl
     await card.start();
     assert.equal(asked.includes('downloads/start'), false);
     // Saved in Paramètres › Cloud › Hugging Face (app.js): « Télécharger » again, the note of a download.
-    events.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken: true } }));
+    events.dispatchEvent(new CustomEvent('axolithe:token', { detail: { hasToken: true } }));
     assert.deepEqual([go().getAttribute('aria-disabled'), go().dataset.tip], [null, undefined]);
     assert.deepEqual(boutons(host), ['Télécharger · 20,0 Go', 'Annuler']);
     assert.match(texte(host, 'manque-note'), /^Il va dans votre dossier des modèles/);
@@ -514,7 +514,7 @@ test('53 · while Windows holds a file just downloaded, the card says it waits, 
 test('(0.6.225) a model converted after its download says the room it needs, on the card of the missing file', async t => {
   poserPage(t);
   const giga = 1024 ** 3,
-    sentence = 'Il faut 61,2 Go de place libre : après le téléchargement, les fichiers sont convertis pour le moteur de Moodix, puis les originaux sont effacés.';
+    sentence = 'Il faut 61,2 Go de place libre : après le téléchargement, les fichiers sont convertis pour le moteur d’Axolithe, puis les originaux sont effacés.';
   // The offer of the server: `convert`, and `room` (what is left to fetch and the converted files beside them).
   assert.equal(roomText({ convert: true, room: 61.2 * giga, left: 30.6 * giga, bytes: 30.6 * giga }), sentence);
   for (const none of [null, undefined, {}, { convert: false, room: 61.2 * giga }, { convert: true }, { convert: true, room: 0 }, { room: 5 * giga }]) assert.equal(roomText(none), '', JSON.stringify(none));

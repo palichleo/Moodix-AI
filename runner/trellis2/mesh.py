@@ -2,7 +2,7 @@
 # flexible_dual_grid.py (flexible_dual_grid_to_mesh, inference) and trellis2/representations/mesh/base.py
 # (MeshWithVoxel.query_attrs).
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis2/LICENSE.
-# Changed for Moodix (2/12/2026): the hash map of O-Voxel (CUDA) is replaced by the voxels' keys sorted once and
+# Changed for Axolithe (2/12/2026): the hash map of O-Voxel (CUDA) is replaced by the voxels' keys sorted once and
 # searched by bisection, with its bounds (a neighbour outside the grid is absent); only the crossed edges are
 # looked at (not all three of every voxel); the cross products of the split without weights are taken along
 # the last axis (torch.cross without `dim` took the first axis of size 3). The trilinear reading of the volume

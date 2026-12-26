@@ -1,7 +1,7 @@
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050): trellis/modules/sparse/attention/
 # {full_attn,windowed_attn,modules}.py and trellis/modules/sparse/transformer/{blocks,modulated}.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix (30/11/2026): the attention goes through runner.trellis.sdpa (in place of xformers and
+# Changed for Axolithe (30/11/2026): the attention goes through runner.trellis.sdpa (in place of xformers and
 # flash-attn); only the full and the windowed (« swin ») attentions are kept, without rotary positions nor
 # checkpointing (what the image-to-3D pipeline uses); the files are put together.
 """Attention over sparse tensors, and the sparse transformer blocks of TRELLIS."""

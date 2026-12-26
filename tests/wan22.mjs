@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
-// (0.6.134) Wan 2.2, image to video, as Moodix ships it: the user's request of 19/11 (« intègre wan2.2 »).
+// (0.6.134) Wan 2.2, image to video, as Axolithe ships it: the user's request of 19/11 (« intègre wan2.2 »).
 const folder = new URL('../runner/workflows/', import.meta.url);
 const shipped = readdirSync(folder)
   .filter(name => name.endsWith('.json'))

@@ -2,7 +2,7 @@
 import { ACCEPTEE, REMPLACEE } from '../../creation-mots.mjs';
 import { A_VERIFIER, demandeDeCreation, verbeDe } from './demande.mjs';
 
-/** Sous son cadre : celle que vous lancez vous-même ne prend pas la file de ce que Moodix vous demande. */
+/** Sous son cadre : celle que vous lancez vous-même ne prend pas la file de ce qu'Axolithe vous demande. */
 export function sousLeCadre(place) {
   let ici = null;
   const montrer = ({ element }) => {

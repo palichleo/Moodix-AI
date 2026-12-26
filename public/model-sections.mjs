@@ -2,9 +2,9 @@
  * (0.6.481) The page « Modèles » in sections (27/11): « omni, de base, et pi-h3 doivent etre une sous section de
  * Minimax H3 », and the same for Wan 2.2 (its own and Caméra) and LTX 2.5 (Distillé, Uncensored). A section is a
  * model as the user names it; its parts are the models it holds, each with its own « Télécharger », « Proposé à
- * Moodix AI » and « Réglages ». A family joins the section of another by its manifest (`model.section`,
- * runner/families); the versions of a model on this computer are parts of its section, and so are those Moodix
- * can download it with (`absent`, moodix-models/workflows/catalogue.rs). Nothing here draws: what each part says and can
+ * Axolithe » and « Réglages ». A family joins the section of another by its manifest (`model.section`,
+ * runner/families); the versions of a model on this computer are parts of its section, and so are those Axolithe
+ * can download it with (`absent`, axolithe-models/workflows/catalogue.rs). Nothing here draws: what each part says and can
  * do, for public/native-workflow-ui.mjs to put on the page.
  */
 import { lineOf, versionData } from './models-page.mjs';
@@ -16,12 +16,12 @@ export const kindOf = record => ({ video: 'Vidéos', audio: 'Sons' })[record?.me
 const shortOf = (name, section) => (name.startsWith(section + ' ') ? name.slice(section.length + 1) : name);
 
 
-/** The order of the versions of a model in its section: the one Moodix ships first, then by name. */
+/** The order of the versions of a model in its section: the one Axolithe ships first, then by name. */
 const rankOf = (entry, file) => (String(file).toLowerCase() === String(entry.provided ?? '').toLowerCase() ? 0 : 1);
 
 /**
  * The models of a section, in its order: for each of its lines, each version of its model on this computer and
- * each one Moodix can download it with (`absent`), the one it ships first; or the workflow itself, for a model
+ * each one Axolithe can download it with (`absent`), the one it ships first; or the workflow itself, for a model
  * whose file is not one to choose (pi H3, the two of Real-ESRGAN). `workflows`: the workflows as listed;
  * `downloads`: { offers, versions, job } of the server. Each part:
  *   { key, label: its name in its section, name: its whole name (« MiniMax H3 · Omni »), data: what follows its
@@ -30,7 +30,7 @@ const rankOf = (entry, file) => (String(file).toLowerCase() === String(entry.pro
  *     models-page.mjs says it of its workflow (or 'other', 'convert', 'refused', 'missing'), note, serves: whether
  *     it is what its workflow makes with (its switch and its settings are then that workflow's), download:
  *     { id, offer, bytes } what « Télécharger » fetches, or null, held: why its switch and settings are greyed,
- *     offered: for a version here that is not the one used ('other'), whether it is offered to Moodix AI once
+ *     offered: for a version here that is not the one used ('other'), whether it is offered to Axolithe once
  *     it is: what was said of it the last time it served (0.6.508; no switch on its row since 0.6.782, « Utiliser »
  *     says it under the pointer) }
  */
@@ -72,7 +72,7 @@ export function partsOf(section, workflows, downloads) {
               kind: 'other',
               state: 'other',
               serves: false,
-              // (0.6.508) Its own « Proposé à Moodix AI », kept for it until it is the one used (28/11: « un
+              // (0.6.508) Its own « Proposé à Axolithe », kept for it until it is the one used (28/11: « un
               // reglage par version »), as its settings are.
               offered: version.offered !== false,
               held: `${line.name} utilise une version à la fois : choisissez « Utiliser » pour celle-ci.`,

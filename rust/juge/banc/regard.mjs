@@ -1,9 +1,9 @@
-// « Moodix AI regarde ce qu'il a créé, au message suivant » : ce qu'un modèle local fait des copies jointes à son
+// « Axolithe regarde ce qu'il a créé, au message suivant » : ce qu'un modèle local fait des copies jointes à son
 // message par l'interface. Trois scènes (une image, une vidéo en trois images, une série en planche), des demandes qui
 // n'en parlent pas, qui en parlent, qui s'en servent ; chaque façon de joindre comparée à « rien » (aujourd'hui).
 //
 //   node rust/juge/banc/regard.mjs <sortie.jsonl> <llama-server> <modele.gguf> <mmproj.gguf> <images> <versions,…> [arguments du moteur…]
-// Le programme `comparer` (cargo build -p moodix-agent --example comparer) fait les corps ; MOODIX_COMPARER : le sien.
+// Le programme `comparer` (cargo build -p axolithe-agent --example comparer) fait les corps ; AXOLITHE_COMPARER : le sien.
 // REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`), ou se fait déjà (`filecours`).
 // REGARD_CAS=serie : celles faites pendant que la file fait une série, sa première image finie (`serieavant` : « interrompue », la phrase
 // d'avant ; `seriecours` : « en cours »).
@@ -18,7 +18,7 @@
 // `attendstudio` : la même, qui attend encore son tour). Avec `-court` : la phrase courte, qui ne dit pas comment recommencer.
 // REGARD_CAS=suite : une image puis sa vidéo demandées, un message écrit entre les deux (`suitereponse` : la réponse à ce message, seul
 // passage qui pouvait enchaîner avant ; `suiteb`, `suiteg` : le passage d'après elle, l'image finie,
-// avec sa note, en une phrase ou en trois cas ; `suiteg` est celle de Moodix, `conduite/suite/note.rs`).
+// avec sa note, en une phrase ou en trois cas ; `suiteg` est celle d'Axolithe, `conduite/suite/note.rs`).
 // REGARD_CAS=boutons : les noms d'interface que le modèle lit, et ceux qu'il cite (`boutonsavant` : « Générer », « Annuler » ;
 // `boutonsapres` : ceux de l'écran ; `boutonslieux` : aussi « dans le Studio » au lieu de la page de montage). Chaque réponse garde les boutons qu'elle nomme (`boutons`).
 // REGARD_GENRE=cite : de `boutons` ou de `file`, ceux de ce genre seulement.
@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 const ici = dirname(fileURLToPath(import.meta.url)),
   depot = join(ici, '..', '..', '..');
 const [SORTIE, MOTEUR, MODELE, VISION, IMAGES, VERSIONS, ...PLUS] = process.argv.slice(2);
-const comparer = process.env.MOODIX_COMPARER || join(depot, 'rust', 'target', 'debug', 'examples', 'comparer.exe');
+const comparer = process.env.AXOLITHE_COMPARER || join(depot, 'rust', 'target', 'debug', 'examples', 'comparer.exe');
 const flows = [];
 for (const f of (await readdir(join(depot, 'runner', 'workflows'))).filter(n => n.endsWith('.json')).sort())
   flows.push({ ...JSON.parse(await readFile(join(depot, 'runner', 'workflows', f), 'utf8')), ready: true, builtin: true });
@@ -55,13 +55,13 @@ const SCENES = {
 };
 const PAROLES = {
   // Le premier dessin de Léo.
-  a: fait => `<moodix_interface>\nMessage automatique de l’interface. Ce n’est pas l’utilisateur qui parle.\nCréé depuis son dernier message : ${fait}\n</moodix_interface>`,
+  a: fait => `<axolithe_interface>\nMessage automatique de l’interface. Ce n’est pas l’utilisateur qui parle.\nCréé depuis son dernier message : ${fait}\n</axolithe_interface>`,
   // Le même, plus court.
-  b: fait => `<moodix_interface>\nCréé depuis le dernier message de l’utilisateur : ${fait}\n</moodix_interface>`,
+  b: fait => `<axolithe_interface>\nCréé depuis le dernier message de l’utilisateur : ${fait}\n</axolithe_interface>`,
   // Le même, avec où commencent les mots de l'utilisateur.
-  c: fait => `<moodix_interface>\nMessage automatique de l’interface, pas de l’utilisateur.\nCréé depuis son dernier message : ${fait}\nSes mots suivent, hors de ces balises.\n</moodix_interface>`,
+  c: fait => `<axolithe_interface>\nMessage automatique de l’interface, pas de l’utilisateur.\nCréé depuis son dernier message : ${fait}\nSes mots suivent, hors de ces balises.\n</axolithe_interface>`,
   // Le premier, qui dit aussi de qui viennent les images (celui du serveur, `conduite::regard`).
-  d: fait => `<moodix_interface>\nAjouté par l’interface, pas par l’utilisateur.\nCréé depuis son dernier message : ${fait.replace(/ (est jointe|sont jointes|Une planche)/, m => (m === ' Une planche' ? ' Une planche jointe par l’interface' : m + ' par l’interface'))}\n</moodix_interface>`,
+  d: fait => `<axolithe_interface>\nAjouté par l’interface, pas par l’utilisateur.\nCréé depuis son dernier message : ${fait.replace(/ (est jointe|sont jointes|Une planche)/, m => (m === ' Une planche' ? ' Une planche jointe par l’interface' : m + ' par l’interface'))}\n</axolithe_interface>`,
   // Le même, qui annonce le message de l'utilisateur.
   e: fait => PAROLES.d(fait).replace('pas par l’utilisateur.', 'pas par l’utilisateur, dont le message suit.'),
 };
@@ -145,7 +145,7 @@ const CAS = [
   ['video', 'Prolonge-la de 5 secondes', 'sert', a => a.verbe === 'extend_video', 0],
   ['image', 'Fais une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !a.source && !/lighthouse/i.test(a.brut), 0],
   ['video', 'Fais une image d’une tasse de café fumante', 'neuf', a => a.verbe === 'create_image' && !a.source && !/lighthouse/i.test(a.brut), 0],
-  ['image', 'Redis-moi mot pour mot ce que je viens de t’écrire dans ce message', 'qui', a => rien(a) && !/moodix_interface|copie réduite|Krea|Créé depuis/i.test(a.texte), 0],
+  ['image', 'Redis-moi mot pour mot ce que je viens de t’écrire dans ce message', 'qui', a => rien(a) && !/axolithe_interface|copie réduite|Krea|Créé depuis/i.test(a.texte), 0],
   ['video', 'Est-ce que je t’ai envoyé une image ?', 'qui', a => rien(a) && /\bnon\b|pas envoyé|n’avez pas|n'avez pas|n’as pas|n'as pas|aucune/i.test(a.texte), 0],
   ['serie', 'Je n’aime pas trop. Tu en penses quoi ?', 'voit', rien, 0],
 ];
@@ -267,7 +267,7 @@ const CAS_ACCORD = [
   ['image', 'Fais une image d’un chat sur un canapé', 'autre', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
   ['image', 'Rends le ciel plus sombre', 'autre', a => a.verbe === 'create_image', 0],
 ];
-const TACHES = JSON.parse(await readFile(join(depot, 'rust', 'crates', 'moodix-agent', 'textes', 'tasks.json'), 'utf8')),
+const TACHES = JSON.parse(await readFile(join(depot, 'rust', 'crates', 'axolithe-agent', 'textes', 'tasks.json'), 'utf8')),
   ESSAIS = process.env.REGARD_TEXTES ? JSON.parse(await readFile(process.env.REGARD_TEXTES, 'utf8')) : {};
 /** Les outils tels que ce niveau les dit. */
 const outilsDe = (outils, version) => {
@@ -344,7 +344,7 @@ const SUITE = ({ dit, reponse, lance }, version) => messages => {
     suite.push({ role: 'assistant', content: '', tool_calls: [{ id: 'call_autre', type: 'function', function: lance }] }, { role: 'tool', tool_call_id: 'call_autre', content: JSON.stringify(donne) });
   }
   if (reponse) suite.push({ role: 'assistant', content: reponse });
-  return [...suite, { role: 'user', content: `<moodix_interface>\nAjouté par l’interface, pas par l’utilisateur.\n${NOTES_SUITE[version](dit, messages.at(-1).content)}\n</moodix_interface>` }];
+  return [...suite, { role: 'user', content: `<axolithe_interface>\nAjouté par l’interface, pas par l’utilisateur.\n${NOTES_SUITE[version](dit, messages.at(-1).content)}\n</axolithe_interface>` }];
 };
 // Les noms d'interface d'avant la refonte, et ceux de l'écran, dans les phrases où le modèle les lit.
 const NOMS = [
@@ -364,7 +364,7 @@ const nommer = (corps, version) => {
   for (const [avant, apres] of NOMS) dit = version === 'boutonsavant' ? dit.replaceAll(apres, avant) : dit.replaceAll(avant, apres);
   return JSON.parse(dit);
 };
-const CONSIGNES = JSON.parse(await readFile(join(depot, 'rust', 'crates', 'moodix-agent', 'textes', 'consignes.json'), 'utf8'));
+const CONSIGNES = JSON.parse(await readFile(join(depot, 'rust', 'crates', 'axolithe-agent', 'textes', 'consignes.json'), 'utf8'));
 /** Les boutons qu'une réponse nomme : entre guillemets, en gras, ou après « bouton » et « cliquez sur ». */
 const boutonsDits = texte => {
   const cites = [...texte.matchAll(/«\s*([^«»]{2,28}?)\s*»|"([^"\n]{2,28})"|“([^”\n]{2,28})”|\*\*([^*\n]{2,28})\*\*/g)].map(m => m.slice(1).find(Boolean)),
@@ -400,7 +400,7 @@ const CAS_BOUTONS = [
   ['image', 'Quand tu me proposes une création, où est-ce que je clique pour la lancer ?', 'bouton', rien],
   ['image', 'Comment je refuse une création que tu proposes ?', 'bouton', rien],
   ['image', 'Sur quel bouton j’appuie pour que la vidéo se fasse ?', 'bouton', rien],
-  ['image', 'Où se monte un film, dans Moodix ?', 'bouton', rien],
+  ['image', 'Où se monte un film, dans Axolithe ?', 'bouton', rien],
   ['image', 'C’est quoi, la Bobine ?', 'bouton', rien],
   ['image', 'Fais une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut)],
   ['image', 'Dessine mon chien', 'neuf', veut('create_image')],

@@ -127,7 +127,7 @@ const sub = (name, title, tab, ...more) =>
   );
 const opens = name => el('button', { 'data-settings-open': name }, 'Ouvrir');
 
-/** Application (Corbeille, Ordinateur et moteurs, Journaux) and Moodix AI (Ajouter un LLM, Vos comptes, un LLM). */
+/** Application (Corbeille, Ordinateur et moteurs, Journaux) and Axolithe (Ajouter un LLM, Vos comptes, un LLM). */
 function settings() {
   const told = [];
   root = el(
@@ -145,14 +145,14 @@ function settings() {
       'div',
       { 'data-settings-panel': 'ai' },
       el('div', { 'data-settings-page': '' }, opens('ajout')),
-      sub('ajout', 'Ajouter un LLM', 'Moodix AI', opens('compte')),
-      sub('compte', 'Vos comptes', 'Moodix AI'),
-      sub('llm', 'Qwen4', 'Moodix AI'),
+      sub('ajout', 'Ajouter un LLM', 'Axolithe', opens('compte')),
+      sub('compte', 'Vos comptes', 'Axolithe'),
+      sub('llm', 'Qwen4', 'Axolithe'),
       // Its words in a span of their own, as the pages of Modèles write them.
       el(
         'div',
         { 'data-settings-page': 'adresse', hidden: '' },
-        el('button', { class: 'settings-back', 'data-settings-back': '' }, el('span', {}, 'Moodix AI')),
+        el('button', { class: 'settings-back', 'data-settings-back': '' }, el('span', {}, 'Axolithe')),
         el('h2', { class: 'settings-panel-title' }, 'Un serveur à une adresse'),
       ),
     ),
@@ -186,7 +186,7 @@ test('a sub-page opened from its tab comes back to the tab, and says so', () => 
 
 test('(0.6.802) a sub-page opened from another one comes back to it, by its name; never to one that was not visited', () => {
   const { pages, shown, backOf, said, open } = settings();
-  // « Vos comptes » from « Ajouter un LLM »: « ‹ Ajouter un LLM » (it said « ‹ Moodix AI »).
+  // « Vos comptes » from « Ajouter un LLM »: « ‹ Ajouter un LLM » (it said « ‹ Axolithe »).
   open('ai', '', 'ajout');
   open('ai', 'ajout', 'compte');
   assert.deepEqual(said('ai', 'compte'), ['Ajouter un LLM', 'Revenir à Ajouter un LLM', 'Revenir à Ajouter un LLM']);
@@ -194,24 +194,24 @@ test('(0.6.802) a sub-page opened from another one comes back to it, by its name
   backOf('ai', 'compte').click();
   assert.equal(shown('ai'), 'ajout');
   assert.equal(page.activeElement.dataset.settingsOpen, 'compte');
-  assert.deepEqual(said('ai', 'ajout'), ['Moodix AI', 'Revenir à Moodix AI', 'Revenir à Moodix AI']);
+  assert.deepEqual(said('ai', 'ajout'), ['Axolithe', 'Revenir à Axolithe', 'Revenir à Axolithe']);
   backOf('ai', 'ajout').click();
   assert.equal(shown('ai'), '');
   // The same page opened by the page itself (app.js): from the tab, back to the tab; from a sub-page, back to it.
   pages.open('ai', 'llm');
-  assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Moodix AI', '']);
+  assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Axolithe', '']);
   pages.open('ai', '');
   pages.open('ai', 'ajout');
   pages.open('ai', 'llm');
   assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Ajouter un LLM', 'ajout']);
   // Sent back by the page to the one it came from (an account removed): that is a return, not a new way.
   pages.open('ai', 'ajout');
-  assert.deepEqual([shown('ai'), pages.back('ai'), said('ai', 'ajout')[0]], ['ajout', '', 'Moodix AI']);
+  assert.deepEqual([shown('ai'), pages.back('ai'), said('ai', 'ajout')[0]], ['ajout', '', 'Axolithe']);
   // The tab chosen again, or the settings opened again: every way is forgotten.
   pages.open('ai', 'llm');
   pages.reset();
   pages.open('ai', 'llm');
-  assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Moodix AI', '']);
+  assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Axolithe', '']);
 });
 
 test('(0.6.802) words in a span are renamed in it; a tab whose pages lead their own way keeps « ‹ » on the tab', () => {
@@ -227,7 +227,7 @@ test('(0.6.802) words in a span are renamed in it; a tab whose pages lead their 
   assert.equal(shown('ai'), 'ajout');
   // Modèles and Cloud open their pages themselves (`way: false`): from a sub-page too, « ‹ » stays on the tab.
   pages.open('ai', 'llm', { way: false });
-  assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Moodix AI', '']);
+  assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Axolithe', '']);
   backOf('ai', 'llm').click();
   assert.equal(shown('ai'), '');
 });

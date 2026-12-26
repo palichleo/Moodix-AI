@@ -19,7 +19,7 @@ import { aller, apres, deplacee, depart, fermer, garder, garderVus, lireVus, nou
 import { surPlace } from './surplace.mjs';
 
 export const NOUVELLE = 'Nouvelle conversation';
-/** Une création qui n'est plus en cours (app.js, moodixCreations). */
+/** Une création qui n'est plus en cours (app.js, axolitheCreations). */
 const ARRETEES = ['done', 'error', 'cancelled'];
 
 /** Le nom d'un onglet : celui de sa conversation, ou « Nouvelle conversation ». */
@@ -37,7 +37,7 @@ export function bulleDe(onglet, nom, projets = []) {
 /**
  * `ouvrir(id)` : la page montre la conversation `id` ; `commencer(projet)` : une nouvelle dans `projet` ; tous deux
  * dans la face où l'on est, et rendent une promesse, finie quand la page y est, ou n'a pas pu y aller. `libre()` : faux
- * tant que la page est tenue (un enregistrement, Moodix AI qui règle le Studio) : un clic attend alors. `revenir()` :
+ * tant que la page est tenue (un enregistrement, Axolithe qui règle le Studio) : un clic attend alors. `revenir()` :
  * l'onglet ouvert choisi, la page y revient depuis les Archives. `renommer(id, nom)` : au serveur.
  */
 export function setupTabs({
@@ -358,7 +358,7 @@ export function setupTabs({
       cadrer();
     }
   }
-  // La page change ce nom sans rien redessiner (Moodix AI la nomme, on la renomme).
+  // La page change ce nom sans rien redessiner (Axolithe la nomme, on la renomme).
   if (typeof MutationObserver === 'function') new MutationObserver(() => dessiner()).observe(titre, { childList: true, characterData: true, subtree: true });
 
   const controle = {
@@ -378,7 +378,7 @@ export function setupTabs({
       dessiner();
     },
     /**
-     * Le fil du serveur (fil.mjs) : chaque tour de Moodix AI dit s'il travaille, attend ou a fini, dans quelle
+     * Le fil du serveur (fil.mjs) : chaque tour d'Axolithe dit s'il travaille, attend ou a fini, dans quelle
      * conversation ; une prise faite, la vignette relue (`prises`).
      */
     suivre(fil, prises = () => {}) {

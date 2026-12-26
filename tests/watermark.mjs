@@ -4,7 +4,7 @@ import { setupInterfaceSettings } from '../public/parametres/interface.mjs';
 import { fausseLaPage } from './faux/page.mjs';
 import { WATERMARKS, WATERMARK_DEFAULT, watermarkSetting } from '../public/watermark.mjs';
 
-// (0.6.187) The watermark of the videos that go out of Moodix (claude_design/maquettes/watermark-maquette.md),
+// (0.6.187) The watermark of the videos that go out of Axolithe (claude_design/maquettes/watermark-maquette.md),
 // set in Paramètres › Création only, L'Éclipse by default (decision of 21/11).
 
 test('the watermark: three choices, L’Éclipse when none is kept or what is kept cannot be read', () => {

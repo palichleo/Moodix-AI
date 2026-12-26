@@ -113,7 +113,7 @@ export async function jusquALaFin(api, travail, { request, talkId, signal, dire,
       if (finie() && !FINIS.includes(travail.state) && (await placeDe(api, request.call?.id, signal))) return CONFIEE;
       continue;
     }
-    // Une autre a pris sa place, ou Moodix a redémarré : sa prise dit si elle est faite ; sinon, la file la refait.
+    // Une autre a pris sa place, ou Axolithe a redémarré : sa prise dit si elle est faite ; sinon, la file la refait.
     const record = await saPrise(api, talkId, request, signal);
     if (record) return { record, erreur: '' };
     const suite = await travailDe(api, request, talkId, signal, { enFile: true, finie });

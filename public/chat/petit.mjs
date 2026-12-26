@@ -1,5 +1,5 @@
 /**
- * Moodix AI ailleurs que dans le Chat : la boule, et le petit chat qu'elle ouvre (la même conversation, posée sur la
+ * Axolithe ailleurs que dans le Chat : la boule, et le petit chat qu'elle ouvre (la même conversation, posée sur la
  * page). On tire la boule, ou le petit chat par sa barre : l'autre suit (boule.mjs). Les places sont gardées.
  *
  *   const petit = petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fermer });
@@ -37,12 +37,12 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     dite = '';
   function dire(neuve = vue) {
     vue = neuve;
-    const nomDit = ouvert() ? 'Refermer le petit chat' : vue.state === 'rest' ? 'Parler à Moodix' : vue.text,
+    const nomDit = ouvert() ? 'Refermer le petit chat' : vue.state === 'rest' ? 'Parler à Axolithe' : vue.text,
       cle = JSON.stringify([vue.state, vue.why, nomDit]);
     if (cle === dite) return;
     dite = cle;
     boule.dataset.state = vue.state;
-    boule.setAttribute('aria-label', vue.state === 'rest' || ouvert() ? nomDit : `${nomDit} · parler à Moodix`);
+    boule.setAttribute('aria-label', vue.state === 'rest' || ouvert() ? nomDit : `${nomDit} · parler à Axolithe`);
     boule.dataset.tip = vue.why && !ouvert() ? `${vue.text} : ${vue.why}` : nomDit;
     if ((vue.state === 'working') === Boolean(metal)) return;
     metal?.remove();

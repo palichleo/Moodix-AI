@@ -8,7 +8,7 @@
  * (0.6.802) « ‹ » comes back where one came from, and says so (Léo, 05/12: « jamais une sous-page rangée sous une
  * autre qu'on n'a pas visitée »): a sub-page opened from the tab comes back to the tab (« ‹ Application »), one opened
  * from another sub-page comes back to that one (« ‹ Ajouter un LLM »). Its « ‹ » names the page it leads to. Before,
- * « Journaux » said « ‹ Ordinateur et moteurs » when opened from Application, and « Vos comptes » said « ‹ Moodix AI »
+ * « Journaux » said « ‹ Ordinateur et moteurs » when opened from Application, and « Vos comptes » said « ‹ Axolithe »
  * when opened from « Ajouter un LLM ».
  */
 export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} }) {

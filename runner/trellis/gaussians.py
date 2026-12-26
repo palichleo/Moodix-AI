@@ -3,7 +3,7 @@
 # properties of trellis/representations/gaussian/gaussian_model.py (get_xyz, get_scaling, get_opacity, the colour
 # of degree 0 of trellis/representations/gaussian/general_utils.py).
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Written for Moodix (0.6.576): `colours_at` reads the colour of the object at points of its surface in the
+# Written for Axolithe (0.6.576): `colours_at` reads the colour of the object at points of its surface in the
 # Gaussians themselves, without drawing them (TRELLIS drew them from many views with a renderer of its own and baked
 # the pictures into a texture: those tools are under licences that do not allow selling them).
 """The Gaussians of an object made by TRELLIS, and the colour they give at points of its surface."""

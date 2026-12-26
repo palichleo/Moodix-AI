@@ -33,7 +33,7 @@ export function boutonCreer(studio) {
       return;
     }
     // (0.6.455) The dictation first, whatever holds the button besides: greyed while it listens or writes, then given
-    // back as it was (`undictated`, kept by render too). Under a proposal of Moodix AI, it stayed lit; greyed by a
+    // back as it was (`undictated`, kept by render too). Under a proposal of Axolithe, it stayed lit; greyed by a
     // drawing of the Studio meanwhile, it stayed greyed after. Never « Libérer le GPU » in its place (54), as render.
     if (go && !etat.working && !finishOn() && !current()?.unavailable && !gpuBlocked()) {
       if (dictating()) {
@@ -112,11 +112,11 @@ export function boutonCreer(studio) {
     if (workflow.unavailable) return { text: workflow.unavailable };
     // (0.6.452) The words of the dictation are not in the prompt yet.
     if (dictating() && !finishOn()) return { text: DICTATING };
-    // A proposal of Moodix AI, the character it made: answered here, whatever the prompt.
+    // A proposal of Axolithe, the character it made: answered here, whatever the prompt.
     const free = !answering() && !etat.checking,
       busy = free ? elseHeld() : '';
     if (busy) return { text: busy };
-    if (etat.enriching) return { text: 'Moodix AI enrichit votre texte…' };
+    if (etat.enriching) return { text: 'Axolithe enrichit votre texte…' };
     const chat = free && !etat.ai ? pageHeld() : '';
     if (chat) return { text: chat };
     if (refilming()) {
@@ -224,12 +224,12 @@ export function boutonCreer(studio) {
     go.append(label, fill);
     go.title =
       (answering()
-        ? 'Créer la proposition de Moodix AI'
+        ? 'Créer la proposition d’Axolithe'
         : finish
           ? FINISH[finish.verb].go
           : cloudStudio.cloudGoTip(workflow, draft) || 'Créer') +
         ` (${MODIFIER}+Entrée)`;
-    // Nothing to make without a prompt (55): greyed, said in its tooltip; Moodix AI stays. (0.6.256) Agrandir and
+    // Nothing to make without a prompt (55): greyed, said in its tooltip; Axolithe stays. (0.6.256) Agrandir and
     // Interpoler need none, nor any input but their take.
     const blank =
       !draft.prompt.trim() &&
@@ -239,7 +239,7 @@ export function boutonCreer(studio) {
         !promptless(etat.mode) &&
         !turned() &&
         !(etat.bound && etat.boundAll);
-    // (0.6.253, A10 « Moodix AI écrit ») Nor while the chat answers (`blocked`, which generate refuses).
+    // (0.6.253, A10 « Axolithe écrit ») Nor while the chat answers (`blocked`, which generate refuses).
     go.disabled = etat.enriching || Boolean(etat.working) || Boolean(workflow.unavailable) || blank || Boolean(busyElsewhere) || Boolean(chatBusy);
     if (blank && !etat.working) {
       go.title = blankWhy();

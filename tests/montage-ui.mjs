@@ -1332,7 +1332,7 @@ test('a file dropped is refused by a sentence: no sound, several, the server, th
     [''],
     [],
   ]);
-  // While Moodix AI writes the takes: what the bobine says of any change, nothing sent. (0.6.600) Its Éclipse in the
+  // While Axolithe writes the takes: what the bobine says of any change, nothing sent. (0.6.600) Its Éclipse in the
   // fil.
   const { pens, write } = pen();
   const { f: busy } = await series({ texts: ['', ''], write });
@@ -1340,7 +1340,7 @@ test('a file dropped is refused by a sentence: no sound, several, the server, th
   await settle();
   busy.lanes()[1].ondrop(fromComputer(0, { name: 'pluie.mp3' }));
   assert.deepEqual([busy.notices.at(-1), busy.calls.some(call => call.route === 'montages/import-sound')], [
-    'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.',
+    'Axolithe écrit les prises : attendez la fin, ou arrêtez l’écriture.',
     false,
   ]);
   assert.equal(pens.length, 1);
@@ -1815,13 +1815,13 @@ test('a take to create whose images are gone says which, in the words of the Bob
   void f.make(0);
   await settle();
   assert.deepEqual(reasons(f), ['L’image de fin n’est plus dans les prises.']);
-  // Without its text, Moodix AI would write it from its image, gone too: said in the same words.
+  // Without its text, Axolithe would write it from its image, gone too: said in the same words.
   f = await setup({ stored: [stored('', { start: photo(42) })], create, write: async () => ({ prompt: 'Le phare s’allume.' }) }).open();
   await settle();
   assert.equal(f.ui.toCreate(), 1);
   void f.make(0, { all: true });
   await settle();
-  assert.deepEqual(reasons(f), ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez ce qui se passe.']);
+  assert.deepEqual(reasons(f), ['Axolithe n’a rien à regarder : posez une image de début ou de fin, ou écrivez ce qui se passe.']);
   assert.equal(asked.length, 0);
 });
 
@@ -2360,7 +2360,7 @@ test('(0.6.600) a suite of a take that cannot be created says why when « Créer
   );
 });
 
-// (0.6.146) What Moodix AI is asked to write, each request answered by hand: [{ wanted, signal, resolve, reject }].
+// (0.6.146) What Axolithe is asked to write, each request answered by hand: [{ wanted, signal, resolve, reject }].
 function pen() {
   const pens = [];
   return {
@@ -2369,9 +2369,9 @@ function pen() {
   };
 }
 
-test('(0.6.710: no button any more, askAgent) the Éclipse has Moodix AI write the takes to create that have no text, from their photos; nothing is made (0.6.146, 0.6.148)', async () => {
+test('(0.6.710: no button any more, askAgent) the Éclipse has Axolithe write the takes to create that have no text, from their photos; nothing is made (0.6.146, 0.6.148)', async () => {
   // (His words of 20/11: he lays photos, « et le modèle s'occupe de combler les trous ». In the Bobine
-  // the Éclipse is the third part of the button of « À créer ».) (0.6.600) In the fil, beside the request to Moodix AI.
+  // the Éclipse is the third part of the button of « À créer ».) (0.6.600) In the fil, beside the request to Axolithe.
   let { pens, write } = pen();
   let { f, asked } = await series({ texts: ['', ''], write });
   void f.ui.askAgent();
@@ -2382,17 +2382,17 @@ test('(0.6.710: no button any more, askAgent) the Éclipse has Moodix AI write t
   // still on it; the panel of creation is told it.
   assert.deepEqual(
     [f.names(), f.plans()[0].className, f.models()[0], f.states()[0][1]],
-    [['Moodix AI écrit', '↳ Suite'], 'montage-piece is-todo is-writing', 'LTX 2.5', 'Moodix AI écrit'],
+    [['Axolithe écrit', '↳ Suite'], 'montage-piece is-todo is-writing', 'LTX 2.5', 'Axolithe écrit'],
   );
   // At work: it says so; nothing else is offered meanwhile.
   assert.equal(f.get('bobine-titre')[0].disabled, true);
   f.plans()[1].onkeydown({ key: 'Delete' });
-  assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.']);
+  assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Axolithe écrit les prises : attendez la fin, ou arrêtez l’écriture.']);
   // Written: the second goes on from the photo the first arrives on, with what happens before it.
   pens[0].resolve({ prompt: '  An old fisherman lifts his eyes.  ' });
   await settle();
   assert.deepEqual(pens[1].wanted, { verb: 'create_video', seconds: 2, start: { output: id(5) }, end: { output: id(6) }, previous: 'An old fisherman lifts his eyes.' });
-  assert.deepEqual(f.names(), ['', 'Moodix AI écrit']);
+  assert.deepEqual(f.names(), ['', 'Axolithe écrit']);
   pens[1].resolve({ prompt: 'He looks at the sea.' });
   for (let turn = 0; turn < 4; turn++) await settle();
   // Both written in their lines and kept; nothing is made: « Créer 2 prises » does it.
@@ -2420,7 +2420,7 @@ test('(0.6.710: no button any more, askAgent) the Éclipse has Moodix AI write t
   assert.equal(pens.length, 0);
 });
 
-test('what Moodix AI cannot write is said; its writing is stopped at once, and ends with the page (0.6.146, 0.6.148)', async () => {
+test('what Axolithe cannot write is said; its writing is stopped at once, and ends with the page (0.6.146, 0.6.148)', async () => {
   // Refused (a chat model that does not see images): said with the take, which is left to the user.
   let { pens, write } = pen();
   let { f } = await series({ texts: ['', ''], write });
@@ -2435,7 +2435,7 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   await settle();
   pens[1].resolve({ prompt: '   ' });
   for (let turn = 0; turn < 3; turn++) await settle();
-  assert.deepEqual([f.ui.state().status], ['Prise de 00.00 à 05.00 non écrite : Moodix AI n’a rien écrit.']);
+  assert.deepEqual([f.ui.state().status], ['Prise de 00.00 à 05.00 non écrite : Axolithe n’a rien écrit.']);
   // « Arrêter » while the second is written: (0.6.600) set aside below, the page has none any more.
   // Leaving the page lets its request go; its answer, late, writes nothing.
   ({ pens, write } = pen());
@@ -2470,10 +2470,10 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   assert.equal(f.ui.state().montage.plans[0].photos, undefined);
   void f.ui.askAgent();
   for (let turn = 0; turn < 4; turn++) await settle();
-  assert.deepEqual([pens.length, [f.ui.state().status], f.ui.state().writing], [0, ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.'], null]);
+  assert.deepEqual([pens.length, [f.ui.state().status], f.ui.state().writing], [0, ['Axolithe n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.'], null]);
 });
 
-// (0.6.600) No « À créer » any more: its wand (« Enrichir » in mode, until Échap), the line of a take Moodix AI writes
+// (0.6.600) No « À créer » any more: its wand (« Enrichir » in mode, until Échap), the line of a take Axolithe writes
 // with « Arrêter » at its left, and the download of a model missing from its button (« Télécharger · 20,0 Go », its
 // licence, the engine of a new installation) are gone with it. The download is the Studio’s (tests/studio.mjs).
 
@@ -2633,7 +2633,7 @@ test('a take created is a step: undone it is to create again, the take made stay
 test('(0.6.154, 0.6.604) each change kept puts the same bobine in the Archives and asks for its files', async () => {
   // (Capture 90: « Enregistrer range la bobine dans les Archives, comme une bobine qu'on rouvre, pas comme
   // un film. ») (0.6.604, l'atelier, étape 4: « garde-le, mais automatique. À la fin de chaque action de l'utilisateur
-  // et de Moodix AI. Toujours la même bobine dans les Archives ».) No « Enregistrer » any more, nor its point: each
+  // et d'Axolithe. Toujours la même bobine dans les Archives ».) No « Enregistrer » any more, nor its point: each
   // change kept puts the bobine there, under its own id, then asks the server to make its files again, once.
   const f = await setup().open(),
     sent = () => f.saves().map(call => [call.body.montage.id, call.body.montage.plans.length, call.body.archive]),
@@ -2733,7 +2733,7 @@ test('(0.6.154, 0.6.604) while takes are to create, no film is asked', async () 
   assert.equal(f.calls.some(call => call.route === 'montages/export'), false);
 });
 
-test('the texts Moodix AI writes at once are one step of « Annuler » (0.6.154)', async () => {
+test('the texts Axolithe writes at once are one step of « Annuler » (0.6.154)', async () => {
   const { pens, write } = pen();
   const { f } = await series({ texts: ['', ''], write });
   // (0.6.600) The Éclipse of the fil.
@@ -2764,9 +2764,9 @@ test('« Annuler » after « Renommer »: the band says the name of before (0.6.
   assert.equal(named(), 'Le renard en hiver');
 });
 
-test('« Créer » counts every take to create: Moodix AI writes those without text first, then makes them in the series (0.6.155)', async () => {
+test('« Créer » counts every take to create: Axolithe writes those without text first, then makes them in the series (0.6.155)', async () => {
   // (Captures 70, 73, 74: « Créer 3 prises » with a suite still without its text. His words of 20/11:
-  // « Une prise sans texte n'empêche rien : Moodix AI l'écrit d'abord, comme l'Éclipse, puis la crée dans
+  // « Une prise sans texte n'empêche rien : Axolithe l'écrit d'abord, comme l'Éclipse, puis la crée dans
   // la série. « Créer » n'est grisé que s'il n'y a rien à créer. »)
   // (0.6.600) « Créer » of the panel of creation for every take to create (createElement, `all`); its stop, the
   // Studio's
@@ -2781,7 +2781,7 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
   answers[0].resolve(f.runs.at(-1));
   await settle();
   await settle();
-  // Its turn: Moodix AI writes it from what it starts and arrives on, « MOODIX AI ÉCRIT » in its line; nothing is made meanwhile.
+  // Its turn: Axolithe writes it from what it starts and arrives on, « AXOLITHE ÉCRIT » in its line; nothing is made meanwhile.
   assert.deepEqual([pens.length, pens[0].wanted, f.states()[0][1], asked.length, f.ui.series()], [
     1,
     {
@@ -2791,7 +2791,7 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
       end: { output: id(6) },
       previous: 'Prise 50',
     },
-    'Moodix AI écrit',
+    'Axolithe écrit',
     1,
     { stage: 'running', done: 1, total: 2 },
   ]);
@@ -2804,7 +2804,7 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
   await settle();
   await settle();
   assert.deepEqual([f.ui.state().filling, f.names()], [null, ['Prise 50', 'Prise 51']]);
-  // What Moodix AI could not write: in its line, in amber; the series ends there.
+  // What Axolithe could not write: in its line, in amber; the series ends there.
   const { pens: tips, write: writes } = pen();
   const { f: g } = await series({ texts: ['', ''], write: writes });
   assert.equal(g.ui.toCreate(), 2);
@@ -2830,7 +2830,7 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
     [held[0].signal.aborted, h.ui.state().filling, h.ui.state().writing, made2.length, h.states()[0][2]],
     [true, null, null, 0, ''],
   );
-  // Nothing to look at (a take drawn, without photo): not counted; without Moodix AI at hand, those without text neither.
+  // Nothing to look at (a take drawn, without photo): not counted; without Axolithe at hand, those without text neither.
   const { pens: none, write: blind } = pen();
   const k = await setup({ write: blind, create: async () => null }).open();
   k.lanes()[0].onclick({ clientX: 300, target: k.lanes()[0] });
@@ -3018,9 +3018,9 @@ test('a model that makes next to nothing each time is not asked without end: the
   assert.deepEqual([asked.length, f.ui.state().filling, f.todos().length, f.ui.toCreate()], [4, null, 1, 2]);
 });
 
-test('leaving the page while Moodix AI writes a take of the series ends the series there, and its line says why (0.6.160)', async () => {
+test('leaving the page while Axolithe writes a take of the series ends the series there, and its line says why (0.6.160)', async () => {
   // (Left while a take was made, the series goes on, the Studio keeping its conversation; left while
-  // Moodix AI wrote one, it ended there without a word.)
+  // Axolithe wrote one, it ended there without a word.)
   const { pens, write } = pen();
   const { f, asked } = await series({ texts: ['', 'Il regarde la mer.'], write });
   void f.make(0, { all: true });
@@ -3039,13 +3039,13 @@ test('leaving the page while Moodix AI writes a take of the series ends the seri
     [
       '↳ Début de la bobine',
       'Échec',
-      'Série arrêtée : vous avez quitté la Bobine pendant que Moodix AI écrivait cette prise.',
+      'Série arrêtée : vous avez quitté la Bobine pendant qu’Axolithe écrivait cette prise.',
     ],
     2,
   ]);
   void f.make(0, { all: true });
   await settle();
-  assert.deepEqual([pens.length, f.states()[0][2], f.states()[0][1]], [2, '', 'Moodix AI écrit']);
+  assert.deepEqual([pens.length, f.states()[0][2], f.states()[0][1]], [2, '', 'Axolithe écrit']);
   // The texts the Éclipse asks for, let go with the page too, are no series: nothing is said of them.
   const { pens: others, write: eclipse } = pen();
   const { f: g } = await series({ texts: ['', ''], write: eclipse });
@@ -3055,8 +3055,8 @@ test('leaving the page while Moodix AI writes a take of the series ends the seri
   assert.deepEqual([others[0].signal.aborted, [...g.ui.state().failed]], [true, []]);
 });
 
-test('another project chosen on the page while Moodix AI writes a take of a series: the series ends with its bobine (0.6.160)', async () => {
-  // (A take being made keeps the Studio, and the bobine, in its project. While Moodix AI wrote one,
+test('another project chosen on the page while Axolithe writes a take of a series: the series ends with its bobine (0.6.160)', async () => {
+  // (A take being made keeps the Studio, and the bobine, in its project. While Axolithe wrote one,
   // nothing did: its text was written in the bobine of the other project, kept there, its take asked there.)
   const { pens, write } = pen();
   const { f, asked } = await series({ texts: ['', 'Il regarde la mer.'], write });
@@ -3103,7 +3103,7 @@ test('a save refused is still to keep: tried again once on its own, and when the
   assert.equal(g.saves().length, 4);
 });
 
-const RESTE = 'Moodix reste sur cette bobine : elle n’est pas enregistrée. Disque plein.';
+const RESTE = 'Axolithe reste sur cette bobine : elle n’est pas enregistrée. Disque plein.';
 test('what a bobine could not keep is not kept in the name of the one that takes its place (0.6.160)', async () => {
   const one = { schemaVersion: 1, id: id(900), name: 'Le renard', format: '16:9', width: 1344, height: 768, fps: 24, plans: [], sounds: [] },
     two = { ...one, id: id(910), name: 'Le phare' };
@@ -3257,11 +3257,11 @@ test('une bobine des Archives s’ouvre où l’on est, même quand une créatio
   assert.deepEqual([done, state.projectId], [[['bring', 2], ['shown']], 'p2']);
 });
 
-// ------------------------------------------------------------------ asking Moodix AI (0.6.162)
+// ------------------------------------------------------------------ asking Axolithe (0.6.162)
 // (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») No field « Demandez un film, une suite… » nor Éclipse
 // in the fil any more: a film or a suite is asked in the conversation, its small window (public/app.js, filmHere), which
 // lays it on the bobine open by `ui.arrange`, the same passage of the server (/api/montages/arrange).
-/** What Moodix AI is asked, held until the test answers; the page with a video laid and two photos at hand. */
+/** What Axolithe is asked, held until the test answers; the page with a video laid and two photos at hand. */
 async function asking(more = {}) {
   const asked = [];
   const f = await setup({
@@ -3304,7 +3304,7 @@ test('(0.6.710) a request of the conversation is laid in takes to create, one st
   assert.deepEqual([asked.length, asked[0].request, asked[0].previous, asked[0].plans], [1, 'Invente la suite.', [], 1]);
   assert.deepEqual([Boolean(f.ui.state().arranging), f.get('bobine-titre')[0].disabled], [true, true]);
   f.plans()[0].onkeydown({ key: 'Delete' });
-  assert.deepEqual([f.plans().length, f.notices.at(-1)], [1, 'Moodix AI arrange la bobine : attendez la fin, ou arrêtez.']);
+  assert.deepEqual([f.plans().length, f.notices.at(-1)], [1, 'Axolithe arrange la bobine : attendez la fin, ou arrêtez.']);
   // The chat model starting first is told to who asked.
   const heard = [];
   await f.ui.stopArranging();
@@ -3347,9 +3347,9 @@ test('(0.6.710) a request of the conversation is laid in takes to create, one st
   assert.deepEqual(asked.at(-1).previous, [{ request: 'Invente la suite.', say: SUITE.say }]);
 });
 
-test('(0.6.710) nothing laid, a refusal, « Arrêter », the page left, no Moodix AI: said to who asked, nothing changed', async () => {
+test('(0.6.710) nothing laid, a refusal, « Arrêter », the page left, no Axolithe: said to who asked, nothing changed', async () => {
   let { f, asked, answer } = await asking();
-  // Nothing laid: what Moodix AI said.
+  // Nothing laid: what Axolithe said.
   let going = f.ui.arrange('Termine sur la prise 42.');
   await settle();
   await answer({ say: 'Je ne trouve pas la prise 42 dans ce projet.', fill: [], add: [] });
@@ -3377,9 +3377,9 @@ test('(0.6.710) nothing laid, a refusal, « Arrêter », the page left, no Moodi
   // Nothing to ask.
   ({ f } = await asking());
   assert.deepEqual(await f.ui.arrange('   '), { problem: 'Rien à demander.' });
-  // Without Moodix AI at hand.
+  // Without Axolithe at hand.
   ({ f } = await asking({ arrange: null }));
-  assert.deepEqual(await f.ui.arrange('Invente la suite.'), { problem: 'Moodix AI ne peut pas poser de film ici.' });
+  assert.deepEqual(await f.ui.arrange('Invente la suite.'), { problem: 'Axolithe ne peut pas poser de film ici.' });
 });
 
 test('(0.6.710) a request asked while a work holds the bobine waits, then goes; another project lets it go', async () => {
@@ -3388,7 +3388,7 @@ test('(0.6.710) a request asked while a work holds the bobine waits, then goes; 
   const heard = [],
     going = f.ui.arrange('Invente la suite.', { onStatus: state => heard.push(state) });
   await settle();
-  // (The answer of Moodix AI that asked it is still under way.)
+  // (The answer of Axolithe that asked it is still under way.)
   assert.deepEqual([asked.length, heard, f.ui.state().arranging], [0, ['waiting'], null]);
   why = '';
   f.ui.busyChanged();
@@ -4217,8 +4217,8 @@ test('a take made for it is laid though the bobine was kept between its end and 
   assert.deepEqual([f.names(), f.todos().length], [[''], 1]);
 });
 
-test('a work going on outside the Bobine holds what would ask the card or Moodix AI, and says why (0.6.175)', async () => {
-  // (Audit of 21/11, A4 and B6. During a creation of the Chat or of the Studio, or while Moodix answered,
+test('a work going on outside the Bobine holds what would ask the card or Axolithe, and says why (0.6.175)', async () => {
+  // (Audit of 21/11, A4 and B6. During a creation of the Chat or of the Studio, or while Axolithe answered,
   // « Créer » stayed lit: its click was refused there without a word, and the take was noted « Échec · La
   // création n'a pas pu commencer. ») (0.6.600) « Créer » is the Studio's, greyed there with the same reason (whyNot).
   // (0.6.710) No Éclipse nor field in the fil any more: the writing of the takes (askAgent) is held and said; a request
@@ -4338,7 +4338,7 @@ test('a creation in pause is not taken up again while a work goes on outside the
 // (Audit of 21/11, A4 and point 6 of the overload check: « Raccords » has nothing to create, and « Créer »
 // was greyed with nothing to say why, nor where to begin. The rule of the page: greyed, its reason said.)
 // (0.6.600) « À créer » and its « Créer » are gone: the sentence of an empty « À créer » (where to begin), and the
-// bubble of « Créer » greyed (nothing to create, a text to write, its model, the video before it, Moodix AI at work, a
+// bubble of « Créer » greyed (nothing to create, a text to write, its model, the video before it, Axolithe at work, a
 // work elsewhere). The Studio greys its own « Créer » for a take of the bobine (tests/studio.mjs).
 
 test('the kinds of takes of the Bobine are in the order of the Archives: Tout, Images, Vidéos, Sons (0.6.194)', async () => {
@@ -4489,7 +4489,7 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
   await turns();
   assert.deepEqual(laid(g), [id(51), 'à créer']);
 
-  // While Moodix AI writes the takes of a bobine, the same: it stays open, and why is said.
+  // While Axolithe writes the takes of a bobine, the same: it stays open, and why is said.
   const { f: written } = await series({ texts: ['', ''], write: pen().write });
   void written.ui.askAgent();
   await settle();
@@ -4499,7 +4499,7 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
   await turns();
   assert.deepEqual(
     [Boolean(written.ui.state().writing), written.ui.state().montage.id, written.notices.at(-1)],
-    [true, open, 'Moodix AI écrit dans cette bobine : attendez la fin pour en ouvrir une autre.'],
+    [true, open, 'Axolithe écrit dans cette bobine : attendez la fin pour en ouvrir une autre.'],
   );
 });
 
@@ -6051,8 +6051,8 @@ test('(0.6.510) a work outside holds the request of the new bobine; a receipt op
   // Without a name: « Film ». Its bobine is open; asked once the work is over.
   assert.deepEqual([made.name, f.ui.state().montage.id], ['Film', made.id]);
   assert.deepEqual([asked.length, f.ui.filmQueued(made.id)], [0, true]);
-  // (Moodix answering is no creation: the card of a film says nothing of it.)
-  why = 'Moodix répond dans cette conversation : attendez la fin de sa réponse.';
+  // (Axolithe answering is no creation: the card of a film says nothing of it.)
+  why = 'Axolithe répond dans cette conversation : attendez la fin de sa réponse.';
   assert.deepEqual(f.ui.filmWait(), { kind: '', said: '' });
   why = '';
   f.ui.busyChanged();
@@ -6069,7 +6069,7 @@ test('(0.6.510) a work outside holds the request of the new bobine; a receipt op
   // What could not be laid is said in a notice.
   asked[1].resolve({ arrangement: null });
   await turns();
-  assert.equal(f.notices.at(-1), 'Le film n’a pas été posé : Moodix AI n’a rien répondu.');
+  assert.equal(f.notices.at(-1), 'Le film n’a pas été posé : Axolithe n’a rien répondu.');
 });
 
 // (0.6.519, maquette « format et résolution » of 30/11, variant A) The resolution of the bobine beside its format:
@@ -6799,7 +6799,7 @@ test('les prises d’autres projets se choisissent dans le filtre des Archives, 
   assert.deepEqual(f.names(), ['Prise 1']);
 });
 
-test('ce que Moodix AI pose d’un autre projet arrive par sa source ; ce qui en est dit nomme son vrai numéro et son projet', async () => {
+test('ce qu’Axolithe pose d’un autre projet arrive par sa source ; ce qui en est dit nomme son vrai numéro et son projet', async () => {
   const { f, answer } = await asking({ elsewhere: duRenard(), stored: [MELEE()] });
   void f.ui.arrange('Encore le renard.');
   await tours();
@@ -6819,7 +6819,7 @@ test('le menu des bobines prend toute la place entre la barre du haut et la bobi
   try {
     const f = await setup({ stored: [MELEE()] }).open();
     f.get('bobine-titre')[0].onclick();
-    // (Le bouton de Moodix AI, « top », est en bas de la page : le menu n'avait plus que 120 px, une bobine et demie.)
+    // (Le bouton d'Axolithe, « top », est en bas de la page : le menu n'avait plus que 120 px, une bobine et demie.)
     assert.equal(f.menu().style.maxHeight, '629px');
   } finally {
     delete shown.getElementById;

@@ -1,5 +1,5 @@
 /**
- * La demande de créer les plans d'un film, comme celle d'une création : au bout du fil quand Moodix les a écrits, sous le film
+ * La demande de créer les plans d'un film, comme celle d'une création : au bout du fil quand Axolithe les a écrits, sous le film
  * quand on la rappelle. Le film change, elle se redessine à sa place ; le clavier reste sur le réglage qu'on vient de changer.
  */
 import { bouton } from '../../composants/bouton.mjs';

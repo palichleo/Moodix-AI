@@ -62,7 +62,7 @@ def capabilities():
     for name, manifest in families().items():
         missing = [module for module in manifest.get('requires', []) if importlib.util.find_spec(module) is None]
         reason = (
-            f'Il manque une bibliothèque au moteur de création ({", ".join(missing)}) : redémarrez Moodix.'
+            f'Il manque une bibliothèque au moteur de création ({", ".join(missing)}) : redémarrez Axolithe.'
             if missing
             else ''
         )

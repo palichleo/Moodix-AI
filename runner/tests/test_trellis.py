@@ -509,7 +509,7 @@ class SeveralViewsTests(unittest.TestCase):
                              .read_text(encoding='utf-8'))
         views = [ref for ref in shipped['references'] if ref['role'] == 'source_image']
         self.assertEqual([ref['required'] for ref in views], [True, False, False, False])
-        tasks = json.loads((ROOT / 'rust' / 'crates' / 'moodix-agent' / 'textes' / 'tasks.json').read_text(encoding='utf-8'))
+        tasks = json.loads((ROOT / 'rust' / 'crates' / 'axolithe-agent' / 'textes' / 'tasks.json').read_text(encoding='utf-8'))
         self.assertTrue(tasks['create_object']['roles']['source']['many'])
 
 
@@ -541,7 +541,7 @@ class GlbTests(unittest.TestCase):
         self.assertGreater(float((rn * rv).sum(1).min()), 0.9)
         length = struct.unpack_from('<I', data, 12)[0]
         gltf = json.loads(data[20:20 + length])
-        self.assertEqual(gltf['asset'], dict(version='2.0', generator='Moodix'))
+        self.assertEqual(gltf['asset'], dict(version='2.0', generator='Axolithe'))
         self.assertEqual(gltf['accessors'][0]['min'], [float(x) for x in v.min(0)])
 
     def test_no_glb_of_an_empty_or_wrong_mesh(self):

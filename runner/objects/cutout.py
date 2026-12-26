@@ -1,4 +1,4 @@
-"""The background of an image cut (written for Moodix, 30/11/2026).
+"""The background of an image cut (written for Axolithe, 30/11/2026).
 
 A plain background is cut without a model: its colour is read on the edge of the image; background is what looks
 like it (or is its shadow: the same hue, darker) and touches the edge. An image that has its transparency already

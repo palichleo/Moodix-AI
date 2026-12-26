@@ -99,7 +99,7 @@ function monter(t, options = {}) {
       notice: texte => notes.push(texte),
     });
   films.suivre({ ecouter: (genre, rappel) => (ecoutes[genre] = rappel) });
-  /** Une réponse de Moodix dans le fil, comme app.js la fait. */
+  /** Une réponse d'Axolithe dans le fil, comme app.js la fait. */
   const reponse = () => {
     const article = document.createElement('article'),
       fin = document.createElement('span');
@@ -278,7 +278,7 @@ test('« Refuser » : « Rien n’est lancé », avec « Créer » et « Modifie
 
   leBouton(film(), 'Modifier').click();
   const rappelee = film().querySelector('.demande');
-  assert.equal(attendue(), null, 'elle ne prend pas la file de ce que Moodix demande');
+  assert.equal(attendue(), null, 'elle ne prend pas la file de ce qu’Axolithe demande');
   assert.deepEqual([rappelee.querySelector('.demande-titre').textContent, grise(film())], ['Créer les 2 plans', null]);
   leBouton(rappelee, 'Refuser').click();
   assert.deepEqual([film().querySelector('.demande'), phrase(film())], [null, 'Rien n’est lancé. Les plans restent là, à créer quand vous voulez.']);
@@ -692,11 +692,11 @@ test('demandé du petit chat du Studio : « Écrit les plans », avec « Arrête
 });
 
 test('ce qui n’a pas pu se poser le dit, et se redemande d’un clic', async t => {
-  const essais = [{ problem: 'Moodix AI n’a rien répondu.' }, { count: 0, filled: 0, say: 'Je ne trouve pas la prise 42. Dites-m’en plus.' }, { stopped: true }],
+  const essais = [{ problem: 'Axolithe n’a rien répondu.' }, { count: 0, filled: 0, say: 'Je ne trouve pas la prise 42. Dites-m’en plus.' }, { stopped: true }],
     { films, reponse, film, gardes } = monter(t, { studio: { bobine: () => ({ arrange: async () => essais.shift() }), amener: async () => true, projet: () => 'p1' } });
   films.poser({ view: reponse(), talkId: 'c1', tourId: 't1', demande: { request: 'Ajoute la fin' }, garde: { tool_call_id: 'a1' } });
   await souffle();
-  for (const dit of ['Moodix AI n’a rien répondu.', 'Je ne trouve pas la prise 42.', 'Les plans de ce film ne sont pas écrits.']) {
+  for (const dit of ['Axolithe n’a rien répondu.', 'Je ne trouve pas la prise 42.', 'Les plans de ce film ne sont pas écrits.']) {
     assert.deepEqual([phrase(film()), mots(film())], [dit, ['Écrire les plans']]);
     leBouton(film(), 'Écrire les plans').click();
     essais.push({ stopped: true });

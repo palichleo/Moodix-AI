@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { nouvelles } from '../rust/crates/moodix-setup/interface/journal.mjs';
-import { T } from '../rust/crates/moodix-setup/interface/textes.mjs';
+import { nouvelles } from '../rust/crates/axolithe-setup/interface/journal.mjs';
+import { T } from '../rust/crates/axolithe-setup/interface/textes.mjs';
 
 test('l’accueil dit que tout se créera en ligne, et sa bulle ce qui manque vraiment, pas toujours une carte NVIDIA', () => {
   const debut = 'Pour les créer sur cet ordinateur, il faut ';
@@ -11,7 +11,7 @@ test('l’accueil dit que tout se créera en ligne, et sa bulle ce qui manque vr
   assert.equal(T.sansCreationBulle('Demande un pilote NVIDIA plus récent'), debut + 'un pilote NVIDIA plus récent.');
   assert.equal(T.sansCreationBulle('Demande une RTX 20 ou plus récente'), debut + 'une RTX 20 ou plus récente.');
   assert.equal(T.sansCreationBulle('Demande un processeur x64'), debut + 'un processeur x64.');
-  assert.equal(T.sansCreationBulle('Pas encore sur Mac'), 'Moodix ne les crée pas encore sur Mac.');
+  assert.equal(T.sansCreationBulle('Pas encore sur Mac'), 'Axolithe ne les crée pas encore sur Mac.');
 });
 
 test('le journal n’ajoute que ses lignes neuves, même quand les plus vieilles sont parties', () => {
@@ -24,10 +24,10 @@ test('le journal n’ajoute que ses lignes neuves, même quand les plus vieilles
 test('une raison longue se dit en peu de mots, les autres telles quelles', () => {
   assert.equal(T.raison('Le disque est plein.'), 'Le disque est plein.');
   // Les phrases du programme elles-mêmes : reformulées là-bas, elles ne se reconnaîtraient plus ici.
-  const phrases = readFileSync(new URL('../rust/crates/moodix-core/textes/fr.toml', import.meta.url), 'utf8');
+  const phrases = readFileSync(new URL('../rust/crates/axolithe-core/textes/fr.toml', import.meta.url), 'utf8');
   for (const [cle, courte] of [
     ['installation-fichier-tenu', 'Un antivirus ou un programme ouvert tient sans doute un de ses fichiers.'],
-    ['installation-programme-disparu', 'Un de ses fichiers a disparu, sans doute retiré par un antivirus.\nAutorisez Moodix dans l’antivirus, puis réparez-le.'],
+    ['installation-programme-disparu', 'Un de ses fichiers a disparu, sans doute retiré par un antivirus.\nAutorisez Axolithe dans l’antivirus, puis réparez-le.'],
     ['moteur-pas-llama-server-repond', 'Ce fichier n’est pas un llama-server.'],
     ['moteur-pas-llama-server-muet', 'Ce fichier n’est pas un llama-server.'],
     ['visual-cpp-non-telecharge', 'Visual C++ n’a pas pu être téléchargé. Vérifiez votre connexion.'],

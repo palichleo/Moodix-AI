@@ -2,7 +2,7 @@
  * La salle (« Salle obscure », 0.6.0) : ce qui est derrière la page. Un fond très sombre, la lumière
  * de la dernière prise, des halos, le grain et un tramage (claude_design/maquettes,
  * direction-artistique.md). Ce module donne la texture de chaque grain et prépare la lumière d'une
- * prise ; les couleurs de chaque salle sont dans moodix.css.
+ * prise ; les couleurs de chaque salle sont dans axolithe.css.
  *
  * Les dégradés sombres ne doivent pas sauter par bandes : la lumière est faite une fois par prise,
  * en deux images opaques de 128 px (un voile en multiply, une lumière en screen), agrandies sans
@@ -170,7 +170,7 @@ export function lightImages(image, doc = document) {
   return { veil: draw(veil), glow: draw(glow) };
 }
 
-const LIGHT = 'moodix.lumiere';
+const LIGHT = 'axolithe.lumiere';
 // The light of the newest take shown (its id), and its images; (0.6.912) the take the window of a take shows, whose
 // light is in the place of that one while it is open (`held`: its key).
 let shown = null,

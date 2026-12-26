@@ -1,8 +1,8 @@
 /**
  * L'avis de la page : ce qu'il dit, et comment il se retire.
  */
-export function avis(moodix) {
-  const { $, state } = moodix;
+export function avis(axolithe) {
+  const { $, state } = axolithe;
   function notice(message) {
     $('notice-text').textContent = message;
     $('notice').hidden = !message;

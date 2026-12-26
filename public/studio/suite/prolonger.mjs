@@ -150,7 +150,7 @@ export function prolonger(studio) {
    * in place of the one there. (0.6.256) The page Vidéo opens with it: on its screen at half its light, « DÉBUT » at
    * its top left (animatedStart), the format its own (greyed meanwhile, why said), « × 1 » again, the cursor in the
    * prompt, « Décrivez le mouvement… » when it is empty; the picture flies from the screen to its case. Not while a
-   * proposal of Moodix AI waits.
+   * proposal of Axolithe waits.
    */
   function animateImage(record) {
     const video = animator();

@@ -122,7 +122,7 @@ export function demande(studio) {
             ? 'Seed : un entier positif, ou vide pour celle du modèle.'
             : 'Seed : un entier positif, ou vide pour un tirage.',
         );
-      // (0.6.102) A seed « Fixe » holds Moodix AI, not the user: changed here, it is the user's own change.
+      // (0.6.102) A seed « Fixe » holds Axolithe, not the user: changed here, it is the user's own change.
       if (workflow.seeded) args.seed = seed;
       else edits.seed = seed;
     }
@@ -137,7 +137,7 @@ export function demande(studio) {
       // nearest one. A switch is on or off (« false » went as the number 0, refused).
       const made = settingValue(setting, value);
       store[setting.key] = made;
-      // What the workflow fixes holds Moodix AI: changed here, it is the user's own change of the
+      // What the workflow fixes holds Axolithe: changed here, it is the user's own change of the
       // proposal (as on its card in the Chat), sent with the size it fixes too. As it is, nothing goes.
       if (setting.fixed) {
         if (made !== setting.default) edits[setting.key] = made;

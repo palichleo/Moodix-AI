@@ -10,13 +10,13 @@ import { pasParti } from '../remettre.mjs';
 import { archiveMessages } from '../tour.mjs';
 import { creationFinie } from '../../conversations/registre.mjs';
 
-export function creationsDuFil(moodix) {
+export function creationsDuFil(axolithe) {
   const {
     $, state, api, notice, waitForModel, answering, shownHere, assistantMessage, scrollToBottom, workIn, rerender,
     persistConversation, holderOf, turnOf, updateControls,
-  } = moodix;
+  } = axolithe;
   /**
-   * (0.6.746, relecture 2, D-2) A CLOUD creation that went to its service and was lost from view when Moodix stopped
+   * (0.6.746, relecture 2, D-2) A CLOUD creation that went to its service and was lost from view when Axolithe stopped
    * (GET /api/cloud, `lostCalls`): its call says so, as Paramètres › Cloud does. Never what stops a conversation from being
    * drawn. `Map(appel → phrase)`.
    */
@@ -156,7 +156,7 @@ export function creationsDuFil(moodix) {
       view,
       talkId,
       forme,
-      mot: anime ? 'Moodix AI regarde l’image…' : '',
+      mot: anime ? 'Axolithe regarde l’image…' : '',
       async proposer(signal) {
         if (!anime) {
           const intention = action === 'upscale' ? `Agrandir ${record.mediaType === 'video' ? 'la vidéo' : 'l’image'}.` : 'Rendre la vidéo plus fluide.';
@@ -174,9 +174,9 @@ export function creationsDuFil(moodix) {
   /** Un geste d'une prise du Chat : ce qui se crée sans rien écrire se fait dans le Chat ; le reste ouvre le Studio, où l'on règle. */
   function gesteDuFil(record, index, id) {
     if (['animate', 'upscale', 'interpolate'].includes(id)) return void creerDeLaPrise(record, index, id);
-    if (id === 'reangle') return moodix.turnInStudio(record, index);
+    if (id === 'reangle') return axolithe.turnInStudio(record, index);
     const prise = indexed(record, index);
-    moodix.inStudioOf(prise, () => (id === 'refilm' ? moodix.studioUI.refilm(prise) : moodix.studioUI.act(prise, id)));
+    axolithe.inStudioOf(prise, () => (id === 'refilm' ? axolithe.studioUI.refilm(prise) : axolithe.studioUI.act(prise, id)));
   }
   return {
     creationsPerdues, suivreCelleQuiSeFait, offerDetached, projectTakes, mayLead, garderLeResultat, gesteDuFil,

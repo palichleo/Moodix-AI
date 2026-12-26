@@ -68,7 +68,7 @@ test('(24/12) l’expérimentale choisie, arrêtée en route, se redemande telle
     await page.go.onclick();
     assert.deepEqual(page.bodies.map(corps => ({ ...corps })), [demandee]);
   }
-  // Moodix injoignable pendant l'installation : la même encore, pas la stable à sa place.
+  // Axolithe injoignable pendant l'installation : la même encore, pas la stable à sa place.
   let muet = false;
   const page = await line([{ state: 'downloading', step: 'Téléchargement…', received: 1, total: 2, tag: 'b13689' }], { refuse: route => route === 'llama' && (muet || !(muet = true)) });
   await page.follow();
@@ -93,7 +93,7 @@ test('while an installation of llama.cpp goes on, its button stays hidden', asyn
   assert.deepEqual(seen, [true, true, true, false]);
 });
 
-test('Moodix redémarré ou injoignable pendant l’installation : la ligne ne reste pas sur « Installation… », son bouton revient', async () => {
+test('Axolithe redémarré ou injoignable pendant l’installation : la ligne ne reste pas sur « Installation… », son bouton revient', async () => {
   const repartie = await line([{ state: 'downloading', step: 'Téléchargement…', received: 1, total: 2 }, { state: 'idle' }]);
   await repartie.follow();
   await new Promise(resolve => setImmediate(resolve));

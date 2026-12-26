@@ -194,7 +194,7 @@ test('(0.6.598) a take without a thumbnail has one made from its file off the pa
   assert.deepEqual(await Promise.all([tile, strip]), ['/media/thumbs/new', '/media/thumbs/new']);
   assert.equal(clips.length, 1);
   assert.deepEqual([clips[0].source, clips[0].time], [clip.outputs[0].originalUrl + '#t=0.1', 0.4]);
-  // Never for a take that has one, a sound, an object in 3D, nor one not made by Moodix.
+  // Never for a take that has one, a sound, an object in 3D, nor one not made by Axolithe.
   for (const other of [
     record('d1111111-1111-4111-8111-111111111112', { outputs: [{ originalUrl: '/x', thumbUrl: '/t' }] }),
     record('d1111111-1111-4111-8111-111111111113', { mediaType: 'audio' }),

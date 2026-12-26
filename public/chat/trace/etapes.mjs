@@ -1,5 +1,5 @@
 /**
- * Les étapes d'un tour de Moodix (il pense, lit, cherche, écrit, lance, crée, attend) : ce que le serveur en garde, et
+ * Les étapes d'un tour d'Axolithe (il pense, lit, cherche, écrit, lance, crée, attend) : ce que le serveur en garde, et
  * comment chacune se dit sur une ligne. Rien ici ne touche la page : `trace.mjs` dessine.
  *
  * Elles viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
@@ -37,7 +37,7 @@ const REGARDE = ['Regarde', 'Regardé', 'Regarder'],
 const IMAGE = /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i;
 /** Le signe d'une étape qui n'a pas fait ce qu'elle devait, par son `issue` au serveur. */
 const SIGNES = { refuse: 'refuse', echec: 'rate', delai: 'rate', arrete: 'arrete' };
-/** Ce que Moodix attend quand ce n'est pas vous : seules ces attentes ont leur ligne, une fois finies. */
+/** Ce qu'Axolithe attend quand ce n'est pas vous : seules ces attentes ont leur ligne, une fois finies. */
 const PAS_VOUS = ['son tour', 'la fin de la création'];
 
 export const estConnu = genre => Object.hasOwn(GENRES, genre ?? '');
@@ -139,7 +139,7 @@ export function regroupees(etapes) {
   }
   return groupes;
 }
-/** Moodix attend-il votre accord, ou votre réponse ? */
+/** Axolithe attend-il votre accord, ou votre réponse ? */
 export const vousAttend = etape => etape?.genre === 'attend' && Boolean(etape.accord || etape.reponse);
 /** Une ligne dans la trace ? Votre accord et votre réponse n'en laissent pas : la frise dit le temps qu'ils ont pris. */
 /**
@@ -155,7 +155,7 @@ const ENTIER = /^(?:[a-z]:[\\/]|\\\\|\/)\S/i;
 /** Au-delà, un chemin d'ailleurs perd son milieu : on lit son disque et sa fin. */
 const CHEMIN_MAX = 44;
 /**
- * Un fichier tel qu'il se lit : depuis le dossier où Moodix travaille quand il est dedans (`css/style.css`) ; ailleurs, son
+ * Un fichier tel qu'il se lit : depuis le dossier où Axolithe travaille quand il est dedans (`css/style.css`) ; ailleurs, son
  * chemin, sans son milieu s'il est long (`C:\…\clients\tarifs.txt`). Son nom se voit toujours.
  */
 export function cheminDit(chemin, dossier = '') {
@@ -288,7 +288,7 @@ export function bulle(etape) {
   return [verbe, etape.genre === 'pense' ? '' : vise, etape.genre === 'retient' ? '' : bout, motifDit(etape)].filter(Boolean).join(' · ');
 }
 
-/** Les messages de Moodix du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */
+/** Les messages d'Axolithe du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */
 export function messagesDuTour(messages, depuis) {
   const siens = [];
   for (let rang = depuis; rang < messages.length; rang++) {

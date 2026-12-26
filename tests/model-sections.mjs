@@ -106,9 +106,9 @@ test('MiniMax H3 holds its versions here, the one to download, and pi H3: each w
   );
 });
 
-test('both versions here: the one Moodix ships first, the other one to take, greyed until it is (0.6.481)', () => {
+test('both versions here: the one Axolithe ships first, the other one to take, greyed until it is (0.6.481)', () => {
   const workflows = [record('mm', { customized: true }), record('pi', { pipeline: 'pi_h3', enabled: false })],
-    // The server sends the one used first: the section keeps its order, the one Moodix ships first.
+    // The server sends the one used first: the section keeps its order, the one Axolithe ships first.
     versions = [
       version('De base', FL2VA, { used: true, parameters: { steps: 20 } }),
       version('Omni', OMNI, { source: 'provided', parameters: { steps: 8 } }),
@@ -122,7 +122,7 @@ test('both versions here: the one Moodix ships first, the other one to take, gre
     ['De base', 'MiniMax H3 · De base', 'used', 'ready', true, 'INT8 · 20 étapes'],
     ['Cinema', 'MiniMax H3 · Cinema', 'convert', 'convert', false, 'GGUF Q8'],
     ['Essai', 'MiniMax H3 · Essai', 'refused', 'refused', false, 'W4A8'],
-    // Not offered to Moodix AI: its own switch says it; the line of before said it under its description.
+    // Not offered to Axolithe: its own switch says it; the line of before said it under its description.
     ['pi H3', 'pi H3', 'workflow', 'off', true, '4 étapes'],
   ]);
   assert.deepEqual(
@@ -136,7 +136,7 @@ test('both versions here: the one Moodix ships first, the other one to take, gre
     ],
   );
   assert.equal(parts[0].version.path, 'D:\\models\\' + OMNI);
-  // (0.6.508) « Proposé à Moodix AI » of a version that is not the one used is its own: as the server says it
+  // (0.6.508) « Proposé à Axolithe » of a version that is not the one used is its own: as the server says it
   // (offered, when it says nothing). The others have none of their own.
   assert.deepEqual(
     parts.map(part => part.offered),

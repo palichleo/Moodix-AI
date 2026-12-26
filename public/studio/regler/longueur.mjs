@@ -52,7 +52,7 @@ export function longueur(studio) {
         eteint: locked() ? whyNot() || BUSY_HERE : '',
         classe: 'studio-span-time studio-duration',
       });
-    // (Elle porte la lumière d'une durée réglée par Moodix AI.)
+    // (Elle porte la lumière d'une durée réglée par Axolithe.)
     return aiTarget(time, 'duration');
   }
   /**

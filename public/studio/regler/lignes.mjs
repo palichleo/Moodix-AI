@@ -96,7 +96,7 @@ export function lignes(studio) {
     return wrapper;
   }
   /**
-   * The rare settings, under « ··· » (moodix-design.md 10, 20, 28): the seed (a field, empty for
+   * The rare settings, under « ··· » (axolithe-design.md 10, 20, 28): the seed (a field, empty for
    * one drawn at each creation, and a die), then the workflow's own settings; one line each.
    * (0.6.205, captures 99 and 109) Not those that are set with one piece alone (pieceOf): `piece`, a
    * role, gives the lines of that piece for its window, without the seed.

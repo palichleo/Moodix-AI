@@ -1,5 +1,5 @@
 /**
- * Un modèle ou un fichier qui manque à une création : ce que Moodix en dit, sous les mots de sa réponse, et de quoi le télécharger
+ * Un modèle ou un fichier qui manque à une création : ce qu'Axolithe en dit, sous les mots de sa réponse, et de quoi le télécharger
  * (missing-file.mjs). Le fichier là, la demande repart.
  */
 import { noeud } from '../../composants/noeud.mjs';
@@ -20,13 +20,13 @@ const MISSING_FOR = {
   interpolate: 'Pour rendre la vidéo plus fluide',
 };
 
-export function modelesManquants(moodix) {
+export function modelesManquants(axolithe) {
   const {
     $, state, api, notice, scrollToBottom, busyHere, asideAtStake, takeBack, renderAttachments, updateControls, openSettings,
     openCloudLit,
-  } = moodix;
+  } = axolithe;
   /**
-   * A request whose workflow lacks a file (etats-maquette.md, 53): the sentence of Moodix (written by
+   * A request whose workflow lacks a file (etats-maquette.md, 53): the sentence of Axolithe (written by
    * the application, which knows the file), then the card that downloads it. The file there, the
    * same message is sent again, if it is still the last one of this conversation and nothing runs.
    */
@@ -37,7 +37,7 @@ export function modelesManquants(moodix) {
     // user may have left meanwhile, said « Ouvrez la conversation de cette demande » back in it.)
     const many = request.missing.files.length > 1,
       // (0.6.479) Its files all here on a new installation: the engine of generation alone is missing.
-      lacks = request.missing.files.length ? (many ? 'des fichiers' : 'un fichier') : 'le moteur de génération de Moodix',
+      lacks = request.missing.files.length ? (many ? 'des fichiers' : 'un fichier') : 'le moteur de génération d’Axolithe',
       sentence =
         `${MISSING_FOR[request.tool] ?? 'Pour cette création'}, il me faut ${request.workflowName}, et il lui manque ` +
         `${lacks}. Dès qu’${many ? 'ils sont' : 'il est'} là, je reprends votre demande.`,

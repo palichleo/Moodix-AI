@@ -1,5 +1,5 @@
 /**
- * Le menu du modèle (public/model-choice.mjs ; maquette « Moodix 2 », MdMenus et MdModelMenu, corrigée par Léo le
+ * Le menu du modèle (public/model-choice.mjs ; maquette « Axolithe 2 », MdMenus et MdModelMenu, corrigée par Léo le
  * 20/12) : une seule fenêtre, RÉCENTS, LOCAL, GRATUIT, CLOUD, un service ouvert dans la même fenêtre, les niveaux en
  * pied, le fondu seulement quand il reste des modèles plus bas.
  */
@@ -314,7 +314,7 @@ test('une seule fenêtre : RÉCENTS (celui en usage d’abord), SUR CET ORDINATE
   seul.ids['model-choice'].onclick();
   await settled();
   assert.ok(!seul.texts().includes('Gratuit'));
-  assert.deepEqual(seul.texts().slice(-2), ['Cloud', 'Aucun service connecté : Paramètres › Moodix AI.']);
+  assert.deepEqual(seul.texts().slice(-2), ['Cloud', 'Aucun service connecté : Paramètres › Axolithe.']);
 });
 
 test('(Léo le 23/12) un LLM trouvé dans un dossier est dans la liste, comme dans les Paramètres ; choisi, il est gardé puis pris', async () => {

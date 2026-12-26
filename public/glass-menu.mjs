@@ -88,7 +88,7 @@ function enhance(select, view) {
   menu.className = 'glass-menu';
   menu.setAttribute('role', 'listbox');
   menu.hidden = true;
-  // Its name, its tip and what the pointer of Moodix AI aims at go to the button: the list is unseen.
+  // Its name, its tip and what the pointer of Axolithe aims at go to the button: the list is unseen.
   const label = select.getAttribute('aria-label') || (select.id && page.querySelector(`label[for="${select.id}"]`)?.textContent) || '';
   if (label) face.setAttribute('aria-label', label.trim());
   // Its tip, now and whenever the page sets it again (the name of a LoRA follows its list in the
@@ -163,7 +163,7 @@ function enhance(select, view) {
         item.setAttribute('role', 'option');
         item.setAttribute('aria-selected', String(option.selected));
         item.textContent = option.textContent;
-        // What the page says of this choice (`data-note`: « proposé » in a card, the one Moodix
+        // What the page says of this choice (`data-note`: « proposé » in a card, the one Axolithe
         // proposed), after its name and quieter; a screen reader says it with the name.
         const note = option.dataset.note;
         if (note) {

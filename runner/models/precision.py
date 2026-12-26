@@ -125,7 +125,7 @@ class Notes:
             if bool((factor != 1).any()):
                 raise ValueError(
                     f'Ce fichier met à l’échelle ce que lisent ses couches (échelle d’entrée de {stem}), '
-                    'ce que Moodix ne lit pas : choisissez une autre version de ce modèle.'
+                    'ce qu'Axolithe ne lit pas : choisissez une autre version de ce modèle.'
                 )
         if not integers:
             return 0

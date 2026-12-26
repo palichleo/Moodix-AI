@@ -1,9 +1,9 @@
 /**
- * Où l'on en est dans une maquette, gardé d'une version à la suivante et quand la page de Moodix se relance. L'écran choisi
+ * Où l'on en est dans une maquette, gardé d'une version à la suivante et quand la page d'Axolithe se relance. L'écran choisi
  * vaut pour toutes les versions du même fichier ; le reste (sa page, ce qui a défilé, ce qui y est écrit, son code ouvert), tant
  * que la vue reste ouverte.
  */
-const CLE = 'moodix.maquette';
+const CLE = 'axolithe.maquette';
 
 const cleDe = ({ conversationId, maquette }) => `${conversationId}|${maquette.chemin}`;
 

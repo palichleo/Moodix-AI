@@ -16,7 +16,7 @@
 .programmes[hidden] {
   display: none;
 }
-/* L'ascenseur (8 px, moodix.css) prend la place de la marge : les carrés restent à la même place. */
+/* L'ascenseur (8 px, axolithe.css) prend la place de la marge : les carrés restent à la même place. */
 .programmes:has(> :nth-child(4)) {
   padding-right: 0;
   scrollbar-gutter: stable;

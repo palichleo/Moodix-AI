@@ -331,7 +331,7 @@ export function cadreDuFormat({ onPick, onFormat, onVise, view = globalThis }) {
       const actif = document.activeElement,
         avait = actif && element.contains?.(actif) ? actif : null,
         contour = Boolean(avait?.matches?.(':focus-visible'));
-      // (La lumière de Moodix AI posée la dernière fois : l'hôte la remet si elle y est encore.)
+      // (La lumière d'Axolithe posée la dernière fois : l'hôte la remet si elle y est encore.)
       delete face.dataset.aiLit;
       if (ouvert && (!modele || modele.held)) close();
       peindre();

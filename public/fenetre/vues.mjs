@@ -11,12 +11,12 @@ const TABS = { chat: 'chat-open', studio: 'studio-open', library: 'library-open'
 const VIEW_OUT = 120,
   VIEW_IN = 200;
 
-export function vues(moodix) {
+export function vues(axolithe) {
   const {
     $, state, notice, requestSettingsClose, updateControls, dejaGardee, workIn, persistConversation, sayInput, mayLead,
     newConversation, loadConversation, screensDone, scrollToBottom,
-  } = moodix;
-  /** Moodix se met à jour, s'arrête, ou lit une conversation : on ne change pas de lieu. */
+  } = axolithe;
+  /** Axolithe se met à jour, s'arrête, ou lit une conversation : on ne change pas de lieu. */
   const occupee = () => state.updating || state.closingApp || state.loadingHistory;
   /**
    * The library (the Pellicule since 0.6.0), a page of its own outside a conversation: every creation,
@@ -25,7 +25,7 @@ export function vues(moodix) {
    */
   function showLibrary({ project, signal = false } = {}) {
     state.studioAsked = null;
-    // Not held by a work of Moodix or of the Studio (0.6.81): it goes on, the miniature shows it.
+    // Not held by a work of Axolithe or of the Studio (0.6.81): it goes on, the miniature shows it.
     const blocked = () =>
       state.projectWorking ||
       state.preparing ||
@@ -45,7 +45,7 @@ export function vues(moodix) {
         // Saved first, unless a generation runs and nothing new waits in it (saveBeforeLeaving, 0.6.82):
         // the server keeps saves for its end, and the Pellicule did not open during one.
         const held = dejaGardee() || (state.status?.toolJob && (!state.historyDirty || workIn(state.conversationId)));
-        if (!(await moodix.assetsUI.flush()) || !(held || (await persistConversation()))) return;
+        if (!(await axolithe.assetsUI.flush()) || !(held || (await persistConversation()))) return;
         await switchView('library', () => {
           // (0.6.841, Léo le 05/12) The small window open over the Studio stays open over the Archives, where it was
           // (hostChat): it was folded on the way. From the Chat, there is none.
@@ -56,14 +56,14 @@ export function vues(moodix) {
           // (0.6.907) Whose image each take is: read again as its tiles are drawn (castOfTake).
           state.castRead?.clear();
           state.libraryProject = project ?? state.libraryProject ?? 'all';
-          moodix.projectUI.render();
+          axolithe.projectUI.render();
           // (0.6.620) Nothing is clicked in the Archives as one arrives (the take looked at in the Studio is no longer on
           // screen). (0.6.811, Léo le 05/12) Its picture follows all the same, under a grey veil: it was the microphone
           // alone, the take forgotten (chat/ailleurs.mjs, sayLook). A take opened here becomes the one looked at, as before.
           state.corner?.screen();
           // (The words of the small window, kept open, are those of this page.)
           sayInput();
-          void moodix.libraryUI.show({ project, signal });
+          void axolithe.libraryUI.show({ project, signal });
         });
       } catch (error) {
         notice(error.message);
@@ -95,13 +95,13 @@ export function vues(moodix) {
   function showBobine() {
     if (occupee()) return;
     state.studioAsked = null;
-    moodix.studioUI.lookAtBobine();
+    axolithe.studioUI.lookAtBobine();
     showStudio();
   }
   /** (0.6.154) A bobine of the Archives opened again in the Bobine (the Studio since 0.6.600); the page stays in its project. */
   function openBobine(id) {
     if (occupee()) return;
-    moodix.studioUI.bobine().wanted(id);
+    axolithe.studioUI.bobine().wanted(id);
     showBobine();
   }
   /**
@@ -110,7 +110,7 @@ export function vues(moodix) {
    */
   function bobineFromArchives(records) {
     if (!records.length || occupee()) return;
-    moodix.studioUI.bobine().bring(records);
+    axolithe.studioUI.bobine().bring(records);
     showBobine();
   }
   function tabLine(kind = state.view || 'chat') {
@@ -214,14 +214,14 @@ export function vues(moodix) {
     const coming = state.view !== 'studio';
     return switchView('studio', () => {
       state.view = 'studio';
-      moodix.projectUI.render();
+      axolithe.projectUI.render();
       updateControls();
       // (0.6.841) The words of the small window, kept open from the Archives, are those of the Studio.
       if (coming) sayInput();
       if (!coming) return;
       // (0.6.600) The bobine under the Studio, its desk drawn in the page.
-      $('bobine-body').replaceChildren(moodix.studioUI.bobine().desk());
-      void moodix.studioUI.open().catch(error => notice(error.message));
+      $('bobine-body').replaceChildren(axolithe.studioUI.bobine().desk());
+      void axolithe.studioUI.open().catch(error => notice(error.message));
     });
   }
   function showStudio() {
@@ -246,7 +246,7 @@ export function vues(moodix) {
       void switchView('chat', () => {
         state.view = 'chat';
         delete document.body.dataset.chat;
-        moodix.projectUI.render();
+        axolithe.projectUI.render();
         updateControls();
         // Back on its last lines at once: the chat grows back from the last answer, not from its top.
         state.stickToBottom = true;
@@ -262,14 +262,14 @@ export function vues(moodix) {
    */
   function goTo(kind, open) {
     state.placeAsked = null;
-    if (!moodix.projectUI.held()) return open();
+    if (!axolithe.projectUI.held()) return open();
     state.placeAsked = { kind, open };
     tabLine(kind);
   }
   /** The place pressed meanwhile, once nothing holds the page (updateControls) and what held it is done. */
   function goAsked() {
     const asked = state.placeAsked;
-    if (moodix.projectUI.held()) return;
+    if (axolithe.projectUI.held()) return;
     state.placeAsked = null;
     queueMicrotask(() => {
       tabLine();
@@ -285,7 +285,7 @@ export function vues(moodix) {
    * Pellicule).
    */
   function goHome(chosen = null) {
-    // (Not while Moodix AI sets the Studio on screen, 2 to 3 s: its places wait for it, 0.6.81.)
+    // (Not while Axolithe sets the Studio on screen, 2 to 3 s: its places wait for it, 0.6.81.)
     if (occupee() || state.studio?.settingUp?.()) return;
     requestSettingsClose(async () => {
       const project =
@@ -297,7 +297,7 @@ export function vues(moodix) {
       await switchView('chat', () => {
         state.view = 'chat';
         delete document.body.dataset.chat;
-        moodix.projectUI.render();
+        axolithe.projectUI.render();
         updateControls();
       });
       await newConversation(project);

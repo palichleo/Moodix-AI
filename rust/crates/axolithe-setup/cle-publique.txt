@@ -1,0 +1,4 @@
+# Les clés publiques qui signent les manifestes des canaux d'Axolithe (Ed25519, 64 caractères hexadécimaux),
+# une par ligne. Aucune tant que la clé n'a pas été créée : les mises à jour sont alors refusées, en clair.
+# La créer et la garder : rust/outils/CLES.md.
+f124a124a04a9358d0f77bcebdaa09b840a9a780d5060c03c35e3f923e1c4a6c

@@ -59,7 +59,7 @@ export function setupPlan(b) {
     if (id === 'plans') {
       piece.onpointerenter = () => b.linked(item.id, true);
       piece.onpointerleave = () => b.linked(item.id, false);
-      // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
+      // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Axolithe, as in the Studio.
       if (b.aiLit(item.id)) piece.dataset.aiLit = 'take';
     }
     if (picture) piece.style.backgroundImage = `url("${picture}")`;

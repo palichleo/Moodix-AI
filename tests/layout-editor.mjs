@@ -218,8 +218,8 @@ test('the window of a box goes beside it, never on it nor on « Générer » whe
 });
 
 test('what is said above the buttons stays in sight as « Générer » does: a model not here, a failure', () => {
-  // As the page measured it at 1280 × 720 (MOSS Image not on this computer, box 2 chosen): « Télécharger » and Moodix
-  // AI (`group`), the line above them as wide as the screen (`line`), « MOSS Image n’est pas sur cet ordinateur. »
+  // As the page measured it at 1280 × 720 (MOSS Image not on this computer, box 2 chosen): « Télécharger » and Axolithe
+  // (`group`), the line above them as wide as the screen (`line`), « MOSS Image n’est pas sur cet ordinateur. »
   // centred in it (`words`).
   const group = { left: 478.47, top: 464.5, right: 833.53, bottom: 510.5 },
     line = { left: 359, top: 437.5, right: 953, bottom: 456.5, width: 594 },
@@ -487,7 +487,7 @@ test('what goes to the model: the layout at the size made, never what the server
   const said = page.shown.piece.find('studio-boxes-said').map(line => [line.attributes.role, line.textContent]);
   assert.equal(said.length, 1);
   assert.match(said[0][1], /^Avec le prompt, les boîtes font 8.\d{3} caractères : MOSS Image en lit 8.000 au plus\./);
-  // Under a proposal of Moodix AI, its boxes are its own: they grey nothing, they cannot be changed here.
+  // Under a proposal of Axolithe, its boxes are its own: they grey nothing, they cannot be changed here.
   state.proposed = true;
   assert.equal(editor.reason(MOSS), '');
   page.draw();

@@ -1,9 +1,9 @@
 /**
- * (0.6.656) What the lines of « Vos LLM » say (Paramètres › Moodix AI), apart from the page so that it is tested
+ * (0.6.656) What the lines of « Vos LLM » say (Paramètres › Axolithe), apart from the page so that it is tested
  * alone: the mono line under the name of a LLM, its badge, and the pages of a list longer than its room.
  */
 
-/** « 20,1 Go »: bytes as the rest of Moodix says them (1 Go = 1024³ bytes). */
+/** « 20,1 Go »: bytes as the rest of Axolithe says them (1 Go = 1024³ bytes). */
 export function gigabytes(bytes) {
   const value = Number(bytes) || 0;
   if (value >= 1024 ** 3) return (value / 1024 ** 3).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Go';
@@ -21,7 +21,7 @@ export function localLine(item, facts) {
 
 /**
  * LOCAL or CLOUD for a server at an address: LOCAL when it is this computer or the network of the house, as the
- * server decides it (moodix-distants/connexions.rs, of which this is a copy).
+ * server decides it (axolithe-distants/connexions.rs, of which this is a copy).
  */
 export function addressBadge(url) {
   let name = '';
@@ -41,7 +41,7 @@ export function addressBadge(url) {
   return near ? 'LOCAL' : 'CLOUD';
 }
 
-/** The three ways the computing of a LLM is said, `automatic` when Moodix places it itself (Qwen4, Inkling 2). */
+/** The three ways the computing of a LLM is said, `automatic` when Axolithe places it itself (Qwen4, Inkling 2). */
 export function computeNames(automatic) {
   return {
     999: automatic ? 'Carte graphique (automatique)' : 'Carte graphique · tout',

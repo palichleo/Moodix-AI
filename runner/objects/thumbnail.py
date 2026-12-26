@@ -1,4 +1,4 @@
-"""The picture of a 3D object, seen from three quarters and a little above (written for Moodix, 30/11/2026).
+"""The picture of a 3D object, seen from three quarters and a little above (written for Axolithe, 30/11/2026).
 
 A small rasteriser in PyTorch, on the processor: the triangles are drawn into a depth buffer (one key per pixel,
 the depth then the face, kept by `scatter_reduce` « amin »), coloured by their vertices with a simple light. The

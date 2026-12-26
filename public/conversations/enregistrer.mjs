@@ -9,19 +9,19 @@ import { closedCalls, STUDIO_LINE } from '../transcript.mjs';
 import { untitled } from './registre.mjs';
 
 /** The conversation open last, kept by the browser: its project is the one of the next launch. */
-export const LAST_CONVERSATION = 'moodix.lastConversation';
+export const LAST_CONVERSATION = 'axolithe.lastConversation';
 
-export function enregistrement(moodix) {
+export function enregistrement(axolithe) {
   const {
     $, state, api, notice, tourVivant, asideOf, updateControls, holderOf, turnOf, workIn, keepDraft, shownHere, answering,
     renderAttachments, noterRevision,
-  } = moodix;
+  } = axolithe;
   let historyWrite = Promise.resolve();
   /** La fin de ce que l'historique est en train d'écrire. */
   const historiqueEcrit = () => historyWrite;
   /** What the bar says of the projects and the conversations, the panel open included (project-navigation.mjs). */
   function renderHistory() {
-    moodix.projectUI.render();
+    axolithe.projectUI.render();
   }
   /** `unnamed`: only while the conversation has no name yet (it is named once, by its first message). */
   function setConversationTitle(title, { unnamed = false } = {}) {
@@ -31,7 +31,7 @@ export function enregistrement(moodix) {
   }
   /**
    * The name of the conversation in four words at most, asked to the chat model once it has answered
-   * (POST /api/history/title, moodix-agent/passages/titre.rs): the picture it opened on described, or its
+   * (POST /api/history/title, axolithe-agent/passages/titre.rs): the picture it opened on described, or its
    * first words summed up. Asked at the end of its first three turns at most, until the model is free
    * to answer; the name made of the first message stays meanwhile, and whenever it cannot.
    * Named after the first of its three first messages that gives something to name it from (the
@@ -70,7 +70,7 @@ export function enregistrement(moodix) {
       if (aside) aside.title = named.title;
       // Its name in the bar, the panel open says it too (projectUI.render: what is typed in it stays).
       if (state.conversationId === named.id) $('conversation-title').textContent = named.title;
-      moodix.projectUI.render();
+      axolithe.projectUI.render();
     } catch {
       // The name made of the first message stays.
     }
@@ -106,7 +106,7 @@ export function enregistrement(moodix) {
   }
   function rememberConversation(id) {
     // Une maquette ouverte vit avec la sienne.
-    moodix.assetsUI.quitterLaMaquette(id);
+    axolithe.assetsUI.quitterLaMaquette(id);
     try {
       if (id) localStorage.setItem(LAST_CONVERSATION, id);
       else localStorage.removeItem(LAST_CONVERSATION);
@@ -179,7 +179,7 @@ export function enregistrement(moodix) {
         if (conversation.projectId && conversation.projectId !== projectId && now.projectId === projectId) {
           now.projectId = conversation.projectId;
           if (now === state) state.studio?.conversationChanged?.({ moved: true });
-          void moodix.projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
+          void axolithe.projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
         }
         if (now.conversationId === id && (!now.archiveSnapshot || now.archiveSnapshot === snapshot)) now.historyDirty = false;
         // The bar says the name the history keeps (the one given by the user, else its first message).
@@ -201,7 +201,7 @@ export function enregistrement(moodix) {
         return false;
       } finally {
         state.savingHistory = false;
-        moodix.projectUI.sync();
+        axolithe.projectUI.sync();
       }
     });
     return historyWrite;
@@ -226,7 +226,7 @@ export function enregistrement(moodix) {
     const aside = asideOf(id);
     if (aside) {
       keepDraft({ id, projectId: aside.projectId, ...aside.draft });
-      moodix.dropAside(id);
+      axolithe.dropAside(id);
     }
     if (!shownHere(id)) {
       if (dit) notice('Cette conversation a changé dans un autre onglet : ce que cet onglet y a fait n’a pas été enregistré. Rouvrez-la pour voir sa dernière version.');
@@ -262,8 +262,8 @@ export function enregistrement(moodix) {
       state.archiveSnapshot = { messages: record.messages, incomplete: record.incomplete };
       state.historyDirty = false;
       noterGardee(id, state.archiveSnapshot, state.conversationInstructions, state.projectId);
-      const views = moodix.rerender(id, { live });
-      if (live) void moodix.followServerTurn(id, live, views);
+      const views = axolithe.rerender(id, { live });
+      if (live) void axolithe.followServerTurn(id, live, views);
       setConversationTitle(record.title);
       if (dit)
         notice(
@@ -271,8 +271,8 @@ export function enregistrement(moodix) {
             (written ? ' Ce que vous écriviez est resté dans la zone de saisie.' : ''),
         );
       // As when it is opened: the takes of this tab that the copy of the other no longer names, said with « Les remettre ».
-      void moodix.suivreCelleQuiSeFait(id);
-      void moodix.offerDetached(id);
+      void axolithe.suivreCelleQuiSeFait(id);
+      void axolithe.offerDetached(id);
     } catch (error) {
       if (dit) notice(error.message);
     }
@@ -292,7 +292,7 @@ export function enregistrement(moodix) {
   function redessiner(id) {
     const aside = asideOf(id);
     if (aside) aside.redraw = true;
-    else if (state.conversationId === id) moodix.rerender(id);
+    else if (state.conversationId === id) axolithe.rerender(id);
   }
   /**
    * Le serveur a écrit une création dans la conversation `id`, à sa révision `revision` : `ajoutes`, celle qu'on a lancée à la

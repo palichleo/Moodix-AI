@@ -11,7 +11,7 @@ const deferred = () => {
   });
   return { promise, resolve, reject };
 };
-/** A part that keeps one value: `shown` is what the page shows, `kept` what Moodix holds. */
+/** A part that keeps one value: `shown` is what the page shows, `kept` what Axolithe holds. */
 function part(queue, name, { gate = null, refuse = null } = {}) {
   const mine = { shown: 'a', kept: 'a', saves: [], reverted: 0, gate, refuse };
   queue.part(name, {

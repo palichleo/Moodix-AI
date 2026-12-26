@@ -194,7 +194,7 @@
   text-decoration: line-through;
 }
 
-/* Ce que fait Moodix, quand rien d'autre ne le dit. Quand la place manque, elle cède toute la sienne avant le dossier et
+/* Ce que fait Axolithe, quand rien d'autre ne le dit. Quand la place manque, elle cède toute la sienne avant le dossier et
    le modèle. */
 .compose-state {
   flex: 0 1000000 auto;

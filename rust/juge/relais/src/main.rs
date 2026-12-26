@@ -13,7 +13,7 @@ use serde::Deserialize;
 struct Relais {
     node: PathBuf,
     script: PathBuf,
-    /// Où le faux moteur garde ce qu'il reçoit (`MOODIX_FAUX_JOURNAL`).
+    /// Où le faux moteur garde ce qu'il reçoit (`AXOLITHE_FAUX_JOURNAL`).
     journal: Option<PathBuf>,
 }
 
@@ -35,7 +35,7 @@ fn main() -> ExitCode {
     let mut commande = Command::new(&relais.node);
     commande.arg(&relais.script).args(std::env::args_os().skip(1));
     if let Some(journal) = &relais.journal {
-        commande.env("MOODIX_FAUX_JOURNAL", journal);
+        commande.env("AXOLITHE_FAUX_JOURNAL", journal);
     }
     match commande.status() {
         Ok(fin) => ExitCode::from(fin.code().and_then(|code| u8::try_from(code).ok()).unwrap_or(1)),

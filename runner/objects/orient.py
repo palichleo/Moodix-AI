@@ -1,4 +1,4 @@
-"""The faces of a mesh all turned outwards (written for Moodix, 2/12/2026; numpy only).
+"""The faces of a mesh all turned outwards (written for Axolithe, 2/12/2026; numpy only).
 
 The mesh TRELLIS.2 extracts from its flexible dual grid (runner/trellis2/mesh.py) turns each quad by the axis of its
 edge alone: about half of its faces look inwards, and a viewer that draws one side only (the GLB is not

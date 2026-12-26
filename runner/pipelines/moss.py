@@ -68,7 +68,7 @@ def preflight(job, config):
     # ComfyUI also reads this encoder in files of 4-bit weights (« W4A8 »): this engine does not yet.
     if any(key.startswith(PREFIX) and key.endswith('.weight_codebook') for key in encoder):
         raise ValueError(
-            'Cet encodeur de texte est en 4 bits (W4A8), un format que Moodix ne lit pas encore : '
+            'Cet encodeur de texte est en 4 bits (W4A8), un format qu’Axolithe ne lit pas encore : '
             'choisissez l’encodeur INT8 de MOSS Image (mossImage_sft_txt_int8.safetensors).'
         )
     vae = header(job['components']['vae'])

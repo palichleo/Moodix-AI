@@ -1,4 +1,4 @@
-/** Les Autorisations de Paramètres › Moodix AI (public/autorisations.mjs ; maquette « Autorisations », 21/12). */
+/** Les Autorisations de Paramètres › Axolithe (public/autorisations.mjs ; maquette « Autorisations », 21/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -78,7 +78,7 @@ function tous(racine, classe) {
 }
 const texte = e => [e.textContent, ...e.children.map(texte)].filter(Boolean).join(' ');
 
-/** Les connexions de Moodix AI telles que GET /api/remote les donne (le fournisseur dit par le serveur). */
+/** Les connexions d'Axolithe telles que GET /api/remote les donne (le fournisseur dit par le serveur). */
 const REMOTE = {
   chatgpt: { connected: true },
   connections: [
@@ -130,7 +130,7 @@ test('un niveau jamais réglé est le défaut de la maquette ; réglé, il est g
   assert.equal(niveauAgent(claude, {}), 'toujours-demander');
   assert.equal(niveauAgent(claude, { claude: 'tout-autoriser' }), 'tout-autoriser');
   assert.equal(niveauAgent(claude, { claude: 'rien' }), 'toujours-demander');
-  // Les lignes grises disent ce que le code fait (rust/crates/moodix-boucle/src/accords.rs).
+  // Les lignes grises disent ce que le code fait (rust/crates/axolithe-boucle/src/accords.rs).
   assert.deepEqual(
     NIVEAUX_AGENT.map(n => [n.nom, n.aide]),
     [

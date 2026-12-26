@@ -8,7 +8,7 @@ const read = name => readFile(new URL('../public/' + name, import.meta.url), 'ut
 /** The guard run in a page of its own: what it hears, what it keeps, whether it loaded the page again. */
 async function page({ kept = null, storage = true } = {}) {
   const heard = [],
-    store = new Map(kept === null ? [] : [['moodix-boot-retry', kept]]),
+    store = new Map(kept === null ? [] : [['axolithe-boot-retry', kept]]),
     notice = { hidden: true },
     words = { textContent: '' },
     state = { reloads: 0, notice, words, store };
@@ -37,7 +37,7 @@ test('(0.6.565) a file of the program that does not come: the page loads again o
   // A first failure: marked, and the page loaded again; nothing said.
   const first = await page();
   first.fail(module);
-  assert.deepEqual([first.reloads, first.store.get('moodix-boot-retry'), first.notice.hidden], [1, '1', true]);
+  assert.deepEqual([first.reloads, first.store.get('axolithe-boot-retry'), first.notice.hidden], [1, '1', true]);
   // Heard once: the files that fail with it do not load the page again and again.
   first.fail(module);
   assert.equal(first.reloads, 1);
@@ -47,7 +47,7 @@ test('(0.6.565) a file of the program that does not come: the page loads again o
   assert.deepEqual([second.reloads, second.notice.hidden, second.words.textContent], [
     0,
     false,
-    'Moodix n’a pas pu se charger. Rechargez la page (F5).',
+    'Axolithe n’a pas pu se charger. Rechargez la page (F5).',
   ]);
   // Anything else that fails (a picture, a style, a script of another kind) is not its business.
   const other = await page();

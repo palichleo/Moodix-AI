@@ -1,4 +1,4 @@
-/** Les étapes d'une réponse de Moodix : ce que chacune dit sur sa ligne (etapes.mjs), et l'appel qui l'a faite (appels.mjs). */
+/** Les étapes d'une réponse d'Axolithe : ce que chacune dit sur sa ligne (etapes.mjs), et l'appel qui l'a faite (appels.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { appelsDuTour, argumentsLus, avecLeursAppels, tourGarde } from '../public/chat/trace/appels.mjs';
@@ -267,7 +267,7 @@ test('(23/12) la suite d’une création, commencée par sa note, a ses étapes 
     lu = (conversation, depuis) => [etapesDuTour(conversation, depuis).map(etape => etape.resume), appelsDuTour(conversation, depuis).map(appel => appel.id)];
   assert.deepEqual(lu(messages({ suite: true }), 1), [['meteo'], ['a']]);
   assert.deepEqual(lu(messages({ suite: true }), 3), [['ls'], ['b']]);
-  // Une autre note de Moodix ne coupe pas la réponse.
+  // Une autre note d'Axolithe ne coupe pas la réponse.
   assert.deepEqual(lu(messages({}), 1), [['meteo', 'ls'], ['a', 'b']]);
   assert.deepEqual(departDuBloc(messages({ suite: true })), { debut: 0, avant: 0, posees: 1 });
 });
@@ -290,7 +290,7 @@ test('les appels du tour, avec ce qu’ils ont rendu ; les arguments d’autres 
   );
   assert.deepEqual(
     appels.map(({ id, genre, resultat, image }) => [id, genre, resultat, Boolean(image)]),
-    // La commande close par Moodix lui-même n'a rien rendu ; une création n'est pas un appel d'agent.
+    // La commande close par Axolithe lui-même n'a rien rendu ; une création n'est pas un appel d'agent.
     [['a', 'commande', 'a.png', false], ['b', 'lit', 'Image.', true], ['c', 'commande', null, false]],
   );
 });
@@ -323,7 +323,7 @@ test('ce que le tour a laissé en route : la commande coupée est dite arrêtée
   // Arrêté pendant la première, la seconde n'a pas commencé.
   assert.equal(avecLeursAppels([{ genre: 'commande', ms: 5, resume: 'npm run build', issue: 'arrete' }], [fait('a', 'npm run build', 'Error: Command stopped by the user.'), fait('b', 'git push', null)]).length, 1);
   // Une conversation d'avant les étapes les tient toutes de ses appels ; refusée, elle le dit ; redemandée à l'identique,
-  // Moodix ne l'a pas faite.
+  // Axolithe ne l'a pas faite.
   const ancienne = avecLeursAppels(
     [],
     [

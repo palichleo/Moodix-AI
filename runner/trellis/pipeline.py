@@ -1,7 +1,7 @@
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050): trellis/pipelines/
 # trellis_image_to_3d.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix (30/11/2026): the steps of TrellisImageTo3DPipeline.run as functions given their networks
+# Changed for Axolithe (30/11/2026): the steps of TrellisImageTo3DPipeline.run as functions given their networks
 # (each network is loaded for its step and let go after it: runner/pipelines/trellis.py); the background is cut
 # beforehand by runner/objects/cutout.py (no rembg); the noise comes from a generator of its own on the
 # processor, seeded as torch.manual_seed seeded TRELLIS's (the same numbers); no torchvision; one object, a mesh

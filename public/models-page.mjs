@@ -68,8 +68,8 @@ export function lineOf(model, workflows, downloads) {
   if (job.state === 'running' && records.some(([, record]) => record.id === job.workflowId))
     return { ...line, state: 'downloading' };
   const lacking = records.filter(([, record]) => record.ready === false);
-  // What Moodix can fetch by itself: every workflow of the model that lacks a file it knows a source of.
-  // (0.6.270) Asked before « off »: a model not offered to Moodix AI is still downloaded from its line.
+  // What Axolithe can fetch by itself: every workflow of the model that lacks a file it knows a source of.
+  // (0.6.270) Asked before « off »: a model not offered to Axolithe is still downloaded from its line.
   // Asked after, Qwen-Image-Edit and Wan 2.2 Caméra, shipped off, could never be downloaded.
   const offers = lacking
     .map(([, record]) => [record, downloads?.offers?.[record.id]])
@@ -84,7 +84,7 @@ export function lineOf(model, workflows, downloads) {
         offers.reduce((sum, [, offer]) => sum + (offer.left ?? offer.bytes ?? 0), 0) +
         Math.max(0, ...offers.map(([, offer]) => Number(offer.engine?.bytes) || 0)),
     };
-  // « Proposé à Moodix AI » off (0.6.94): out of the tools of Moodix AI, never out of the Studio.
+  // « Proposé à Axolithe » off (0.6.94): out of the tools of Axolithe, never out of the Studio.
   const off = records.find(([, record]) => record.enabled === false)?.[1];
   if (off)
     return {
@@ -92,8 +92,8 @@ export function lineOf(model, workflows, downloads) {
       state: 'off',
       note:
         off.ready === false
-          ? 'Pas proposé à Moodix AI. ' + (off.unavailableReason || 'Indisponible.')
-          : 'Pas proposé à Moodix AI : il reste dans le Studio.',
+          ? 'Pas proposé à Axolithe. ' + (off.unavailableReason || 'Indisponible.')
+          : 'Pas proposé à Axolithe : il reste dans le Studio.',
     };
   if (!lacking.length) return { ...line, state: 'ready' };
   const [, record] = lacking[0],

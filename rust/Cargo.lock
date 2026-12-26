@@ -301,6 +301,410 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "axolithe"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-app",
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-server",
+ "axolithe-store",
+ "clap",
+ "tauri-winres",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "axolithe-agent"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-models",
+ "axolithe-store",
+ "base64 0.22.1",
+ "fancy-regex",
+ "hex",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-app"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "rusqlite",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tempfile",
+ "tracing",
+ "webview2-com",
+]
+
+[[package]]
+name = "axolithe-boucle"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-agent",
+ "axolithe-core",
+ "axolithe-create",
+ "axolithe-distants",
+ "axolithe-engines",
+ "axolithe-essais",
+ "axolithe-models",
+ "axolithe-outils",
+ "axolithe-store",
+ "futures-util",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-core"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-essais",
+ "fs4",
+ "keyring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "uuid",
+ "winapi-util",
+]
+
+[[package]]
+name = "axolithe-create"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-agent",
+ "axolithe-core",
+ "axolithe-engines",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-media",
+ "axolithe-models",
+ "axolithe-net",
+ "axolithe-store",
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "jiff 1.1.1",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-distants"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-agent",
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-net",
+ "axolithe-store",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-engines"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-models",
+ "axolithe-net",
+ "axum",
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-essais"
+version = "0.7.0-dev"
+dependencies = [
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "axolithe-juge-relais"
+version = "0.7.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "axolithe-livrer"
+version = "0.7.0-dev"
+
+[[package]]
+name = "axolithe-machine"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "base64 0.22.1",
+ "futures-util",
+ "libc",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axolithe-media"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-net",
+ "base64 0.22.1",
+ "jiff 1.1.1",
+ "lzma-rs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "axolithe-models"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-net",
+ "futures-util",
+ "hex",
+ "indexmap 2.15.0",
+ "rand 0.9.5",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-net"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "flate2",
+ "futures-util",
+ "hex",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "axolithe-outils"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-net",
+ "base64 0.22.1",
+ "dom_query",
+ "encoding_rs",
+ "flate2",
+ "futures-util",
+ "hex",
+ "jiff 1.1.1",
+ "pdf-inspector",
+ "quick-xml",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "axolithe-server"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-agent",
+ "axolithe-boucle",
+ "axolithe-core",
+ "axolithe-create",
+ "axolithe-distants",
+ "axolithe-engines",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-media",
+ "axolithe-models",
+ "axolithe-outils",
+ "axolithe-setup",
+ "axolithe-store",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "hex",
+ "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "axolithe-setup"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "axolithe-distants",
+ "axolithe-engines",
+ "axolithe-essais",
+ "axolithe-machine",
+ "axolithe-media",
+ "axolithe-models",
+ "axolithe-net",
+ "axolithe-store",
+ "clap",
+ "ed25519-dalek",
+ "embed-resource",
+ "hex",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo",
+ "tao",
+ "tauri-winres",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "winreg 0.55.0",
+ "wry",
+ "zip",
+]
+
+[[package]]
+name = "axolithe-store"
+version = "0.7.0-dev"
+dependencies = [
+ "axolithe-core",
+ "base64 0.22.1",
+ "hex",
+ "jiff 1.1.1",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2797,410 +3201,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "moodix"
-version = "0.7.0-dev"
-dependencies = [
- "clap",
- "moodix-app",
- "moodix-core",
- "moodix-essais",
- "moodix-machine",
- "moodix-server",
- "moodix-store",
- "tauri-winres",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "moodix-agent"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "fancy-regex",
- "hex",
- "moodix-core",
- "moodix-models",
- "moodix-store",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "unicode-normalization",
- "uuid",
-]
-
-[[package]]
-name = "moodix-app"
-version = "0.7.0-dev"
-dependencies = [
- "moodix-core",
- "moodix-essais",
- "moodix-machine",
- "rusqlite",
- "serde_json",
- "tauri",
- "tauri-build",
- "tempfile",
- "tracing",
- "webview2-com",
-]
-
-[[package]]
-name = "moodix-boucle"
-version = "0.7.0-dev"
-dependencies = [
- "futures-util",
- "moodix-agent",
- "moodix-core",
- "moodix-create",
- "moodix-distants",
- "moodix-engines",
- "moodix-essais",
- "moodix-models",
- "moodix-outils",
- "moodix-store",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "moodix-core"
-version = "0.7.0-dev"
-dependencies = [
- "fs4",
- "keyring",
- "moodix-essais",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "uuid",
- "winapi-util",
-]
-
-[[package]]
-name = "moodix-create"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "futures-util",
- "hex",
- "jiff 1.1.1",
- "moodix-agent",
- "moodix-core",
- "moodix-engines",
- "moodix-essais",
- "moodix-machine",
- "moodix-media",
- "moodix-models",
- "moodix-net",
- "moodix-store",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tracing",
- "unicode-normalization",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "moodix-distants"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-util",
- "moodix-agent",
- "moodix-core",
- "moodix-essais",
- "moodix-net",
- "moodix-store",
- "rand 0.9.5",
- "regex",
- "reqwest",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "time",
- "tokio",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "moodix-engines"
-version = "0.7.0-dev"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "futures-util",
- "hex",
- "moodix-core",
- "moodix-essais",
- "moodix-machine",
- "moodix-models",
- "moodix-net",
- "rand 0.9.5",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "time",
- "tokio",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "moodix-essais"
-version = "0.7.0-dev"
-dependencies = [
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "moodix-juge-relais"
-version = "0.7.0-dev"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "moodix-livrer"
-version = "0.7.0-dev"
-
-[[package]]
-name = "moodix-machine"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "futures-util",
- "libc",
- "moodix-core",
- "moodix-essais",
- "serde",
- "serde_json",
- "sysinfo",
- "tempfile",
- "tokio",
- "tracing",
- "url",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "moodix-media"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "jiff 1.1.1",
- "lzma-rs",
- "moodix-core",
- "moodix-essais",
- "moodix-machine",
- "moodix-net",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tar",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "moodix-models"
-version = "0.7.0-dev"
-dependencies = [
- "futures-util",
- "hex",
- "indexmap 2.15.0",
- "moodix-core",
- "moodix-essais",
- "moodix-machine",
- "moodix-net",
- "rand 0.9.5",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "moodix-net"
-version = "0.7.0-dev"
-dependencies = [
- "flate2",
- "futures-util",
- "hex",
- "moodix-core",
- "moodix-essais",
- "reqwest",
- "rustls",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "moodix-outils"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "dom_query",
- "encoding_rs",
- "flate2",
- "futures-util",
- "hex",
- "jiff 1.1.1",
- "moodix-core",
- "moodix-essais",
- "moodix-machine",
- "moodix-net",
- "pdf-inspector",
- "quick-xml",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tracing",
- "url",
- "zip",
-]
-
-[[package]]
-name = "moodix-server"
-version = "0.7.0-dev"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "bytes",
- "futures-util",
- "hex",
- "hmac 0.12.1",
- "http-body-util",
- "hyper",
- "hyper-util",
- "moodix-agent",
- "moodix-boucle",
- "moodix-core",
- "moodix-create",
- "moodix-distants",
- "moodix-engines",
- "moodix-essais",
- "moodix-machine",
- "moodix-media",
- "moodix-models",
- "moodix-outils",
- "moodix-setup",
- "moodix-store",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tokio-util",
- "tower",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "moodix-setup"
-version = "0.7.0-dev"
-dependencies = [
- "clap",
- "ed25519-dalek",
- "embed-resource",
- "hex",
- "moodix-core",
- "moodix-distants",
- "moodix-engines",
- "moodix-essais",
- "moodix-machine",
- "moodix-media",
- "moodix-models",
- "moodix-net",
- "moodix-store",
- "rand 0.9.5",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sysinfo",
- "tao",
- "tauri-winres",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
- "winreg 0.55.0",
- "wry",
- "zip",
-]
-
-[[package]]
-name = "moodix-store"
-version = "0.7.0-dev"
-dependencies = [
- "base64 0.22.1",
- "hex",
- "jiff 1.1.1",
- "moodix-core",
- "regex",
- "rusqlite",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tracing",
- "unicode-normalization",
- "uuid",
 ]
 
 [[package]]

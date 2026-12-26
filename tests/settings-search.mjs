@@ -53,7 +53,7 @@ function page() {
       el('section', { data: { settingsSection: 'Génération' } }, [
         el('div', { data: { settingsItem: '', settingsKeywords: 'génération images vidéo' } }, [
           toggle('Enrichissement intelligent'),
-          toggle('Faire regarder chaque vidéo par Moodix AI'),
+          toggle('Faire regarder chaque vidéo par Axolithe'),
           el('div', { cls: 'settings-row', hidden: true }, [el('span', { cls: 'settings-row-name', text: 'Caché par la page' })]),
         ]),
       ]),

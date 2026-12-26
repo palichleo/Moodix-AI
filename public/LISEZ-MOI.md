@@ -1,4 +1,4 @@
-# La page de Moodix : écrire un écran refait
+# La page d'Axolithe : écrire un écran refait
 
 La maquette validée commande. Une situation : `page/index.html?ecran=<nom>&seul=1` (`&fige=1` sans mouvement).
 
@@ -9,13 +9,13 @@ La maquette validée commande. Une situation : `page/index.html?ecran=<nom>&seul
 - `style/valeurs.css` : couleurs, trois polices, sept tailles, arrondis, durées. Aucune valeur en dur ailleurs.
 - `style/base.css` : ce que `.neuf` et `.ancien` font ; `.icone`, `.mono`, `.coupe`, `.defile`.
 - `composants/` : un composant, un `.css` et un `.mjs`. `vivant/` : ce qui bouge, et le fond.
-- `moodix.css` : la page elle-même (le fond, le cadre, le focus, les ascenseurs) et les couleurs des salles, dans la couche
+- `axolithe.css` : la page elle-même (le fond, le cadre, le focus, les ascenseurs) et les couleurs des salles, dans la couche
   `ancien`. On n'y ajoute rien : la règle d'un lieu va dans la feuille de ce lieu.
 - Un lieu a son dossier : `fenetre/`, `chat/`, `studio/`… (`<lieu>.css`, `<lieu>.mjs`, essais dans `tests/`).
 
 ## `.neuf` et `.ancien`
 
-`.neuf` sur la racine d'un endroit : tout ce qu'il contient oublie `moodix.css` d'un coup, sauf les dessins (svg) et ce qui est
+`.neuf` sur la racine d'un endroit : tout ce qu'il contient oublie `axolithe.css` d'un coup, sauf les dessins (svg) et ce qui est
 devant et derrière (`::before`, `::after`). `.ancien` sur un bloc, à l'intérieur, ne l'oublie pas : il n'en reste qu'un, la
 fiche d'un personnage dans la vue d'une prise (`prises/fiche.css`, reprise par `prises/personnage.css`). `.conversation` sur le chat : les arrondis deviennent 20 / 14 / 10 / 7 / 5 ; partout ailleurs,
 angles vifs (2 px). Utilisez `--r-bloc`, `--r-bouton`, `--r-petit`, `--r-code` : l'endroit décide.
@@ -65,7 +65,7 @@ avancer(astre, null, { lumiere: 'attend' });   // l'éclipse entière, qui couve
 
 Un seul moteur dessine tout, à l'écran seulement, et s'arrête quand rien ne vit ou que la fenêtre est cachée. Retirez
 l'élément : il est oublié. Sans WebGL ou avec « moins d'animations », une image fixe. Une forme de plus : `vivant/formes.mjs`.
-La couronne a son dessin à elle, `vivant/eclipse.mjs`, le même dans l'installateur (`moodix-setup/interface/couronne.mjs`).
+La couronne a son dessin à elle, `vivant/eclipse.mjs`, le même dans l'installateur (`axolithe-setup/interface/couronne.mjs`).
 Rien d'autre n'ouvre un WebGL, sauf le fond et le plateau 3D. Le fond suit la page tout seul (`vivant/fond.mjs`).
 
 ## Les parties de la page
@@ -75,18 +75,18 @@ par module, 400 lignes au plus : `conversations/`, `chat/fil/`, `chat/saisie/`, 
 l'une après l'autre, chacune après celles dont elle se sert ; il ne garde que l'état et le branchement.
 
 ```js
-export function corbeille(moodix) {
-  const { $, state, api, notice } = moodix;      // ce qu'elle reçoit des parties posées avant elle
-  async function putInBin(target) { … moodix.libraryUI.refresh(); }   // `moodix.nom` : ce qui n'existe qu'après elle
+export function corbeille(axolithe) {
+  const { $, state, api, notice } = axolithe;      // ce qu'elle reçoit des parties posées avant elle
+  async function putInBin(target) { … axolithe.libraryUI.refresh(); }   // `axolithe.nom` : ce qui n'existe qu'après elle
   return { putInBin };                           // ce qu'elle rend aux autres
 }
 ```
 
 Ce qui n'a besoin de rien de la page est exporté tel quel, à côté. Un essai donne à une partie ce qu'elle reçoit
-(`assembler`, `tests/fixtures/moodix.mjs`) ; il ne lit jamais son texte. `tests/parties.mjs` : rien n'est demandé qui n'existe pas.
+(`assembler`, `tests/fixtures/axolithe.mjs`) ; il ne lit jamais son texte. `tests/parties.mjs` : rien n'est demandé qui n'existe pas.
 
 Le Studio est rangé de la même manière : `studio.mjs` pose ses parties (`studio/`, un dossier par domaine : `ecran/`, `saisie/`,
-`regler/`, `camera/`, `suite/`, `creation/`, `prises/`, `bobine/`, `moodix/`), qui se donnent `studio`. Ce que plusieurs changent est
+`regler/`, `camera/`, `suite/`, `creation/`, `prises/`, `bobine/`, `axolithe/`), qui se donnent `studio`. Ce que plusieurs changent est
 dans `etat` ; ce qu'une seule change reste chez elle. Ses mots sont dans `studio/mots.mjs`, ses calculs dans `studio/valeurs.mjs`.
 
 ## Ajouter un lieu

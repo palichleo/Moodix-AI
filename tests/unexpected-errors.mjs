@@ -10,7 +10,7 @@ const raised = (error, ...frames) =>
   });
 const ours = error => raised(error, `sendMessage (${ORIGIN}/app.js:3478:12)`);
 
-test('an error raised by a script that is not the page’s is not said as one of Moodix (0.6.285)', () => {
+test('an error raised by a script that is not the page’s is not said as one of Axolithe (0.6.285)', () => {
   const listeners = {},
     said = [];
   let clock = 0;

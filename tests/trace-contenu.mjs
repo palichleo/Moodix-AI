@@ -25,7 +25,7 @@ test('une commande : ce qui a été lancé, puis ce qu’elle a écrit ; ratée,
     ['fort', 'error: no such file'],
     ['discret', 'code de sortie 1'],
   ]);
-  // Une commande qui écrit « Error: » a tourné : c'est ce qu'elle a écrit, pas un refus de Moodix.
+  // Une commande qui écrit « Error: » a tourné : c'est ce qu'elle a écrit, pas un refus d'Axolithe.
   assert.deepEqual(lignes(lue({ genre: 'commande', issue: 'echec', code: 2 }, { command: 'x' }, 'Error: bad flag\n[exit code 2, 0.1 s]')).slice(1), [
     ['fort', 'Error: bad flag'],
     ['discret', 'code de sortie 2'],
@@ -103,7 +103,7 @@ test('une recherche dans les fichiers : le nom de chaque fichier ressort ; un lo
   assert.deepEqual([bavarde.length, bavarde[0][1], bavarde[1][1].replace(/\s/g, ' '), bavarde[2][1], bavarde.at(-1)], [402, '$ cargo build', '300 lignes avant.', 'Compiling 300', ['fort', 'error: could not compile']]);
 });
 
-test('les phrases que Moodix ajoute pour le modèle se disent en français ; le reste est du contenu, laissé tel quel', () => {
+test('les phrases qu’Axolithe ajoute pour le modèle se disent en français ; le reste est du contenu, laissé tel quel', () => {
   for (const [phrase, attendue] of [
     ['(End - 1 line in total)', '1 ligne'],
     ['(End - 14 entries in total)', '14 éléments'],
@@ -179,7 +179,7 @@ test('le site d’une adresse, et pourquoi une page ou une recherche n’a pas a
     ['Web search authentication failed (HTTP 401)', 'Exa refuse cette connexion'],
     ['Web search request failed (HTTP 403)', 'Exa refuse cette connexion'],
     ['Web search request failed (HTTP 502)', 'Exa a répondu 502'],
-    ['Web search failed: the search service answered in an unexpected form (tool web_search_exa not found)', 'Le service de recherche a changé : Moodix doit être mis à jour'],
+    ['Web search failed: the search service answered in an unexpected form (tool web_search_exa not found)', 'Le service de recherche a changé : Axolithe doit être mis à jour'],
     ['Web search failed: Free tier limit reached', 'Exa n’a pas pu chercher'],
     ['web_search_exa request timed out', 'Exa n’a pas répondu à temps'],
     ['Unable to search the web: dns error', 'Exa injoignable'],
@@ -253,7 +253,7 @@ test('un puits redit ne refait que ce qui a changé : votre sélection et votre 
   assert.equal(dedans.element.children.length, 0);
 });
 
-test('les sites trouvés : un clic montre le sien ; son icône vient de Moodix ; sans clé Exa, un lien mène aux Paramètres', async t => {
+test('les sites trouvés : un clic montre le sien ; son icône vient d’Axolithe ; sans clé Exa, un lien mène aux Paramètres', async t => {
   poserPage(t);
   const demandes = [];
   let ouvert = 0;

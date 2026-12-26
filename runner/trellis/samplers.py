@@ -1,7 +1,7 @@
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050): trellis/pipelines/samplers/
 # {flow_euler,guidance_interval_mixin}.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix (30/11/2026): one sampler (Euler, with classifier-free guidance inside an interval of times,
+# Changed for Axolithe (30/11/2026): one sampler (Euler, with classifier-free guidance inside an interval of times,
 # the one of TRELLIS-image-large), without tqdm nor easydict; the predictions of x_0 and of the noise at each step
 # are no longer made nor kept (TRELLIS listed them all, unread by the pipeline); a function is told of each step.
 # (sigma_min only served them: the steps follow the predicted velocity alone, as in TRELLIS.)

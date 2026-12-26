@@ -1,5 +1,5 @@
 /**
- * (0.6.602, l'atelier, étape 2) The conversation with Moodix AI everywhere but in the Chat: its pill at the top left of
+ * (0.6.602, l'atelier, étape 2) The conversation with Axolithe everywhere but in the Chat: its pill at the top left of
  * the Studio and of the Archives, the dictation beside it, and the small window it opens (the chat of the conversation,
  * #chat-panel, laid over the page). What the pill says is composed here from the state of the page, never asked to the
  * model: no token spent for it (canvas « Studio et Bobine réunis », planches ConvPastille, PastilleEtats, Invites).
@@ -22,7 +22,7 @@ export const numeroIci = looked => (looked && !looked.projet && Number.isInteger
  * `view`: the page (studio, library…).
  */
 export function lookedWords(looked, view = 'studio') {
-  if (!looked) return 'Écrivez à Moodix…';
+  if (!looked) return 'Écrivez à Axolithe…';
   if (looked.todo) {
     if (looked.media === 'audio') return Number.isInteger(looked.after) ? `Et le son après la ${looked.after} ?` : 'Et le son à créer ?';
     if (Number.isInteger(looked.suite)) return `Et la suite de la ${looked.suite} ?`;
@@ -127,7 +127,7 @@ export function markTakes(root, node, icon = null) {
 /**
  * What the pill says, from the state of the page (no model asked):
  * - `done` (a creation finished less than a second ago): « Prise 184 créée », lit, and a tick;
- * - `question` (Moodix AI asks): « Une question sur la 184 », lit, « ? »;
+ * - `question` (Axolithe asks): « Une question sur la 184 », lit, « ? »;
  * - `waiting` (a proposal waits for « Valider »): « À valider : une image », lit, « ? »;
  * - `waiting` too, `asks`: what waits for the user in the thread, in its own words (chat/demandes/);
  * - `failed` (a creation failed, not seen yet): « La 71 n’a pas pu être créée », in amber;
@@ -158,6 +158,6 @@ export function pillView(input = {}) {
     const fraction = Number.isFinite(working.fraction) ? Math.max(0, Math.min(1, working.fraction)) : null;
     return { state: 'working', text: working.label || 'Génération', fraction };
   }
-  if (input.answering) return { state: 'working', text: input.step || 'Moodix AI répond', fraction: null };
+  if (input.answering) return { state: 'working', text: input.step || 'Axolithe répond', fraction: null };
   return { state: 'rest', text: title, fraction: null };
 }

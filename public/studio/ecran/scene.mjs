@@ -33,7 +33,7 @@ export function scene(studio) {
     if (Number.isInteger(etat.nextTake) && etat.nextTake > 0) return etat.nextTake;
     return 1 + Math.max(0, ...etat.runs.flatMap(record => (record.outputs ?? []).map(output => output.take ?? 0)));
   }
-  /** (0.6.602) What a proposal of Moodix AI would make, in a few words: « une image », « une vidéo de 0:05 ». */
+  /** (0.6.602) What a proposal of Axolithe would make, in a few words: « une image », « une vidéo de 0:05 ». */
   function proposedWords() {
     const kind = etat.proposal?.mode ?? etat.mode,
       seconds = Number(drafts.video?.[etat.extending ? 'extension' : 'length']);

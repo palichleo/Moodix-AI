@@ -1,7 +1,7 @@
 # Taken from TRELLIS.2 (https://github.com/microsoft/TRELLIS.2, commit 75fbf01): trellis2/modules/transformer/
 # {blocks,modulated}.py and trellis2/modules/sparse/transformer/{blocks,modulated}.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis2/LICENSE.
-# Changed for Moodix (2/12/2026): the blocks the flows of TRELLIS.2 are made of (self-attention, cross-attention
+# Changed for Axolithe (2/12/2026): the blocks the flows of TRELLIS.2 are made of (self-attention, cross-attention
 # to the image and feed-forward, modulated by the time) alone, without checkpointing (training); the feed-forward
 # of the sparse block is the dense one applied to the features (the same weights and keys).
 """The modulated transformer blocks of the flows of TRELLIS.2, dense and sparse."""

@@ -12,7 +12,7 @@ import { enregistrement } from '../public/conversations/enregistrer.mjs';
 import { registre } from '../public/conversations/registre.mjs';
 import { demarrage } from '../public/page/demarrage.mjs';
 import { conversationGardee } from '../public/tours.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 
 const souffle = async () => {
   for (let tour = 0; tour < 20; tour++) await new Promise(setImmediate);
@@ -99,7 +99,7 @@ const roles = messages => Array.from(messages, message => message.role);
 const contenus = messages => Array.from(messages, message => message.content);
 const fini = { quoi: 'etat', etat: 'fini', conversationId: 'c1' };
 
-const NOTE = dit('user', 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours. Back as before it: a.txt.', { internal: true });
+const NOTE = dit('user', 'Note from Axolithe, not written by the user: the user undid the file changes of an earlier answer of yours. Back as before it: a.txt.', { internal: true });
 
 test('la note d’une remise, dite par le fil et par la réponse du serveur, entre une fois, sans rien redessiner ; ce qui suit s’enregistre sans conflit', async () => {
   for (const autreFois of [4, 5]) {

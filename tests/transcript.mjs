@@ -22,7 +22,7 @@ import { repartir } from '../public/chat/saisie/repartir.mjs';
 import { brouillons } from '../public/conversations/brouillons.mjs';
 import { registre } from '../public/conversations/registre.mjs';
 import { modelesLocaux } from '../public/parametres/llm/modele.mjs';
-import { assembler } from './fixtures/moodix.mjs';
+import { assembler } from './fixtures/axolithe.mjs';
 import { pasParti } from '../public/chat/remettre.mjs';
 
 const call = (name, id = 'c1') => ({ id, type: 'function', function: { name, arguments: '{}' } });
@@ -72,7 +72,7 @@ test('a generation that left no media is told in the user’s words, not the mod
     callNote(call('upscale'), result({ status: 'cancelled', message: 'L’utilisateur a arrêté cette génération…' })),
     'Agrandissement : génération arrêtée avant la fin.',
   );
-  // The image of a character Moodix AI made, seen and declined by the user.
+  // The image of a character Axolithe made, seen and declined by the user.
   assert.equal(
     callNote(
       call('replace_character'),
@@ -126,7 +126,7 @@ test('looking at an earlier creation or at a resource leaves nothing in the repl
 });
 
 test('un appel de l’agent n’est jamais pris pour une création : la page connaît les mêmes outils que le serveur', async () => {
-  const serveur = await readFile(new URL('../rust/crates/moodix-store/src/messages.rs', import.meta.url), 'utf8'),
+  const serveur = await readFile(new URL('../rust/crates/axolithe-store/src/messages.rs', import.meta.url), 'utf8'),
     noms = [...serveur.match(/OUTILS_D_AGENT[^[]*\[&?s?t?r?\]?[^[]*\[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map(nom => nom[1]);
   assert.ok(noms.length > 10);
   assert.deepEqual([...AGENT_TOOLS].sort(), noms.sort());
@@ -161,8 +161,8 @@ test('the last message the user wrote can be taken back, not one the application
   assert.equal(lastExchange([studio, { role: 'assistant', content: '' }, user('plus long'), reply]), 2);
 });
 
-// (21/12) `busy`: what runs — 'answer' (Moodix AI answers in this conversation, its turn in the registry), 'creation' (a
-// creation of the page, one at a time), 'elsewhere' (Moodix AI answers in another conversation only); false: nothing.
+// (21/12) `busy`: what runs — 'answer' (Axolithe answers in this conversation, its turn in the registry), 'creation' (a
+// creation of the page, one at a time), 'elsewhere' (Axolithe answers in another conversation only); false: nothing.
 // `fichiers` : ce que dit chat/remettre.mjs des fichiers changés par la réponse qui partirait (vrai : elle le peut), et ce qui arrive
 // dans la page pendant sa question ; sans lui, rien n'est demandé.
 async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque, fichiers, dictee = false, garde, refus } = {}) {
@@ -236,14 +236,14 @@ const exchange = () => [
   { role: 'tool', tool_call_id: 'c', content: '{"run_id":"r"}' },
 ];
 
-test('un message resté sans réponse est dit une fois ; pas celui d’un bouton, ni pendant que Moodix répond', async () => {
+test('un message resté sans réponse est dit une fois ; pas celui d’un bouton, ni pendant qu’Axolithe répond', async () => {
   const seul = [{ role: 'user', content: 'Améliore le titre.' }],
     dits = async (messages, options) => {
       const { sansReponse, bloques } = await page(messages, options);
       await Promise.all([sansReponse('c1'), sansReponse('c1')]);
       return JSON.parse(JSON.stringify(bloques));
     };
-  assert.deepEqual(await dits(seul), [['c1', 'Moodix n’a pas répondu.']]);
+  assert.deepEqual(await dits(seul), [['c1', 'Axolithe n’a pas répondu.']]);
   // La raison que le serveur a gardée, même après un redémarrage.
   assert.deepEqual(await dits(seul, { bloque: { fin: { erreur: 'ChatGPT refuse la clé.', code: 'cle-refusee' } } }), [['c1', 'ChatGPT refuse la clé.']]);
   assert.deepEqual(await dits(seul, { busy: 'answer' }), []);
@@ -375,12 +375,12 @@ test('la page a continué sous la question des fichiers : rien ne part, et ce qu
   assert.deepEqual(Array.from(modifier.state.images, image => image.name), ['Image enregistrée 1', 'croquis.png']);
 });
 
-// (Ce qui reste d'une conversation dont on repart : rust/crates/moodix-boucle/src/conduite/repartir/essais.rs.)
+// (Ce qui reste d'une conversation dont on repart : rust/crates/axolithe-boucle/src/conduite/repartir/essais.rs.)
 test('la page montre ce que le serveur garde, tel quel : la note d’une remise, la fin d’un programme', async () => {
   const garde = [
       ...exchange().slice(0, 2),
-      { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid…' },
-      { role: 'user', internal: true, content: '<moodix_program>\nx\n</moodix_program>' },
+      { role: 'user', internal: true, content: 'Note from Axolithe, not written by the user: the user undid…' },
+      { role: 'user', internal: true, content: '<axolithe_program>\nx\n</axolithe_program>' },
     ],
     { state, takeBack } = await page(exchange(), { garde });
   await takeBack(false);
@@ -391,7 +391,7 @@ test('la page montre ce que le serveur garde, tel quel : la note d’une remise,
 
 test('« Modifier » refusé par le serveur : rien ne bouge, c’est dit ; changée ailleurs, la conversation est relue', async () => {
   for (const [refus, apres] of [
-    [new Error('Moodix ne répond pas.'), ['avis : Moodix ne répond pas.']],
+    [new Error('Axolithe ne répond pas.'), ['avis : Axolithe ne répond pas.']],
     [Object.assign(new Error('Changée ailleurs.'), { stale: true }), ['avis : Changée ailleurs.', 'relit c1']],
   ]) {
     const { state, fields, done, debloquees, takeBack } = await page(exchange(), { refus, prompt: 'déjà écrit' });
@@ -425,9 +425,9 @@ test('« Régénérer » quand rien ne peut partir : la réponse reste, et ce qu
   for (const { state } of [occupe, sans]) assert.equal(state.messages.length, 5);
 });
 
-test('le message resté dans la saisie se reconnaît, même quand une note de Moodix est la dernière', () => {
-  const NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: x' },
-    AVIS = { role: 'user', internal: true, content: '<moodix_program>\nx\n</moodix_program>' },
+test('le message resté dans la saisie se reconnaît, même quand une note d’Axolithe est la dernière', () => {
+  const NOTE = { role: 'user', internal: true, content: 'Note from Axolithe, not written by the user: x' },
+    AVIS = { role: 'user', internal: true, content: '<axolithe_program>\nx\n</axolithe_program>' },
     vous = { role: 'user', content: 'Encore' },
     un = [{ role: 'user', content: 'Un' }, { role: 'assistant', content: 'Un.' }];
   for (const notes of [[], [NOTE], [AVIS], [NOTE, AVIS]])
@@ -547,7 +547,7 @@ test('the copies an analysis showed are said gone once their turn is over, never
   assert.deepEqual(settledNotes([studio, next])[0], studio);
 });
 
-test('(0.6.943) what Moodix AI asked about takes is said by its answer, never as a creation stopped', () => {
+test('(0.6.943) what Axolithe asked about takes is said by its answer, never as a creation stopped', () => {
   const asked = (name, data) => {
     const made = { id: 'c1', type: 'function', function: { name, arguments: '{}' } };
     return callNote(made, data && { role: 'tool', tool_call_id: 'c1', content: JSON.stringify(data) });
@@ -570,7 +570,7 @@ test('(0.6.943) what Moodix AI asked about takes is said by its answer, never as
   assert.equal(asked('mark_takes', null), 'Avis laissé comme il était.');
   // Sent back to the model before the user saw anything: the line of any call sent back.
   const refused = { status: 'error', message: 'items doit donner…', note: 'Appel refusé avant toute génération. Corrige…' };
-  for (const name of ['confirm_remarks', 'mark_takes']) assert.equal(asked(name, refused), 'Moodix AI a revu sa demande.');
+  for (const name of ['confirm_remarks', 'mark_takes']) assert.equal(asked(name, refused), 'Axolithe a revu sa demande.');
 });
 
 test('un appel de l’agent relu ne se dit pas « génération interrompue »', () => {

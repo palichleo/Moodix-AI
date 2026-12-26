@@ -1,6 +1,6 @@
-# Moodix's generation engine
+# Axolithe's generation engine
 
-This folder is Moodix's own generation engine: local PyTorch/Diffusers pipelines, started by the server of Moodix. It never imports the ComfyUI runtime; the separate `comfy-kitchen` package only supplies CUDA INT8 kernels.
+This folder is Axolithe's own generation engine: local PyTorch/Diffusers pipelines, started by the server of Axolithe. It never imports the ComfyUI runtime; the separate `comfy-kitchen` package only supplies CUDA INT8 kernels.
 
 The server owns one Python worker (`python -m runner --config …`), idle on the processor between two jobs. Before a generation the server validates the resolved job, unloads a local chat model and its vision projector, runs the pipeline, checks that video memory was released, then reloads the chat model. Cancelling terminates and reaps the worker. A worker failure does not close the chat server.
 
@@ -12,7 +12,7 @@ A family (`runner/families/*.json`) describes a model: its components, its setti
 | --- | --- | --- |
 | Krea 2 | images, edits of an image | yes |
 | MOSS Image | images: posters, layouts, written text | yes |
-| Qwen-Image-Edit (`qwen_image_edit`; 0.6.264: Qwen-Image-Edit-2511 and its Lightning LoRA, 8 steps; in the Studio, offered to Moodix AI only once « Proposé à Moodix AI » is switched on) | an image modified with words, from one to three images | yes |
+| Qwen-Image-Edit (`qwen_image_edit`; 0.6.264: Qwen-Image-Edit-2511 and its Lightning LoRA, 8 steps; in the Studio, offered to Axolithe only once « Proposé à Axolithe » is switched on) | an image modified with words, from one to three images | yes |
 | LTX 2.5 | videos with sound, continuations | yes |
 | MiniMax H3 | videos with sound, continuations | yes |
 | Wan 2.1 SCAIL-2 | a character replaced in a video; the character of an image animated by a video (`mode: animate`, 0.6.185: the engine only, not asked by the application yet) | yes |
@@ -27,11 +27,11 @@ A family (`runner/families/*.json`) describes a model: its components, its setti
 
 Every family has its pipeline here, **MOSS Image** included since 0.6.124 (`runner/pipelines/moss.py`): no other program is asked for a creation.
 
-The workflows shipped with Moodix are the JSON files of `runner/workflows/`, replaced by updates; `runner/workflow-history.json` lists the fingerprints of their earlier versions, so that a copy the user never edited follows the new one. The user's own workflows and edits live in `workflow/` at the root. `runner/downloads.json` says where each file of a shipped workflow can be downloaded from, with its size, its SHA-256 and its license.
+The workflows shipped with Axolithe are the JSON files of `runner/workflows/`, replaced by updates; `runner/workflow-history.json` lists the fingerprints of their earlier versions, so that a copy the user never edited follows the new one. The user's own workflows and edits live in `workflow/` at the root. `runner/downloads.json` says where each file of a shipped workflow can be downloaded from, with its size, its SHA-256 and its license.
 
 ## Setup
 
-On Windows and Linux x64, Moodix prepares a private Python 3.13 environment and its libraries in `data/runtime/` the first time generation needs it. No system Python is required or modified: Python is not registered with Windows and the system PATH is not changed. The first setup downloads several GB; later launches reuse the environment. The chat stays available meanwhile.
+On Windows and Linux x64, Axolithe prepares a private Python 3.13 environment and its libraries in `data/runtime/` the first time generation needs it. No system Python is required or modified: Python is not registered with Windows and the system PATH is not changed. The first setup downloads several GB; later launches reuse the environment. The chat stays available meanwhile.
 
 The [uv-managed Python installation](https://docs.astral.sh/uv/guides/install-python/) and the versions of the libraries are pinned: `pyproject.toml` declares the supported packages, and `uv.lock` locks their transitive dependencies and wheel hashes. PyTorch comes from the official CUDA 13.0 wheel index. Python, uv, libraries, temporary files and caches stay in `data/`, which Git ignores and updates preserve.
 

@@ -1,4 +1,4 @@
-/* Le fil : vos messages à droite, en bulles noires ; les réponses de Moodix en texte nu, sous sa ligne (trace/trace.css). */
+/* Le fil : vos messages à droite, en bulles noires ; les réponses d'Axolithe en texte nu, sous sa ligne (trace/trace.css). */
 #chat-panel {
   /* La colonne des signes, celle des verbes. */
   --signes: 32px;
@@ -198,7 +198,7 @@ dialog.agrandie > img {
   right: 16px;
 }
 
-/* La réponse de Moodix : sa ligne, puis ses mots, nus. */
+/* La réponse d'Axolithe : sa ligne, puis ses mots, nus. */
 .message.assistant {
   display: flex;
   flex-direction: column;

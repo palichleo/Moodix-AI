@@ -1,4 +1,4 @@
-/* Ce que fait Moodix : sa ligne en tête de la réponse, la trace qu'elle ouvre, l'étape qui se fait. */
+/* Ce que fait Axolithe : sa ligne en tête de la réponse, la trace qu'elle ouvre, l'étape qui se fait. */
 
 /* Son signe, son nom, la frise, le temps, les vitesses. Un clic ouvre la trace. */
 .tete {
@@ -267,7 +267,7 @@ body > #chat-panel .ligne-bout {
   text-overflow: ellipsis;
 }
 
-/* Le signet, à droite de « MOODIX ⌄ » : la réponse a retenu ou changé quelque chose. Il arrive après elle. */
+/* Le signet, à droite d'« AXOLITHE ⌄ » : la réponse a retenu ou changé quelque chose. Il arrive après elle. */
 .tete-signet {
   display: flex;
   color: var(--ivoire);

@@ -1,6 +1,6 @@
 /**
  * La découpe, sans la page : la géométrie de ses formes et leur ressort (tests/decoupe.mjs). Le même trait relie au bloc
- * l'endroit ouvert de la barre de Moodix (decoupe.mjs) et l'onglet ouvert d'une rangée (decoupe-onglets.mjs).
+ * l'endroit ouvert de la barre d'Axolithe (decoupe.mjs) et l'onglet ouvert d'une rangée (decoupe-onglets.mjs).
  */
 
 /** En pixels de la page : la barre, la forme ouverte, la vague sous la souris, le pied, l'épaule, le coin du bloc. */

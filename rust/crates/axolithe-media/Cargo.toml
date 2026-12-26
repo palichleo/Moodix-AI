@@ -1,0 +1,32 @@
+[package]
+name = "axolithe-media"
+description = "Axolithe, les médias : vignettes, ondes, films des prises, export des bobines avec FFmpeg."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+axolithe-core.workspace = true
+axolithe-machine.workspace = true
+axolithe-net.workspace = true
+
+base64.workspace = true
+
+lzma-rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+axolithe-essais.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

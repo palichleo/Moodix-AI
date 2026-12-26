@@ -11,7 +11,7 @@
  * (23/12) Its steps go in parts at the same time, each with its own browser, server and data (check-ui-parts.mjs):
  * `--part=2` for that one alone, while working on it.
  *
- * The browser: MOODIX_BROWSER, or Brave, Chrome, Edge or Chromium where they are usually
+ * The browser: AXOLITHE_BROWSER, or Brave, Chrome, Edge or Chromium where they are usually
  * installed. Without a browser the check cannot certify the sources.
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -33,10 +33,10 @@ import { LANCEE, PART, SEULE, lancer, part, remettre, reunir, sansControle } fro
 import { fauxModele } from './faux-modele.mjs';
 import { reunies } from './feuilles.mjs';
 
-// (0.6.877) `MOODIX_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
+// (0.6.877) `AXOLITHE_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
 // step (in it, and between it and the one before), each wait by its line (what it was given, what it took, what held
 // it to its end), each condition asked until it holds by its line (`until`), the whole. Never before a commit.
-const TIMES = process.env.MOODIX_CHECK_TIMES || '',
+const TIMES = process.env.AXOLITHE_CHECK_TIMES || '',
   STARTED = Date.now(),
   waited = new Map(),
   settled = new Map(),
@@ -136,7 +136,7 @@ const RESTING = `(() => {
     'seeking', 'seeked', 'ended', 'emptied', 'toggle', 'focusin', 'focusout', 'input', 'change', 'click', 'keydown',
     'keyup', 'pointerdown', 'pointerup', 'pointermove', 'wheel', 'popstate', 'fullscreenchange', 'DOMContentLoaded'])
     window.addEventListener(type, event => mark(event), { capture: true, passive: true });
-  // (MOODIX_CHECK_TIMES) What moved last, in words.
+  // (AXOLITHE_CHECK_TIMES) What moved last, in words.
   window.__restingWhat = () => typeof what === 'string' ? what : what instanceof Event ? what.type + ' ' + named(what.target) : what.type + ' ' + (what.attributeName ?? '') + ' ' + named(what.target);
   // (What a step did just before its wait may reach the page at its next frame only: a size of the window, a scroll.
   // Each wait, known by its number, sees a frame of the page go by before it believes its rest.)
@@ -159,7 +159,7 @@ const RESTING = `(() => {
   };
 })()`;
 /**
- * (0.6.877) `MOODIX_CHECK_STYLES=<folder>`: the proof that a change of the style sheets changes nothing on the screen
+ * (0.6.877) `AXOLITHE_CHECK_STYLES=<folder>`: the proof that a change of the style sheets changes nothing on the screen
  * (the method of 25/11, lost with its tools). The folder is `public/` as it was: every sheet of the page counts
  * (feuilles.mjs). After each step, in the page as that step left it, every element that is drawn is read
  * twice, under the sheets of the folder and under those of public/: its whole computed style (the custom properties
@@ -169,20 +169,20 @@ const RESTING = `(() => {
  * (nothing of the page runs between them), with the transitions held still (a colour read at the first instant of a
  * transition is still the one before); what the transitions are is compared apart. Never before a commit.
  */
-// (0.6.877) `MOODIX_CHECK_RULES=<file>`: the rules of the sheets no step ever applied to anything (the browser's own
+// (0.6.877) `AXOLITHE_CHECK_RULES=<file>`: the rules of the sheets no step ever applied to anything (the browser's own
 // count, CSS.startRuleUsageTracking), written there as JSON: by sheet, the place of each rule that was used. A rule
 // never used here is not dead for all that: the check does not go through every state of the page.
-const RULES = process.env.MOODIX_CHECK_RULES || '';
+const RULES = process.env.AXOLITHE_CHECK_RULES || '';
 /**
- * (0.6.880) `MOODIX_CHECK_SEEN=<file>` with `MOODIX_CHECK_SEEN_OF=<file>` ([{ select, pseudo: ['', '::before'],
+ * (0.6.880) `AXOLITHE_CHECK_SEEN=<file>` with `AXOLITHE_CHECK_SEEN_OF=<file>` ([{ select, pseudo: ['', '::before'],
  * properties: [...] }]): what some elements look like through the whole check, read at the end of each step without
- * touching the page (the proof by MOODIX_CHECK_STYLES changes its sheets for an instant, and the steps that hold to
+ * touching the page (the proof by AXOLITHE_CHECK_STYLES changes its sheets for an instant, and the steps that hold to
  * the pointer feel it). Written as a sorted list of « element | property: value », each said once. Run on the sheets
  * of before, then on those of after: the two lists alike, those elements kept their look in every state the check
  * goes through. The check itself is the one of a commit, and counts as one.
  */
-const SEEN = process.env.MOODIX_CHECK_SEEN || '';
-const STYLES = process.env.MOODIX_CHECK_STYLES || '';
+const SEEN = process.env.AXOLITHE_CHECK_SEEN || '';
+const STYLES = process.env.AXOLITHE_CHECK_STYLES || '';
 const STYLE_PROBE = `(() => {
   const sheet = (text, name) => {
     const made = new CSSStyleSheet({ baseURL: location.origin + '/' + name });
@@ -297,7 +297,7 @@ const STYLE_PROBE = `(() => {
 })()`;
 const local = process.env.LOCALAPPDATA || '';
 const BROWSERS = [
-  process.env.MOODIX_BROWSER,
+  process.env.AXOLITHE_BROWSER,
   'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
   'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
   join(local, 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
@@ -324,24 +324,24 @@ const FLUIDITY = process.argv.find(argument => argument.startsWith('--fluidity')
   PERF = Boolean(FLUIDITY),
   WINDOW = FLUIDITY === '--fluidity=window';
 // The sources as they are before anything is started: what changes while the check runs is not what it went through.
-const CHECKED = process.env.MOODIX_CHECK_SERVEUR ? null : await fingerprint().catch(() => null);
-if (!browser) throw new Error('Aucun navigateur Chromium trouvé (MOODIX_BROWSER pour en indiquer un).');
+const CHECKED = process.env.AXOLITHE_CHECK_SERVEUR ? null : await fingerprint().catch(() => null);
+if (!browser) throw new Error('Aucun navigateur Chromium trouvé (AXOLITHE_BROWSER pour en indiquer un).');
 
 // Le serveur de ces sources, même après un changement de Rust sans compilation manuelle.
 // Cargo donne le chemin exact du programme, y compris si son dossier de sortie est personnalisé.
 function buildServer() {
-  const built = execFileSync('cargo', ['build', '--locked', '-p', 'moodix', '--no-default-features', '--message-format=json-render-diagnostics'], {
+  const built = execFileSync('cargo', ['build', '--locked', '-p', 'axolithe', '--no-default-features', '--message-format=json-render-diagnostics'], {
     cwd: fileURLToPath(new URL('../rust/', import.meta.url)),
     encoding: 'utf8',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'inherit'],
     maxBuffer: 32 * 1024 * 1024,
   });
-  const result = built.trim().split('\n').map(line => JSON.parse(line)).find(item => item.target?.name === 'moodix' && item.executable);
-  if (!result) throw new Error('Cargo n’a pas indiqué le chemin du programme Moodix.');
+  const result = built.trim().split('\n').map(line => JSON.parse(line)).find(item => item.target?.name === 'axolithe' && item.executable);
+  if (!result) throw new Error('Cargo n’a pas indiqué le chemin du programme Axolithe.');
   return result.executable;
 }
-const program = process.env.MOODIX_CHECK_SERVEUR || buildServer();
+const program = process.env.AXOLITHE_CHECK_SERVEUR || buildServer();
 // (23/12) The other parts, once the server is built; one after the other at the end when the time is what is measured.
 const others = SEULE ? null : lancer(fileURLToPath(import.meta.url), program, { ensemble: !PERF }),
   LAUNCHED = Date.now();
@@ -794,7 +794,7 @@ function cubeGlb() {
   });
   const count = positions.length / 3,
     gltf = {
-      asset: { version: '2.0', generator: 'Moodix' },
+      asset: { version: '2.0', generator: 'Axolithe' },
       scene: 0,
       scenes: [{ nodes: [0] }],
       nodes: [{ mesh: 0 }],
@@ -821,11 +821,11 @@ function cubeGlb() {
   ]);
 }
 
-const data = await mkdtemp(join(tmpdir(), 'moodix-check-data-')),
-  profile = await mkdtemp(join(tmpdir(), 'moodix-check-browser-'));
-// La reprise de Moodix lit les fiches écrites par les étapes dans ce dossier temporaire.
-const former = await mkdtemp(join(tmpdir(), 'moodix-check-ancien-')),
-  isolated = { windowsHide: true, env: { ...process.env, MOODIX_CONFIGURATION: join(data, 'configuration'), MOODIX_COFFRE: 'memoire' } };
+const data = await mkdtemp(join(tmpdir(), 'axolithe-check-data-')),
+  profile = await mkdtemp(join(tmpdir(), 'axolithe-check-browser-'));
+// La reprise d'Axolithe lit les fiches écrites par les étapes dans ce dossier temporaire.
+const former = await mkdtemp(join(tmpdir(), 'axolithe-check-ancien-')),
+  isolated = { windowsHide: true, env: { ...process.env, AXOLITHE_CONFIGURATION: join(data, 'configuration'), AXOLITHE_COFFRE: 'memoire' } };
 async function putTake(take) {
   const folder = join(former, 'history', take.conversationId, 'generated', take.id);
   await mkdir(folder, { recursive: true });
@@ -878,11 +878,11 @@ const app = {
 const shown =
   WINDOW
     ? ['--window-size=1440,900', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion']
-    : // (0.6.148) Without a window. `MOODIX_CHECK_NO_GPU=1`: without the graphics card too, when it is
+    : // (0.6.148) Without a window. `AXOLITHE_CHECK_NO_GPU=1`: without the graphics card too, when it is
       // busy elsewhere (his game, 20/11: « laisse le GPU pendant que je joue »). The page is slower then:
       // the card of a clip of the chat is drawn again just after « Espace sur ▶ », about one time in
       // two, and those two steps fail (its video loaded again, still on « Lire »).
-      ['--headless=new', ...(process.env.MOODIX_CHECK_NO_GPU === '1' ? ['--disable-gpu'] : [])];
+      ['--headless=new', ...(process.env.AXOLITHE_CHECK_NO_GPU === '1' ? ['--disable-gpu'] : [])];
 // (0.6.452) The microphone of the dictation: the browser's own, which beeps, allowed without its question.
 const chrome = spawn(
   browser,
@@ -900,7 +900,7 @@ const chrome = spawn(
   { stdio: 'ignore', windowsHide: !WINDOW },
 );
 const problems = [];
-// (MOODIX_CHECK_STYLES) Ce que la comparaison a trouvé, dit aussi quand une étape arrête tout avant la fin.
+// (AXOLITHE_CHECK_STYLES) Ce que la comparaison a trouvé, dit aussi quand une étape arrête tout avant la fin.
 let sayStyles = () => {};
 let socket,
   step = 'chargement';
@@ -947,12 +947,12 @@ try {
   let id = 0;
   const pending = new Map();
   const flying = new Map();
-  // (MOODIX_CHECK_RULES) The sheets by the name the browser gives each, and the rules used, by sheet.
+  // (AXOLITHE_CHECK_RULES) The sheets by the name the browser gives each, and the rules used, by sheet.
   const sheetNames = new Map(),
     rulesUsed = new Map();
-  // (MOODIX_CHECK_SEEN) What was seen so far, and the reading of one step.
+  // (AXOLITHE_CHECK_SEEN) What was seen so far, and the reading of one step.
   const seenLines = new Set(),
-    seenOf = SEEN ? await readFile(process.env.MOODIX_CHECK_SEEN_OF, 'utf8') : '[]',
+    seenOf = SEEN ? await readFile(process.env.AXOLITHE_CHECK_SEEN_OF, 'utf8') : '[]',
     SEEN_NOW = `(() => {
       const named = element => element.localName + (element.id ? '#' + element.id : '') +
         (typeof element.className === 'string' && element.className.trim() ? '.' + element.className.trim().split(/\\s+/).sort().join('.') : '');
@@ -1042,7 +1042,7 @@ try {
       problems.push([step, 'console', message.params.args.map(arg => arg.value ?? arg.description).join(' ').slice(0, 300)]);
     else if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') {
       // (0.6.890) « ERR_NO_BUFFER_SPACE »: Windows had no room for one more connection of this browser (several
-      // hundred thumbnails asked at once, a check run just after another). Not an answer of Moodix: counted and said
+      // hundred thumbnails asked at once, a check run just after another). Not an answer of Axolithe: counted and said
       // at the end, never a failure. Every other loading that fails still is one, and a step whose picture is missing
       // still fails by what it measures.
       if (/net::ERR_NO_BUFFER_SPACE\b/.test(message.params.entry.text)) refused++;
@@ -1173,7 +1173,7 @@ try {
     }
   }
   /**
-   * (Réécriture en Rust) The program of MOODIX_CHECK_SERVEUR leads a turn itself (`POST /api/tours`, rust/ARCHITECTURE.md
+   * (Réécriture en Rust) The program of AXOLITHE_CHECK_SERVEUR leads a turn itself (`POST /api/tours`, rust/ARCHITECTURE.md
    * § 7): the page never asks /api/chat, and the server shows the turn on its stream of events. While a step imitates
    * the model (`simulated`), the turn is imitated in its place: each answer of `simulated.replies` is said on the
    * stream as the turn of the server says it, read by the server in the very type its loop publishes (EvenementTour,
@@ -1203,10 +1203,10 @@ try {
    */
   async function keptForAStep(on) {
     const history = (await development('bootstrap'))?.preferences?.saveHistory === true,
-      tabs = await js(`localStorage.getItem('moodix.onglets.ouverts')`);
+      tabs = await js(`localStorage.getItem('axolithe.onglets.ouverts')`);
     // What the page keeps of its tab as it goes (its conversation, its project, its view: fenetre/retour.mjs),
     // at the reload that follows: given back at the last one (putBack).
-    await js(`(() => { addEventListener('pagehide', () => localStorage.setItem('essai.onglet', sessionStorage.getItem('moodix.onglet') ?? 'null'));
+    await js(`(() => { addEventListener('pagehide', () => localStorage.setItem('essai.onglet', sessionStorage.getItem('axolithe.onglet') ?? 'null'));
       return true; })()`);
     await development('preferences', { saveHistory: on });
     return { history, tabs };
@@ -1222,9 +1222,9 @@ try {
   /** As before the step (keptForAStep): the conversations kept or not, the tabs, the page reloaded. */
   async function putBack(kept) {
     await js(`(() => { const tabs = ${JSON.stringify(kept.tabs)};
-      if (tabs === null) localStorage.removeItem('moodix.onglets.ouverts'); else localStorage.setItem('moodix.onglets.ouverts', tabs);
+      if (tabs === null) localStorage.removeItem('axolithe.onglets.ouverts'); else localStorage.setItem('axolithe.onglets.ouverts', tabs);
       addEventListener('pagehide', () => {
-        sessionStorage.setItem('moodix.onglet', localStorage.getItem('essai.onglet') ?? 'null');
+        sessionStorage.setItem('axolithe.onglet', localStorage.getItem('essai.onglet') ?? 'null');
         localStorage.removeItem('essai.onglet');
       });
       return true; })()`);
@@ -1249,7 +1249,7 @@ try {
       messages = [...(kept?.messages ?? []), ...(asked.avant ?? []), asked.message];
     let avant = 0,
       livre = false;
-    // As the turn writes the conversation (moodix-boucle, `ecrire`): its project, its instructions, unfinished until its end.
+    // As the turn writes the conversation (axolithe-boucle, `ecrire`): its project, its instructions, unfinished until its end.
     const save = async incomplete => {
       const now = await development('history/' + encodeURIComponent(conversationId));
       await development('history/save', {
@@ -1287,7 +1287,7 @@ try {
         const partis = attentes.filter(attente => attente.conversationId === conversationId);
         if (partis.length) {
           attentes.splice(0, attentes.length, ...attentes.filter(attente => attente.conversationId !== conversationId));
-          // (23/12) What Moodix kept since the message before ends there, with its own time (`finir_le_bloc`).
+          // (23/12) What Axolithe kept since the message before ends there, with its own time (`finir_le_bloc`).
           const bloc = messages.slice(messages.findLastIndex(message => message.role === 'user') + 1).findLast(message => message.role === 'assistant');
           if (bloc) bloc.bilan = { ms: 1000 * faites.length - avant, suite: true };
           if (bloc) avant = 1000 * faites.length;
@@ -1340,7 +1340,7 @@ try {
         }
         if (simulated.creee) {
           // (23/12) A creation made without a proposal, its result given by the step (`creee`, a promise): what was written
-          // meanwhile opens the next answer (moodix-boucle, conduite/creation.rs, then `relancer`), held until the page follows it.
+          // meanwhile opens the next answer (axolithe-boucle, conduite/creation.rs, then `relancer`), held until the page follows it.
           result(await simulated.creee);
           simulated.creee = null;
           await save(true);
@@ -1405,7 +1405,7 @@ try {
           await say({ quoi: 'suite', note: '' });
           continue;
         }
-        // A proposal: shown, then decided by the page (moodix-boucle, conduite/creation.rs).
+        // A proposal: shown, then decided by the page (axolithe-boucle, conduite/creation.rs).
         await etat('effet');
         await say({ quoi: 'proposition', demande: request });
         await etat('attente', { attente: request });
@@ -1415,7 +1415,7 @@ try {
           problems.push([step, 'imitation', 'une proposition imitée acceptée : rien n’est prévu pour la créer']);
           throw { stop: true };
         }
-        // moodix_agent::creation::refusee, then its question (avec_question).
+        // axolithe_agent::creation::refusee, then its question (avec_question).
         result(JSON.stringify({
           status: 'denied',
           ...(decided.decision === 'cancel' ? { cancelled: 'card' } : {}),
@@ -1457,7 +1457,7 @@ try {
     if (numero) {
       const attente = attentes.find(a => a.id === Number(numero));
       if (!attente) {
-        await answer('{"error":"Ce message est déjà parti à Moodix AI.","code":"arrivee-deja-partie"}', 409);
+        await answer('{"error":"Ce message est déjà parti à Axolithe.","code":"arrivee-deja-partie"}', 409);
         return true;
       }
       if (geste === 'retirer') attentes.splice(attentes.indexOf(attente), 1);
@@ -1645,7 +1645,7 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers });
   };
   const click = selector => js(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return false; element.click(); return true; })()`);
-  /** (22/12) La question de Moodix à l'écran (composants/question.mjs) : le clavier est sur `mot`, Entrée y répond, elle s'en va. */
+  /** (22/12) La question d'Axolithe à l'écran (composants/question.mjs) : le clavier est sur `mot`, Entrée y répond, elle s'en va. */
   const accepter = async mot => {
     if (!(await until(() => js(`document.activeElement?.matches('dialog.question:modal .bouton.clair') && document.activeElement.textContent === ${JSON.stringify(mot)}`), 1500))) return false;
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
@@ -1681,7 +1681,7 @@ try {
   const results = [],
     // What a step may load in vain (its answer may come after it): left out of the report.
     allowances = [],
-    // (0.6.821, MOODIX_CHECK_ALIGNED=1) What the measure of the alignments found, and the steps that showed it.
+    // (0.6.821, AXOLITHE_CHECK_ALIGNED=1) What the measure of the alignments found, and the steps that showed it.
     surveyed = new Map();
   /**
    * Asks the page for a condition until it holds, every 20 ms (50 before 0.6.877) and `ceiling` ms at most, in place
@@ -1737,7 +1737,7 @@ try {
     return found;
   })()`,
     rawLists = new Set();
-  // (MOODIX_CHECK_STYLES) The sheets as they were and as they are, given to the page once a document; what differs,
+  // (AXOLITHE_CHECK_STYLES) The sheets as they were and as they are, given to the page once a document; what differs,
   // by element and property, with the step that showed it first.
   const styleTexts = STYLES
       ? {
@@ -1856,7 +1856,7 @@ try {
       },
       { allowed: /absente|svg\+xml/ },
     );
-    // (Brave ne prépare aucune page d'avance ; la fenêtre de Moodix, si.)
+    // (Brave ne prépare aucune page d'avance ; la fenêtre d'Axolithe, si.)
     const venus = [],
       parHttp = createServer((demande, reponse) => (venus.push(demande.url), reponse.end())).on('connection', () => venus.push('connexion')),
       parUdp = createSocket('udp4').on('message', () => venus.push('appel vidéo'));
@@ -2058,7 +2058,7 @@ try {
     );
   }
   /**
-   * (24/12) La maquette ouverte pendant que Moodix la change, de vrais clics : revenir à une version par son petit carré, ce que
+   * (24/12) La maquette ouverte pendant qu'Axolithe la change, de vrais clics : revenir à une version par son petit carré, ce que
    * la vue suit ensuite, et un formulaire qui répond sans que rien n'en sorte.
    */
   async function maquettesSuivies() {
@@ -2093,7 +2093,7 @@ try {
       /** La version à l'écran, sa scène arrêtée. `nom` : de cette maquette-là (la page relancée rouvre celle qu'on regardait). */
       devant = (version, nom = '') =>
         until(() => js(`(() => { const b = ${vivante}?.getBoundingClientRect(); return new RegExp('${nom}.*v${version}$').test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') && Boolean(b) && Math.abs(b.x + b.width / 2 - innerWidth / 2) < 2; })()`), 8000),
-      /** Ses versions relues, comme quand Moodix en montre une : la souris vient sur la bande. */
+      /** Ses versions relues, comme quand Axolithe en montre une : la souris vient sur la bande. */
       relire = async () => {
         await souris(8, 300, ['mouseMoved']);
         const { x, y } = await js(`(() => { const b = document.getElementById('media-take-actions').getBoundingClientRect(); return { x: b.x + 12, y: b.y + b.height / 2 }; })()`);
@@ -2133,7 +2133,7 @@ try {
       { within: 3000 },
     );
     await run(
-      'Maquette : après un retour, ce que Moodix fait ensuite se voit',
+      'Maquette : après un retour, ce qu’Axolithe fait ensuite se voit',
       () => montrer('velos.html', '<h1>Trois</h1>').then(relire),
       () => devant(3),
     );
@@ -2216,7 +2216,7 @@ try {
     lieu.append(g);
     return g;
   };
-  // Les gestes d'origine, repris ailleurs ; et ce qui voudrait défaire le script de Moodix.
+  // Les gestes d'origine, repris ailleurs ; et ce qui voudrait défaire le script d'Axolithe.
   Event.prototype.preventDefault = function () {};
   essayer('clic', () => b.click());
   for (const [nom, traits] of Object.entries({ post: {}, get: { method: 'get' }, blanc: { target: '_blank' }, haut: { target: '_top' }, parent: { target: '_parent' }, cadre: { target: 'z' }, texte: { enctype: 'text/plain' }, dialogue: { method: 'dialog' } })) {
@@ -2297,9 +2297,9 @@ try {
     // bobine, a proposal, a creation under way, a queue), the reading under its screen is at the middle of that screen.
     const aside = await js(PLAY_CENTRED).catch(() => '');
     if (aside) problems.push([name, 'état', aside]);
-    // (0.6.821, MOODIX_CHECK_ALIGNED=1) A survey: the measure of the alignments on whatever state of the Studio each
+    // (0.6.821, AXOLITHE_CHECK_ALIGNED=1) A survey: the measure of the alignments on whatever state of the Studio each
     // step shows, listed at the end with the steps that show it. It stops nothing.
-    if (process.env.MOODIX_CHECK_ALIGNED === '1' && (await js(`document.body.dataset.view === 'studio'`)))
+    if (process.env.AXOLITHE_CHECK_ALIGNED === '1' && (await js(`document.body.dataset.view === 'studio'`)))
       for (const what of (await js(ALIGNED).catch(() => [])) ?? [])
         surveyed.set(what, [...(surveyed.get(what) ?? []), name]);
     results.push([name, done !== false && shown !== false]);
@@ -2330,8 +2330,8 @@ try {
     }
     if (done === false) problems.push([name, 'absent', 'l’élément de cette étape est introuvable']);
     else if (shown === false) problems.push([name, 'état', 'la page ne montre pas ce que cette étape attend']);
-    // (0.6.600) `MOODIX_CHECK_DEBUG=1`: what the page shows when a step fails, to understand it (never before a commit).
-    if (process.env.MOODIX_CHECK_DEBUG === '1' && (done === false || shown === false))
+    // (0.6.600) `AXOLITHE_CHECK_DEBUG=1`: what the page shows when a step fails, to understand it (never before a commit).
+    if (process.env.AXOLITHE_CHECK_DEBUG === '1' && (done === false || shown === false))
       console.log('    [' + name + '] ' + (await js(`JSON.stringify({
         view: document.body.dataset.view, chat: document.body.dataset.chat ?? '', screen: document.getElementById('atelier')?.dataset.screen,
         mode: document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode,
@@ -2434,11 +2434,11 @@ try {
       await new Promise(suite => requestAnimationFrame(() => requestAnimationFrame(suite)));
       return page?.dataset.bobine === 'ouverte'; })()`);
   /**
-   * Les trois scripts injectés par moodix-app/src/fenetre/mod.rs, dans le même ordre que dans la fenêtre.
+   * Les trois scripts injectés par axolithe-app/src/fenetre/mod.rs, dans le même ordre que dans la fenêtre.
    * Each step asks the page again and again while it loads (a page between two documents answers nothing).
    */
   async function startScene() {
-    const app = new URL('../rust/crates/moodix-app/', import.meta.url),
+    const app = new URL('../rust/crates/axolithe-app/', import.meta.url),
       watch = await readFile(new URL('src/fenetre/veille.js', app), 'utf8'),
       framed = await readFile(new URL('src/fenetre/cadre.js', app), 'utf8'),
       scene = await readFile(new URL('dist/scene.js', app), 'utf8'),
@@ -2453,7 +2453,7 @@ try {
         bord: 5,
         barre: 40,
       },
-      sources = [watch, framed, `${scene}\n;window.moodixScene?.dansLaPage(${JSON.stringify(options)});`],
+      sources = [watch, framed, `${scene}\n;window.axolitheScene?.dansLaPage(${JSON.stringify(options)});`],
       set = [];
     for (const source of sources)
       set.push((await send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
@@ -2470,7 +2470,7 @@ try {
       'démarrage : la scène dès la première image',
       () => send('Page.reload').then(() => wait(100)),
       asked(`document.documentElement.dataset.scene === 'lancement' &&
-        document.querySelectorAll('body ~ moodix-scene').length === 2 && document.title.startsWith('Moodix · scène')`),
+        document.querySelectorAll('body ~ axolithe-scene').length === 2 && document.title.startsWith('Axolithe · scène')`),
       { within: 4000 },
     );
     // (21/12, les onglets en haut) In the window, the page draws the bar of 40 px at its top, its three buttons of
@@ -2481,7 +2481,7 @@ try {
       asked(`(() => {
         const bar = document.getElementById('window-bar').getBoundingClientRect(),
           buttons = [...document.querySelectorAll('.barre-fenetre > button')].map(b => b.getBoundingClientRect()),
-          hosts = [...document.querySelectorAll('body ~ moodix-scene')].map(h => h.getBoundingClientRect());
+          hosts = [...document.querySelectorAll('body ~ axolithe-scene')].map(h => h.getBoundingClientRect());
         return bar.top === 0 && bar.height === 40 && bar.width === innerWidth && buttons.length === 3 &&
           buttons.every(b => b.width === 46 && b.height === 40 && b.top === 0) &&
           buttons[2].right === innerWidth && hosts.length === 2 &&
@@ -2497,7 +2497,7 @@ try {
       asked(`(() => {
         const ready = (document.documentElement.dataset.pret || '').split(' ');
         return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
-          document.title.includes(' · utilisable') && performance.getEntriesByName('moodix:utilisable').length === 1 &&
+          document.title.includes(' · utilisable') && performance.getEntriesByName('axolithe:utilisable').length === 1 &&
           ${shown('.barre-lieux')} && ${shown('.barre-vers')} && ${shown('#top')} && ${shown('.onglets')} && ${shown('.composer-region')};
       })()`),
       { within: 8000 },
@@ -2507,13 +2507,13 @@ try {
     await run(
       'démarrage : l’Éclipse effacée sur place, puis la page de tous les jours',
       () => true,
-      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+      asked(`document.title.includes(' · vol place') && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene && document.documentElement.dataset.ready === 'true'`),
       { within: 9000 },
     );
     // (The real try of 5/12.) Never a wait: the Éclipse gone 0.55 s at most after the page is usable; the box 0.22 s
-    // after it leaves (it is under it), its example 0.5 s after the box (« moodix:envol » at its time planned).
-    const moment = name => `(performance.getEntriesByName('moodix:${name}')[0]?.startTime ?? NaN)`;
+    // after it leaves (it is under it), its example 0.5 s after the box (« axolithe:envol » at its time planned).
+    const moment = name => `(performance.getEntriesByName('axolithe:${name}')[0]?.startTime ?? NaN)`;
     await run(
       'démarrage : jamais d’attente, la saisie après le départ de l’Éclipse',
       () => true,
@@ -2529,13 +2529,13 @@ try {
       'démarrage : rechargée, la scène en court',
       () => send('Page.reload').then(() => wait(100)),
       asked(`document.documentElement.dataset.scene === 'court' &&
-        document.querySelectorAll('body ~ moodix-scene').length === 2`),
+        document.querySelectorAll('body ~ axolithe-scene').length === 2`),
       { within: 4000 },
     );
     await run(
       'démarrage : en court, effacée sur place',
       () => true,
-      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+      asked(`document.title.includes(' · vol place') && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene`),
       { within: 9000 },
     );
@@ -2545,15 +2545,15 @@ try {
       async () => {
         await send('Page.reload');
         // The scene of the new page (the title of the page before was still there just after the reload).
-        await until(asked(`!!document.querySelector('moodix-scene') && document.title.startsWith('Moodix · scène')`), 4000);
-        await js(`performance.mark('moodix:touche')`).catch(() => {});
+        await until(asked(`!!document.querySelector('axolithe-scene') && document.title.startsWith('Axolithe · scène')`), 4000);
+        await js(`performance.mark('axolithe:touche')`).catch(() => {});
         await key('Shift', 'ShiftLeft', 16);
         return true;
       },
       asked(`(() => {
         const pressed = ${moment('touche')}, usable = ${moment('utilisable')},
           example = ${moment('montre-exemple')};
-        return example - Math.max(pressed, usable) < 250 && !document.querySelector('moodix-scene');
+        return example - Math.max(pressed, usable) < 250 && !document.querySelector('axolithe-scene');
       })()`),
       { within: 6000 },
     );
@@ -2562,7 +2562,7 @@ try {
     await run(
       'démarrage : moins d’animations',
       () => send('Page.reload').then(() => wait(100)),
-      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+      asked(`document.title.includes(' · vol place') && !document.querySelector('axolithe-scene') &&
         !document.documentElement.dataset.scene && ${shown('.composer-region')}`),
       { within: 8000 },
     );
@@ -2573,7 +2573,7 @@ try {
       'démarrage : dans un navigateur, rien n’attend',
       () => send('Page.reload').then(() => wait(100)),
       asked(`document.documentElement.dataset.ready === 'true' && !document.documentElement.dataset.scene &&
-        !document.querySelector('moodix-scene') && ${shown('.barre-lieux')} && ${shown('.composer-region')}`),
+        !document.querySelector('axolithe-scene') && ${shown('.barre-lieux')} && ${shown('.composer-region')}`),
       { within: 8000 },
     );
   }
@@ -2625,9 +2625,9 @@ try {
    * (21/12, les onglets en haut, étape 2) Many tabs at the sizes of the screens (the page reloaded: last of all).
    */
   /**
-   * (22/12) Ce que vous écrivez pendant que Moodix répond attend au bout du fil, dans sa bulle grise : Modifier le
+   * (22/12) Ce que vous écrivez pendant qu'Axolithe répond attend au bout du fil, dans sa bulle grise : Modifier le
    * reprend dans la saisie, Retirer l'enlève. Il part avec la réponse suivante du modèle, dans la conversation au-dessus
-   * de ce que Moodix écrit ensuite ; « Interrompre » le rend à la saisie. Le modèle est imité.
+   * de ce qu'Axolithe écrit ensuite ; « Interrompre » le rend à la saisie. Le modèle est imité.
    */
   async function messageEnAttente() {
     // (The tools of the Studio are answered by the steps that lay it out meanwhile: not the requests of this turn.)
@@ -2753,11 +2753,11 @@ try {
           const messages = [...document.querySelectorAll('#messages > article.message')],
             vous = messages.filter(m => m.classList.contains('user')).map(m => m.textContent.replace(/\\s+/g, ' ').trim());
           const dernierVous = messages.findLastIndex(m => m.classList.contains('user')),
-            dernierMoodix = messages.findLastIndex(m => !m.classList.contains('user'));
+            dernierAxolithe = messages.findLastIndex(m => !m.classList.contains('user'));
           return document.getElementById('en-attente').hidden && document.documentElement.dataset.generating !== 'true' &&
             vous.some(t => t.includes('Dessine un phare.')) && vous.some(t => t.includes("Ajoute aussi l'AVIF.")) &&
-            !vous.some(t => t.includes('Et un bateau.')) && dernierVous < dernierMoodix &&
-            messages[dernierMoodix].textContent.includes('Voici le phare, avec la mer.');
+            !vous.some(t => t.includes('Et un bateau.')) && dernierVous < dernierAxolithe &&
+            messages[dernierAxolithe].textContent.includes('Voici le phare, avec la mer.');
         })()`),
       { within: 8000 },
     );
@@ -2770,7 +2770,7 @@ try {
       stream([{ choices: [{ delta: { content: 'C’est Tokyo.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }]),
     );
     const derniers = () =>
-      js(`[...document.querySelectorAll('#messages > article.message')].slice(-4).map(m => (m.classList.contains('user') ? 'vous : ' : 'moodix : ') +
+      js(`[...document.querySelectorAll('#messages > article.message')].slice(-4).map(m => (m.classList.contains('user') ? 'vous : ' : 'axolithe : ') +
         (['Crée un phare.', 'Voici votre phare.', 'Quelle est la capitale du Japon ?', 'C’est Tokyo.'].find(mots => m.textContent.includes(mots)) ?? m.textContent)).join(' | ')`);
     await run(
       'message en attente : écrit pendant une image, il vient sous elle, et sa réponse dessous',
@@ -2789,7 +2789,7 @@ try {
         return true;
       },
       async () =>
-        (await derniers()) === 'vous : Crée un phare. | moodix : Voici votre phare. | vous : Quelle est la capitale du Japon ? | moodix : C’est Tokyo.' &&
+        (await derniers()) === 'vous : Crée un phare. | axolithe : Voici votre phare. | vous : Quelle est la capitale du Japon ? | axolithe : C’est Tokyo.' &&
         (await js(`document.getElementById('en-attente').hidden && document.documentElement.dataset.generating !== 'true' && document.getElementById('prompt').value === ''`)),
       { within: 8000 },
     );
@@ -2819,8 +2819,8 @@ try {
   }
 
   /**
-   * (23/12) Un message écrit pendant le travail de l'agent : il se place entre ce que Moodix avait montré et ce qu'il fait
-   * ensuite, chaque bloc avec ses étapes ; la page rechargée montre la même suite. Avec MOODIX_CHECK_SHOTS=<dossier>, une
+   * (23/12) Un message écrit pendant le travail de l'agent : il se place entre ce qu'Axolithe avait montré et ce qu'il fait
+   * ensuite, chaque bloc avec ses étapes ; la page rechargée montre la même suite. Avec AXOLITHE_CHECK_SHOTS=<dossier>, une
    * image pendant, et une après rechargement.
    */
   async function messagePendantLeTravail() {
@@ -2840,7 +2840,7 @@ try {
           },
         ]);
     let vu = '';
-    // Chaque message ; de Moodix, ses mots et les lignes de sa trace, qu'on ouvre le temps de les lire.
+    // Chaque message ; d'Axolithe, ses mots et les lignes de sa trace, qu'on ouvre le temps de les lire.
     const suite = () =>
         js(`[...document.querySelectorAll('#messages > article.message')].map(article => {
           if (article.classList.contains('user')) return 'vous : ' + article.querySelector('.message-body').textContent.trim();
@@ -2848,20 +2848,20 @@ try {
           ouvrir();
           const lignes = [...article.querySelectorAll(':scope > .trace > .etape')].map(ligne => ligne.querySelector('.ligne-objet').textContent);
           ouvrir();
-          return 'moodix : ' + [...article.querySelectorAll(':scope > .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' / ') + ' [' + lignes.join(', ') + ']' +
+          return 'axolithe : ' + [...article.querySelectorAll(':scope > .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' / ') + ' [' + lignes.join(', ') + ']' +
             (document.documentElement.dataset.generating === 'true' ? '' : ' ' + tete.querySelector('.tete-duree').textContent);
         }).join('\\n')`),
       photo = async nom => {
-        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
         await wait(400);
-        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       },
       detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]);
-    const AVANT = 'vous : Convertis les images.\nmoodix : Je lis le script. [Je regarde a.rs., a.rs]\nvous : Ajoute aussi l’AVIF.\nmoodix : Je regarde l’AVIF.',
+    const AVANT = 'vous : Convertis les images.\naxolithe : Je lis le script. [Je regarde a.rs., a.rs]\nvous : Ajoute aussi l’AVIF.\naxolithe : Je regarde l’AVIF.',
       // (Finie, chaque bloc dit son temps.)
       APRES = AVANT.replace('a.rs]', 'a.rs] 2 s') + ' / C’est fait, avec l’AVIF. [Je regarde b.rs., b.rs] 2 s';
     await run(
-      'message pendant le travail : entre ce que Moodix avait montré et ce qu’il fait ensuite',
+      'message pendant le travail : entre ce qu’Axolithe avait montré et ce qu’il fait ensuite',
       async () => {
         if (!(await reloaded())) return false;
         simulated = {
@@ -2928,7 +2928,7 @@ try {
   /**
    * (24/12) Une réponse avec de vraies formules (public/chat/texte.mjs, composants/formule.mjs) : dessinées par KaTeX sous la règle de
    * sécurité de la page (toute erreur de la console arrête le contrôle), à leur place à trois tailles de fenêtre et dans le petit chat,
-   * jamais leur code pendant qu'elles s'écrivent, leur code dans une copie. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
+   * jamais leur code pendant qu'elles s'écrivent, leur code dans une copie. Avec AXOLITHE_CHECK_SHOTS=<dossier>, des images.
    */
   async function formules() {
     const disposee = laidOut;
@@ -2937,9 +2937,9 @@ try {
       gardait = await keptForAStep(true),
       fenetre = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
       photo = async nom => {
-        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
         const { data } = await send('Page.captureScreenshot', { format: 'png' });
-        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from(data, 'base64'));
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from(data, 'base64'));
       };
     await fenetre(1280, 720);
     const longue = Array.from({ length: 30 }, (_, i) => 'a_{' + i + '} x^{' + i + '}').join(' + '),
@@ -3081,7 +3081,7 @@ try {
   /**
    * (23/12) Quatre retours sur le Chat : la frise garde ses ratés visibles à tout nombre d'étapes ; une référence regardée
    * se dit dans la trace, pas dans la réponse ; un chemin dit son dossier et se clique (l'ouverture est remplacée dans la
-   * page : aucune fenêtre ne s'ouvre) ; une référence envoyée s'agrandit. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
+   * page : aucune fenêtre ne s'ouvre) ; une référence envoyée s'agrandit. Avec AXOLITHE_CHECK_SHOTS=<dossier>, des images.
    */
   async function retoursDuChat() {
     const disposee = laidOut;
@@ -3092,10 +3092,10 @@ try {
     let vu = '';
     const detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]),
       photo = async (nom, clip) => {
-        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
         await wait(300);
         const { data } = await send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) });
-        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from(data, 'base64'));
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from(data, 'base64'));
       };
     const source = fileURLToPath(new URL('../public/markdown.mjs', import.meta.url)).replaceAll('\\', '/'),
       dossier = fileURLToPath(new URL('../public', import.meta.url)).replace(/[\\/]$/, ''),
@@ -3114,7 +3114,7 @@ try {
         { role: 'user', content: [{ type: 'text', text: 'Regarde #ref1.' }, { type: 'image_url', file: jointe.file, image_url: { url: image }, ref: '#ref1' }] },
         {
           role: 'assistant',
-          content: 'L’image est là : `' + source + '`. Un type, `text/html`, et un absent : `F:/inexistant-moodix/rien/x.png`.',
+          content: 'L’image est là : `' + source + '`. Un type, `text/html`, et un absent : `F:/inexistant-axolithe/rien/x.png`.',
           tool_calls: [{ id: appel, type: 'function', function: { name: 'local_read_resource', arguments: '{"ids":["a"]}' } }],
           etapes: [{ genre: 'lit', ms: 900, resume: '#ref1', appel }, { genre: 'commande', ms: 400, resume: 'npm test', issue: 'echec', code: 1 }],
           bilan: { ms: 2000 },
@@ -3303,7 +3303,7 @@ try {
         prevision: { sens: 'remettre', reviennent: 192, deplaces: 192, retires: ['sommaire.csv'], commande: true,
           laisses: ['change', 'reponse-suivante', 'absent', 'place-prise', 'trop-gros', 'trop-ancien', 'pas-garde', 'interrompu', 'disque-absent', 'refuse'].flatMap((raison, rang) => [laisse(raison, rang + 'a.pdf'), laisse(raison, rang + 'b.pdf')]) },
         remise: { revenus: 193, laisses: [], reponses: [sienne({ aRemettre: 0, aRetablir: 193 })], revision: null,
-          message: { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours.' } },
+          message: { role: 'user', internal: true, content: 'Note from Axolithe, not written by the user: the user undid the file changes of an earlier answer of yours.' } },
       };
     reponses.remise.laisses = reponses.prevision.laisses;
     let vu = '';
@@ -3513,9 +3513,9 @@ try {
   }
 
   /**
-   * (22/12) Les sous-agents dans la conversation principale, à 1280 × 720 : la réponse de Moodix (imitée, retenue) en
+   * (22/12) Les sous-agents dans la conversation principale, à 1280 × 720 : la réponse d'Axolithe (imitée, retenue) en
    * lance un ; sa ligne (son signe, son nom, ce qu'il fait, son temps) passe d'« À venir » à « En cours » puis à « Fait »,
-   * comme son propre tour le dit sur le fil ; ce qu'il écrit à Moodix se lit aussitôt dessous ; un clic entre dans sa
+   * comme son propre tour le dit sur le fil ; ce qu'il écrit à Axolithe se lit aussitôt dessous ; un clic entre dans sa
    * conversation (la barre, sa consigne, sa réponse, la saisie qui lui écrit, le modèle grisé avec sa raison) ; Échap
    * ramène là où vous étiez ; la réponse finie, sa ligne n'est plus que dans la trace. Les tours sont imités, sa
    * conversation écrite au serveur ; la page est la vraie.
@@ -3572,7 +3572,7 @@ try {
       if (!ligne) return faux;
       const dit = classe => ligne.querySelector(classe)?.textContent ?? '', boite = ligne.getBoundingClientRect(),
         zone = document.getElementById('chat-area').getBoundingClientRect(), fin = ligne.querySelector('.ligne-bout');
-      voir('dans la réponse de Moodix', ligne.closest('#messages > article.message')?.classList.contains('assistant'));
+      voir('dans la réponse d’Axolithe', ligne.closest('#messages > article.message')?.classList.contains('assistant'));
       voir('dans ${ou === 'trace' ? 'la trace' : 'le fil'}', Boolean(ligne.closest('.trace')) === ${ou === 'trace'});
       voir('à l’écran (' + [boite.left, boite.top, boite.width, boite.height].map(Math.round).join(',') + ')', boite.width > 0 && boite.height > 0 && boite.top >= zone.top && boite.bottom <= zone.bottom);
       const signe = ligne.querySelector('.ligne-signe [role="img"]')?.getAttribute('aria-label');
@@ -3586,7 +3586,7 @@ try {
       return faux;
     })()`;
     await run(
-      'sous-agents : sa ligne dans la réponse de Moodix, en attente de son tour',
+      'sous-agents : sa ligne dans la réponse d’Axolithe, en attente de son tour',
       async () => {
         // (Dans le Chat : les étapes d'avant laissent le Studio à l'écran.)
         vueAvant = await js(`document.body.dataset.view`);
@@ -3631,7 +3631,7 @@ try {
     );
     detail('sous-agents : il travaille');
     await run(
-      'sous-agents : ce qu’il écrit à Moodix se lit aussitôt, sous sa ligne',
+      'sous-agents : ce qu’il écrit à Axolithe se lit aussitôt, sous sa ligne',
       () => dire(principal.id, principal.conversationId, { quoi: 'message-du-sous-agent', qui: NOM, conversation: enfant, texte: 'Un export est cassé, je regarde pourquoi.' }).then(() => true),
       () =>
         voir(`(() => {
@@ -3640,8 +3640,8 @@ try {
           voir('un seul message (' + messages.length + ')', messages.length === 1);
           if (!message) return faux;
           voir('sous sa ligne', message.previousElementSibling?.matches('.sous-agent'));
-          voir('de qui (' + message.querySelector('.sous-agent-de')?.textContent + ')', message.querySelector('.sous-agent-de')?.textContent === ${JSON.stringify(NOM + ', à Moodix')});
-          voir('nom pour le lecteur (' + message.getAttribute('aria-label') + ')', message.getAttribute('role') === 'note' && message.getAttribute('aria-label') === ${JSON.stringify(NOM + ', à Moodix')});
+          voir('de qui (' + message.querySelector('.sous-agent-de')?.textContent + ')', message.querySelector('.sous-agent-de')?.textContent === ${JSON.stringify(NOM + ', à Axolithe')});
+          voir('nom pour le lecteur (' + message.getAttribute('aria-label') + ')', message.getAttribute('role') === 'note' && message.getAttribute('aria-label') === ${JSON.stringify(NOM + ', à Axolithe')});
           voir('son texte', message.querySelector('.texte')?.textContent.trim() === 'Un export est cassé, je regarde pourquoi.');
           voir('à l’écran', message.checkVisibility() && message.getBoundingClientRect().height > 0);
           voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
@@ -3649,7 +3649,7 @@ try {
         })()`),
       { within: 5000 },
     );
-    detail('sous-agents : ce qu’il écrit à Moodix');
+    detail('sous-agents : ce qu’il écrit à Axolithe');
     await run(
       'sous-agents : fini, les premiers mots de son rapport et le temps qu’il a pris',
       () => etatEnfant('fini', { texte: 'Deux exports trouvés.', bilan: { ms: 12_000 }, fin: { rendu: false, modeleAbsent: false, complet: true } }).then(() => true),
@@ -3690,7 +3690,7 @@ try {
           voir('retour', retour?.textContent === titre && retour.getAttribute('aria-label') === 'Revenir à la conversation principale');
           voir('barre pas au-dessus du fil', Boolean(barre) && Math.abs(barre.getBoundingClientRect().bottom - zone.getBoundingClientRect().top) <= 1);
           const consigne = fil?.firstElementChild;
-          voir('sa consigne (' + consigne?.textContent + ')', consigne?.querySelector('.consigne-de')?.textContent === 'Moodix lui a demandé' && consigne.querySelector('.texte')?.textContent.trim() === 'Trouve les exports.');
+          voir('sa consigne (' + consigne?.textContent + ')', consigne?.querySelector('.consigne-de')?.textContent === 'Axolithe lui a demandé' && consigne.querySelector('.texte')?.textContent.trim() === 'Trouve les exports.');
           const reponse = fil?.querySelector('article.message.assistant');
           voir('sa réponse', reponse?.getAttribute('aria-label') === ${JSON.stringify('Réponse du sous-agent ' + NOM)} && reponse.textContent.includes('Deux exports trouvés.'));
           voir('saisie « ' + prompt.placeholder + ' »', prompt.placeholder === 'Écrivez au sous-agent…');
@@ -3764,7 +3764,7 @@ try {
    * (24/12) Les programmes que l'agent laisse tourner, à 1280 × 720 : de vrais programmes, lancés par le serveur comme le
    * modèle les lancerait (`POST /api/essai/programme`). Rien pour une conversation sans agent ; une ligne chacun au-dessus de
    * la saisie, qui ne bouge pas ; au-delà de trois la bande défile ; un clic en arrête un ; la page rechargée les retrouve ;
-   * « Fermer » le demande d'abord. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
+   * « Fermer » le demande d'abord. Avec AXOLITHE_CHECK_SHOTS=<dossier>, des images.
    */
   async function programmesDeLAgent() {
     const disposee = laidOut;
@@ -3780,9 +3780,9 @@ try {
       lances = [],
       lancer = commande => lances.push(development('essai/programme', { conversationId, dossier, commande }).catch(erreur => problems.push([step, 'programme', String(erreur?.message ?? erreur)]))),
       photo = async nom => {
-        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        if (!process.env.AXOLITHE_CHECK_SHOTS) return;
         await wait(300);
-        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       };
     let vu = '';
     // (Celles de composants/question.mjs : les fenêtres toutes faites d'index.html ont un identifiant.)
@@ -3896,7 +3896,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
     detail();
     await run(
-      'programmes : « Fermer » le demande d’abord ; Échap, et Moodix reste ouvert',
+      'programmes : « Fermer » le demande d’abord ; Échap, et Axolithe reste ouvert',
       async () => {
         if (!(await click('#settings-open')) || !(await until(() => js(`document.getElementById('settings').open && !document.getElementById('shutdown-app').disabled`), 5000))) return false;
         await click('#settings-tab-application');
@@ -3907,11 +3907,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await press('Escape', 'Escape', 27);
         return true;
       },
-      async () => vu === 'Fermer Moodix ?2 programmes tournent encore : ils s’arrêteront aussi.AnnulerFermer' && (await js(`!document.querySelector(${QUESTION})`)) && (await development('programmes')).programmes.length === 2,
+      async () => vu === 'Fermer Axolithe ?2 programmes tournent encore : ils s’arrêteront aussi.AnnulerFermer' && (await js(`!document.querySelector(${QUESTION})`)) && (await development('programmes')).programmes.length === 2,
       { within: 3000 },
     );
     detail();
-    // Une version proposée, que la page seule imagine : rien ne se télécharge, et Moodix ne redémarre pas.
+    // Une version proposée, que la page seule imagine : rien ne se télécharge, et Axolithe ne redémarre pas.
     const majQuestion = () => js(`document.querySelector(${QUESTION})?.textContent ?? ''`),
       entree = async () => {
         await press('Enter', 'Enter', 13, '\r');
@@ -3934,7 +3934,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await press('Escape', 'Escape', 27);
         return true;
       },
-      async () => vu === 'Redémarrer Moodix ?2 programmes tournent encore : ils s’arrêteront aussi.AnnulerRedémarrer' && (await majQuestion()) === '' && (await bloc()) === 'disponible' && (await js('window.__maj.length')) === 0,
+      async () => vu === 'Redémarrer Axolithe ?2 programmes tournent encore : ils s’arrêteront aussi.AnnulerRedémarrer' && (await majQuestion()) === '' && (await bloc()) === 'disponible' && (await js('window.__maj.length')) === 0,
       { within: 3000 },
     );
     detail();
@@ -3955,25 +3955,25 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await press('Escape', 'Escape', 27);
         return true;
       },
-      async () => vu === JSON.stringify(['Redémarrer Moodix ?3 programmes tournent encore : ils s’arrêteront aussi.AnnulerRedémarrer', true, ['install']]) && (await bloc()) === 'disponible' && (await js(`window.__maj.join()`)) === 'install,cancel',
+      async () => vu === JSON.stringify(['Redémarrer Axolithe ?3 programmes tournent encore : ils s’arrêteront aussi.AnnulerRedémarrer', true, ['install']]) && (await bloc()) === 'disponible' && (await js(`window.__maj.join()`)) === 'install,cancel',
       { within: 3000 },
     );
     detail();
     await Promise.all(lances);
     await js(`(window.fetch = window.__avantMaj, document.querySelector('#settings-update .bouton-icone')?.click(), true)`);
     await click('#settings-open');
-    // La page comme dans la fenêtre de Moodix, qui n'est ici qu'un compteur : elle demande ce qu'Alt+F4 doit faire.
+    // La page comme dans la fenêtre d'Axolithe, qui n'est ici qu'un compteur : elle demande ce qu'Alt+F4 doit faire.
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.__fermee = 0;
         window.__TAURI__ = { window: { getCurrentWindow: () => ({ close: () => window.__fermee++, minimize() {}, toggleMaximize() {}, startDragging() {} }) } };
         new MutationObserver((vu, veille) => { if (!document.documentElement) return; document.documentElement.dataset.fenetre = 'plein'; veille.disconnect(); }).observe(document, { childList: true });`,
     });
     await run(
-      'programmes : Alt+F4 pose la question de la croix, une seule fois ; Échap garde Moodix ouvert, Entrée le ferme',
+      'programmes : Alt+F4 pose la question de la croix, une seule fois ; Échap garde Axolithe ouvert, Entrée le ferme',
       async () => {
         if (!(await reloaded())) return false;
         const dits = [],
-          demanderAFermer = async () => dits.push(await js('window.moodixFermeture()'));
+          demanderAFermer = async () => dits.push(await js('window.axolitheFermeture()'));
         for (const touche of [['Escape', 'Escape', 27], ['Enter', 'Enter', 13, '\r']]) {
           await demanderAFermer();
           if (!(await until(async () => (await majQuestion()) !== '', 4000))) return false;
@@ -4021,7 +4021,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
    * les vrais tours. Trois agents attendus ont leur ligne dans la réponse ; vous écrivez, la réponse arrive et leurs lignes passent
    * au-dessus de la saisie, qui ne bouge pas ; un clic ouvre la conversation de l'un ; un autre demande un accord, à son nom, sans
    * qu'aucune réponse ne se fasse ; un carré en arrête un ; la page rechargée les retrouve ; « Fermer » les nomme ; le dernier fini,
-   * Moodix reprend une fois, dans une réponse à part, qui l'est encore une fois la page rechargée.
+   * Axolithe reprend une fois, dans une réponse à part, qui l'est encore une fois la page rechargée.
    */
   async function agentsEnFond() {
     const disposee = laidOut;
@@ -4165,7 +4165,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
     detail();
     await run(
-      'agents en fond : « Fermer » nomme celui qui travaille encore ; Échap, et Moodix reste ouvert',
+      'agents en fond : « Fermer » nomme celui qui travaille encore ; Échap, et Axolithe reste ouvert',
       async () => {
         if (!(await click('#settings-open')) || !(await until(() => js(`document.getElementById('settings').open && !document.getElementById('shutdown-app').disabled`), 5000))) return false;
         await click('#settings-tab-application');
@@ -4175,7 +4175,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await press('Escape', 'Escape', 27);
         await until(() => js(`!document.querySelector('dialog.question:not([id])')`), 3000);
         await click('#settings-open');
-        return vu === `Fermer Moodix ?L’agent « ${MARTIN} » travaille encore : il s’arrêtera aussi.AnnulerFermer`;
+        return vu === `Fermer Axolithe ?L’agent « ${MARTIN} » travaille encore : il s’arrêtera aussi.AnnulerFermer`;
       },
       () => js(`!document.getElementById('settings').open`),
       { within: 3000 },
@@ -4183,7 +4183,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     detail();
     const fini = la => la.reponses.at(-1) === 'Voici le tableau.' && la.reponses.at(-2).endsWith('Le prix sans la taxe.') && !la.bande.length && la.colle && la.bas === bas && la.libre && la.page;
     await run(
-      'agents en fond : le dernier fini, Moodix reprend une seule fois, dans une réponse à part ; la bande n’est plus là',
+      'agents en fond : le dernier fini, Axolithe reprend une seule fois, dans une réponse à part ; la bande n’est plus là',
       () => (ouvrir(MARTIN), true),
       async () => {
         if (!fini(await voir())) return false;
@@ -4213,7 +4213,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   /**
    * (24/12) La même question posée à chaque fichier, à 1280 × 720 : une vraie lecture, lancée par le serveur comme le modèle la
    * lancerait (`POST /api/essai/lecture`), retenue faute de modèle. Un carré par fichier au bout de sa réponse, relue en ouvrant
-   * la conversation ; arrêtée d'un clic, le bloc garde sa hauteur et rien ne bouge. Avec MOODIX_CHECK_SHOTS=<dossier>, une image.
+   * la conversation ; arrêtée d'un clic, le bloc garde sa hauteur et rien ne bouge. Avec AXOLITHE_CHECK_SHOTS=<dossier>, une image.
    */
   async function lectureDeFichiers() {
     const disposee = laidOut;
@@ -4255,7 +4255,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       { within: 10000 },
     );
     detail();
-    if (process.env.MOODIX_CHECK_SHOTS) await writeFile(join(process.env.MOODIX_CHECK_SHOTS, 'lecture.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    if (process.env.AXOLITHE_CHECK_SHOTS) await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, 'lecture.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await run(
       'lecture : arrêtée d’un clic, rien ne bouge ; sans fichier lu, son tableau est grisé',
       async () => tap('#messages .lecture .doux'),
@@ -4274,8 +4274,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   }
 
   /**
-   * (22/12) Ce que Moodix fait pendant une réponse, à 1280 × 720 : une recherche sur le web, une page lue, des commandes.
-   * Fermée, la trace ne montre que l'étape qui se fait, d'une ligne ; un clic sur la ligne de Moodix l'ouvre : les sites
+   * (22/12) Ce qu'Axolithe fait pendant une réponse, à 1280 × 720 : une recherche sur le web, une page lue, des commandes.
+   * Fermée, la trace ne montre que l'étape qui se fait, d'une ligne ; un clic sur la ligne d'Axolithe l'ouvre : les sites
    * trouvés, la page, la limite gratuite d'Exa, ce qui a raté, ce qui a été refusé ; finie, la réponse garde ses mots, un
    * autre clic la referme. Rien ne fait défiler la page. Le tour est imité ; la page est la vraie.
    */
@@ -4389,7 +4389,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
     detail('trace : une recherche qui se fait');
     await run(
-      'trace : un clic sur la ligne de Moodix l’ouvre ; les sites trouvés, puis la page qui se lit',
+      'trace : un clic sur la ligne d’Axolithe l’ouvre ; les sites trouvés, puis la page qui se lit',
       async () => {
         await etat([pense, cherche(true)], { genre: 'lit', ms: 200, resume: PAGE, web: { adresse: PAGE, site: 'caniuse.com' } });
         return ouvrirLaTrace();
@@ -4527,7 +4527,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       () => true,
       async () => {
         const wrong = [],
-          kept = await js(`localStorage.getItem('moodix.onglets.ouverts')`),
+          kept = await js(`localStorage.getItem('axolithe.onglets.ouverts')`),
           // (The tabs come back only while the conversations are kept, Paramètres: on for the step, then as they were.)
           keep = on => js(`(async () => { const { token, preferences } = await (await fetch('/api/bootstrap')).json();
             const before = preferences?.saveHistory === true;
@@ -4541,7 +4541,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             return until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .onglet.ouvert')`), 15000);
           };
         for (const count of [1, 3, 8, 17, 40]) {
-          await js(`localStorage.setItem('moodix.onglets.ouverts', JSON.stringify({
+          await js(`localStorage.setItem('axolithe.onglets.ouverts', JSON.stringify({
             liste: Array.from({ length: ${count} }, (_, i) => ({ cle: 'essai' + i, id: null, projet: 'inbox' })),
             ouvert: 'essai${count - 1}' }))`);
           if (!(await reload())) {
@@ -4577,7 +4577,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           }
         }
         await js(`(() => { const kept = ${JSON.stringify(kept)};
-          if (kept === null) localStorage.removeItem('moodix.onglets.ouverts'); else localStorage.setItem('moodix.onglets.ouverts', kept); })()`);
+          if (kept === null) localStorage.removeItem('axolithe.onglets.ouverts'); else localStorage.setItem('axolithe.onglets.ouverts', kept); })()`);
         await keep(history);
         await viewport(1280, 720);
         if (!(await reload())) wrong.push('la page ne s’est pas rouverte avec ses onglets');
@@ -4587,7 +4587,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     );
   }
   /**
-   * Moodix without a model of chat (the installer chooses it now, the page has no first launch): its model removed in
+   * Axolithe without a model of chat (the installer chooses it now, the page has no first launch): its model removed in
    * the settings, they stay open; loaded again, the page opens as every day, without that model.
    */
   async function withoutModel() {
@@ -4662,8 +4662,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await verticalVideo();
     // (The page notes its tabs and its place as it goes: written after it.)
     await js(`(() => { addEventListener('pagehide', () => {
-        localStorage.setItem('moodix.onglets.ouverts', ${JSON.stringify(JSON.stringify({ liste: [...tabs, open], ouvert: open.cle }))});
-        sessionStorage.setItem('moodix.onglet', ${JSON.stringify(JSON.stringify({ conversationId: open.id, projectId: project, view: 'chat' }))});
+        localStorage.setItem('axolithe.onglets.ouverts', ${JSON.stringify(JSON.stringify({ liste: [...tabs, open], ouvert: open.cle }))});
+        sessionStorage.setItem('axolithe.onglet', ${JSON.stringify(JSON.stringify({ conversationId: open.id, projectId: project, view: 'chat' }))});
       });
       return true; })()`);
   }
@@ -6056,7 +6056,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         words: zoom.parentElement.textContent.replace(/\\d+ prises?/, '').trim(),
         right: Math.round(Math.max(...tiles.map(tile => tile.right)) - zoom.parentElement.getBoundingClientRect().right),
         inLine: box.top >= line.top && box.bottom <= line.bottom,
-        wide: Math.round(box.width), kept: localStorage.getItem('moodix.archives.zoom'), tiles: tiles.length,
+        wide: Math.round(box.width), kept: localStorage.getItem('axolithe.archives.zoom'), tiles: tiles.length,
         low: Math.min(...rows), high: Math.max(...rows),
         ratio: devicePixelRatio, scale: visualViewport.scale, inner: innerWidth,
         overflow: document.documentElement.scrollWidth > innerWidth });
@@ -7287,7 +7287,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
       if (read.scrolled !== 0) wanted.push('la fenêtre a défilé de ' + -read.scrolled + ' px');
       // (0.6.914) Each action in the bar, 40 px high; (maquette « l-prise ») Refaire, « Ouvrir dans le Studio » and
-      // Télécharger at its right, to its end (Moodix AI rises above the bar), the middle in the middle; the star and the
+      // Télécharger at its right, to its end (Axolithe rises above the bar), the middle in the middle; the star and the
       // opinions at its left. In the keys as they are seen: Refaire and the Studio after the actions of the middle.
       for (const action of read.actions ?? []) {
         if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
@@ -7362,7 +7362,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     // « Plus de détails », opened once: it stays open from one take to the next. (0.6.919) Unrolled at its height, and
     // nothing of the panel narrower for it (its scrollbar has its room kept).
     await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', async () => {
-      await js(`window.__moodixRow = document.getElementById('media-prompt-row').getBoundingClientRect().width`);
+      await js(`window.__axolitheRow = document.getElementById('media-prompt-row').getBoundingClientRect().width`);
       return click('#media-more-toggle');
     }, () =>
       js(`(() => {
@@ -7370,7 +7370,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         return document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true' &&
           getComputedStyle(list).visibility === 'visible' && Math.abs(list.getBoundingClientRect().height - list.scrollHeight) < 1 &&
           list.scrollHeight > 0 &&
-          document.getElementById('media-prompt-row').getBoundingClientRect().width === window.__moodixRow;
+          document.getElementById('media-prompt-row').getBoundingClientRect().width === window.__axolitheRow;
       })()`), { within: 1500 });
     for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
       await run(
@@ -7737,7 +7737,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           return wanted.length === 0;
         },
       );
-    // The keys reach every control of the window, the focus kept in it; (0.6.911) and Moodix AI, the one thing of the
+    // The keys reach every control of the window, the focus kept in it; (0.6.911) and Axolithe, the one thing of the
     // bar in reach while a take is open, never the page behind.
     await run('Fenêtre d’une prise : Tab atteint tout', async () => {
       await js(`document.getElementById('original-dialog').focus()`);
@@ -7762,7 +7762,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       for (const name of ['media-fil-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
         'media-like', 'media-dislike', 'take-card-infos', 'agent-open'])
         if (!seen.has(name)) wanted.push('Tab n’atteint pas ' + name);
-      if (outside) wanted.push('le focus sort de la fenêtre et de Moodix AI');
+      if (outside) wanted.push('le focus sort de la fenêtre et d’Axolithe');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
     });
@@ -8092,12 +8092,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             look = async (name, options) => {
               await wait(250);
               for (const what of await js(foot(options))) found.push(name + ' : ' + what);
-              // (0.6.865) With MOODIX_CHECK_SHOTS=<folder>, a picture of each foot, to look at (the bar of a take and
+              // (0.6.865) With AXOLITHE_CHECK_SHOTS=<folder>, a picture of each foot, to look at (the bar of a take and
               // the one of the bobine, which share their style).
-              if (process.env.MOODIX_CHECK_SHOTS) {
+              if (process.env.AXOLITHE_CHECK_SHOTS) {
                 const { data } = await send('Page.captureScreenshot', { format: 'png' });
                 await writeFile(
-                  join(process.env.MOODIX_CHECK_SHOTS, `pied ${name} ${width}x${height}.png`),
+                  join(process.env.AXOLITHE_CHECK_SHOTS, `pied ${name} ${width}x${height}.png`),
                   Buffer.from(data, 'base64'),
                 );
               }
@@ -8328,7 +8328,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
    * in another conversation. « Voir la bobine », then the way back of the bobine: the empty screen again, « Revenir
    * à l’image » without a number (it said « Voir l’image 3 » and put that take there, never chosen). And the two empty
    * screens alike: the same black, the same fine line, the same scene around, the format and the size in the middle
-   * in the same writing; no Éclipse. With MOODIX_CHECK_SHOTS=<folder>, a picture of each, at his size and on a large
+   * in the same writing; no Éclipse. With AXOLITHE_CHECK_SHOTS=<folder>, a picture of each, at his size and on a large
    * screen.
    */
   async function emptyScreens() {
@@ -8446,8 +8446,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         }; image.onerror = () => resolve(null); image.src = 'data:image/png;base64,${shot}'; })`),
       shoot = async () => (await send('Page.captureScreenshot', { format: 'png' })).data,
       keep = async (shot, name) => {
-        if (process.env.MOODIX_CHECK_SHOTS)
-          await writeFile(join(process.env.MOODIX_CHECK_SHOTS, name + '.png'), Buffer.from(shot, 'base64'));
+        if (process.env.AXOLITHE_CHECK_SHOTS)
+          await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, name + '.png'), Buffer.from(shot, 'base64'));
       };
     await run(
       'Cadres vides : le Studio vide en Image, une bobine vide, la dernière prise du projet ailleurs',
@@ -9086,7 +9086,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           return lit === 'rgb(238, 232, 222) rgb(11, 11, 10)' && dimmed === 'rgba(238, 232, 222, 0.075)';
         })()`),
     );
-    // (21/12) What Moodix is doing takes what the folder and the model leave it: they keep their width, the sentence is
+    // (21/12) What Axolithe is doing takes what the folder and the model leave it: they keep their width, the sentence is
     // cut first, whole in its bubble; one line, nothing out of the box. (Written in the page, read at once, given back.)
     await run(
       'Chat : une longue phrase de la saisie laisse leur place au dossier et au modèle, entière dans sa bulle',
@@ -9099,7 +9099,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           folder.hidden = false; cancel.hidden = false; send.hidden = true; delete state.dataset.tip;
           state.textContent = '';
           const alone = wide(), high = Math.round(box('chat-form').height), said = [];
-          for (const text of ['Préparation des images…', 'Le modèle se charge…', 'Une phrase bien plus longue que tout ce que Moodix écrit là aujourd’hui, pour voir ce qui cède']) {
+          for (const text of ['Préparation des images…', 'Le modèle se charge…', 'Une phrase bien plus longue que tout ce qu’Axolithe écrit là aujourd’hui, pour voir ce qui cède']) {
             state.textContent = text;
             delete state.dataset.tip;
             state.dispatchEvent(new PointerEvent('pointerover'));
@@ -9275,7 +9275,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await run('Mémoire : la recherche des Paramètres la trouve', () => chercher('souvenir'), () =>
       js(`[...document.querySelectorAll('.settings-found-name')].some(nom => nom.textContent === 'Mémoire')`), { within: 2000 });
     await chercher('');
-    // (Échap revient d’abord de la page « Mémoire » à « Moodix AI », puis referme.)
+    // (Échap revient d’abord de la page « Mémoire » à « Axolithe », puis referme.)
     await run('Mémoire : les Paramètres refermés', async () => {
       await key('Escape', 'Escape', 27);
       await wait(300);
@@ -9297,7 +9297,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     // (21/12, maquette ; 23/12, l'endroit ouvert relié au bloc) The bar of the window, drawn by the page, 40 px at the top:
     // the three icons (18 px) in cases of 34 × 40, side by side, the first 26 px from the edge (its form does not touch the
     // corner of the block) and the last 11 px before the tabs; the button Chat · Studio 12 px after the tabs, 10 px before the buttons of the window, or before the edge in a browser; the face where one can go only.
-    // Moodix AI (its capsule, until the ball of step 4) at the bottom right, 20 px from the edges, in the Studio and the
+    // Axolithe (its capsule, until the ball of step 4) at the bottom right, 20 px from the edges, in the Studio and the
     // Archives; hidden in the Chat. The same in the Studio and the Archives, to the pixel.
     const CORNER = `(() => {
       const box = element => element.getBoundingClientRect(),
@@ -9326,9 +9326,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       else if (controls?.getClientRects().length ? box(controls).left - box(faces[0]).right !== 10 : innerWidth - box(faces[0]).right !== 10)
         wrong = 'Chat · Studio n’est pas à sa place à droite';
       else if (!pill || !k || Math.round(k.width) !== 58 || Math.round(k.height) !== 58 || getComputedStyle(pill).borderTopLeftRadius !== '50%')
-        wrong = 'Moodix AI n’est pas la boule de 58 px';
+        wrong = 'Axolithe n’est pas la boule de 58 px';
       else if (Math.abs(innerWidth - k.right - 20) > 0.5 || Math.abs(innerHeight - k.bottom - 20) > 0.5)
-        wrong = 'Moodix AI n’est pas en bas à droite, à 20 px des bords';
+        wrong = 'Axolithe n’est pas en bas à droite, à 20 px des bords';
       // (Their bubble takes their title: help-tips.mjs.)
       else if (icons.some(icon => !icon.getAttribute('aria-label') || !(icon.title || icon.dataset.tip)) || !faces[0].textContent.trim())
         wrong = 'sans nom';
@@ -9347,7 +9347,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     const arrived = name =>
       until(() => js(`document.body.dataset.view === '${name}' && !document.documentElement.dataset.viewMove`), 4000);
     await run(
-      'Barre : les trois icônes, les onglets, Chat · Studio et Moodix AI à leur place, dans le Studio et les Archives ; dans le Chat la capsule cachée',
+      'Barre : les trois icônes, les onglets, Chat · Studio et Axolithe à leur place, dans le Studio et les Archives ; dans le Chat la capsule cachée',
       async () => {
         // (A window of a take left open by the steps before: closed, as Échap would.)
         await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
@@ -9367,13 +9367,13 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             for (const part of document.querySelectorAll('.barre-lieux, .onglets, .barre-vers')) bar.low = Math.min(bar.low, Number(getComputedStyle(part).opacity));
             requestAnimationFrame(seen);
           })(); })()`);
-        // In a browser, then in the window of Moodix; at the sizes of the screens and of his window.
+        // In a browser, then in the window of Axolithe; at the sizes of the screens and of his window.
         for (const frame of ['', 'cadre'])
           for (const [width, height] of [[1280, 720], [1270, 675], [1158, 675], [1912, 1020]]) {
             await js(`(() => { const root = document.documentElement;
               if (${JSON.stringify(frame)}) root.dataset.fenetre = ${JSON.stringify(frame)}; else delete root.dataset.fenetre; })()`);
             await viewport(width, height);
-            const where = `${frame ? 'fenêtre de Moodix, ' : ''}${width} × ${height}`,
+            const where = `${frame ? 'fenêtre d’Axolithe, ' : ''}${width} × ${height}`,
               seen = {};
             // (In the Studio already: its button is the Chat's.)
             for (const [name, button] of [['studio', null], ['library', '#library-open']]) {
@@ -9484,10 +9484,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               pair = [bare, framedShot];
             }
             if (!same) wrong.push(`${where} : le cadre de la page recouvre la barre`);
-            // (MOODIX_CHECK_SHOTS=<folder>: the two pictures of the bar that differ, to look at.)
-            if (!same && process.env.MOODIX_CHECK_SHOTS)
+            // (AXOLITHE_CHECK_SHOTS=<folder>: the two pictures of the bar that differ, to look at.)
+            if (!same && process.env.AXOLITHE_CHECK_SHOTS)
               for (const [index, data] of pair.entries())
-                await writeFile(join(process.env.MOODIX_CHECK_SHOTS, `barre ${index ? 'cadre' : 'plein'} ${width}x${height} ${scale}.png`), Buffer.from(data, 'base64'));
+                await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, `barre ${index ? 'cadre' : 'plein'} ${width}x${height} ${scale}.png`), Buffer.from(data, 'base64'));
             if (!under) wrong.push(`${where} : le cadre de la page ne se voit pas sous la barre`);
             const bar = await js(`(() => { const box = document.getElementById('window-bar').getBoundingClientRect();
               return [box.top, box.height]; })()`);
@@ -9580,7 +9580,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         plus: document.getElementById('tab-new')?.getAttribute('aria-label') || '',
         tip: (() => { const plus = document.getElementById('tab-new'); return plus?.dataset.tip || plus?.title || ''; })(),
         bubble: (() => { const open = document.querySelector('.onglet.ouvert > .onglet-corps'); return open?.dataset.tip || open?.title || ''; })(),
-        conversation: window.moodixState?.conversationId ?? null };
+        conversation: window.axolitheState?.conversationId ?? null };
     })()`;
     await run(
       'Onglets : « + » dans la face où l’on est, un clic revient, × ferme',
@@ -9773,7 +9773,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           incomplete: false,
           projectId: 'inbox',
         });
-        // (Reloaded as the window of Moodix: Réduire · Agrandir · Fermer are drawn there only, fenetre.mjs.)
+        // (Reloaded as the window of Axolithe: Réduire · Agrandir · Fermer are drawn there only, fenetre.mjs.)
         asWindow = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((seen, watch) => {
           if (!document.documentElement) return;
           document.documentElement.dataset.fenetre = 'plein';
@@ -9923,7 +9923,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               continue;
             }
             const { w, h, view, ink, far } = icon;
-            if (process.env.MOODIX_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, `${Math.round(far * 100)} % loin du dessin net`);
+            if (process.env.AXOLITHE_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, `${Math.round(far * 100)} % loin du dessin net`);
             if (far > 0.1) wrong.push(`${name}, ${at} : floue ou décalée, ${Math.round(far * 100)} % loin du même dessin net`);
             if (Math.abs(w - h) > 0.02 || view[2] !== 24 || view[3] !== 24) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
             if (Math.abs(w - size) > 0.02) wrong.push(`${name}, ${at} : ${w} px au lieu de ${size}`);
@@ -10046,9 +10046,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       return '';
     })()`;
     // (22/12, maquette) Un clic sur la boule ouvre le petit chat : 404 × 560, au-dessus d'elle, sur son bord droit, à
-    // 16 px ; entier aux quatre tailles ; « Écrivez à Moodix… » tant que rien de regardé n'est à l'écran.
+    // 16 px ; entier aux quatre tailles ; « Écrivez à Axolithe… » tant que rien de regardé n'est à l'écran.
     await run(
-      'Conversation : la boule ouvre le petit chat, 404 × 560 au-dessus d’elle, entier aux quatre tailles, « Écrivez à Moodix… »',
+      'Conversation : la boule ouvre le petit chat, 404 × 560 au-dessus d’elle, entier aux quatre tailles, « Écrivez à Axolithe… »',
       async () => {
         await click('#studio-open');
         await wait(600);
@@ -10070,7 +10070,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           if (said) wrong.push(`${width} × ${height} : ${said}`);
         }
         await viewport(1280, 720);
-        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Écrivez à Moodix…') wrong.push('le texte de la saisie');
+        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Écrivez à Axolithe…') wrong.push('le texte de la saisie');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -10105,7 +10105,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     // counts as looked at there (« Et l’image n ? », its picture in colours beside the microphone of the input). The
     // small window stays over it, where it was, of the same size, and takes what is written; the window of the media
     // closed, it is still there, the take under its veil (« Vous regardiez… »). (0.6.911, « voir une prise », étape 1)
-    // The window under the bar, which stays: all of it dimmed to 62 % and out of reach, but Moodix AI, at its place.
+    // The window under the bar, which stays: all of it dimmed to 62 % and out of reach, but Axolithe, at its place.
     const IMAGE_TILE = `[...document.querySelectorAll('#bobine-view .montage-take')].find(item =>
       /, image$/.test(item.querySelector('.library-pick')?.getAttribute('aria-label') || ''))`,
       CONV_BOX = `JSON.stringify((box => [box.left, box.top, box.width, box.height].map(Math.round))(
@@ -10145,9 +10145,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           if (now[1] < 48) wrong.push('le petit chat sort sous la barre : ' + now);
           const pill = document.getElementById('agent-open'), at = pill.getBoundingClientRect(),
             take = document.getElementById('original-dialog').getBoundingClientRect();
-          if (ball[0] !== ballWas[0] || ball[1] !== ballWas[1] - 56) wrong.push('Moodix AI n’est pas 56 px plus haut : ' + ball + ', avant ' + ballWas);
+          if (ball[0] !== ballWas[0] || ball[1] !== ballWas[1] - 56) wrong.push('Axolithe n’est pas 56 px plus haut : ' + ball + ', avant ' + ballWas);
           if (pill.closest('[inert]') || document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('#agent-open') !== pill)
-            wrong.push('Moodix AI n’est pas dans la main');
+            wrong.push('Axolithe n’est pas dans la main');
           if (${BAR}.some(part => !part.inert)) wrong.push('la barre reste active');
           if (Math.abs(take.top - document.getElementById('window-bar').getBoundingClientRect().bottom) > 0.5)
             wrong.push('la fenêtre de la prise n’est pas sous la barre : ' + take.top);
@@ -10166,7 +10166,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         // (Dimmed once the 0.24 s of its fading are over.)
         if (!(await until(() => js(`[...document.querySelectorAll('#window-bar > :is(.barre-lieux, .onglets, .barre-vers)')].every(part =>
           getComputedStyle(part).opacity === '0.62') && getComputedStyle(document.getElementById('top')).opacity === '1'`), 1500)))
-          wrong.push('la barre n’est pas éteinte à 62 %, ou Moodix AI l’est');
+          wrong.push('la barre n’est pas éteinte à 62 %, ou Axolithe l’est');
         await js(`document.getElementById('original-dialog').close()`);
         const back = await until(() => js(`document.getElementById('chat-panel').parentNode === document.body &&
           document.querySelector('#chat-form #dictate > .conv-look')?.classList.contains('is-before') &&
@@ -10343,8 +10343,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         right = Math.max(8, Math.min(24, innerWidth - ${width} - 8)), bottom = Math.max(8, Math.min(24, innerHeight - ${height} - 48));
         for (const [name, value] of [['droite', right], ['bas', bottom], ['l', ${width}], ['h', ${height}]]) panel.style.setProperty('--petit-' + name, value + 'px'); })()`);
     await run(
-      'Fenêtre de Moodix AI : à sa taille et plus petite, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
-      // Its states, written in the page as app.js writes them: a film is that of chat/film/, what Moodix asks those of
+      'Fenêtre d’Axolithe : à sa taille et plus petite, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
+      // Its states, written in the page as app.js writes them: a film is that of chat/film/, what Axolithe asks those of
       // chat/demandes/, the long answer is drawn by markdown.mjs.
       () =>
         js(`(async () => {
@@ -10383,12 +10383,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); demandes.replaceChildren(); demandes.hidden = true; saisie.montrer(null); };
           const bottom = () => { area.scrollTop = area.scrollHeight; };
           const write = text => { prompt.value = text; prompt.dispatchEvent(new Event('input', { bubbles: true })); };
-          // An answer of Moodix, drawn by trace.mjs: its line at its longest (its steps, its time, both speeds).
+          // An answer of Axolithe, drawn by trace.mjs: its line at its longest (its steps, its time, both speeds).
           const LONG = 'Le phare tourne toutes les cinq secondes : je garde ce rythme pour le faisceau dans la brume, et la mer reste agitée.';
           const reply = ({ ms = 754_000, bilan = { ms, lus: 1760, ecrits: 58 } } = {}) => {
             clear();
             const article = node('article', 'message assistant held-try'), body = node('div', 'message-body'), grid = node('div'),
-              trace = traceDeReponse({ nom: 'Moodix', outils: { lire: async () => null, dire: () => {}, quandChange: () => {} } });
+              trace = traceDeReponse({ nom: 'Axolithe', outils: { lire: async () => null, dire: () => {}, quandChange: () => {} } });
             trace.relire({ bilan, pensees: [LONG], etapes: [
               { genre: 'pense', ms: 41_000, resume: LONG.slice(0, 80) },
               { genre: 'cherche', ms: 1200, resume: 'phare brume faisceau', recherche: { requete: 'phare brume faisceau', finie: true, resultats: [
@@ -10400,7 +10400,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             return { article, body, grid, trace };
           };
           // Un film, d'après une vue comme le serveur la dit : l'état de chaque plan. « demander » : sa demande, au bout du
-          // fil ; « pose » : Moodix AI l'écrit au Studio.
+          // fil ; « pose » : Axolithe l'écrit au Studio.
           const film = (etats, { demander = false, pose = false } = {}) => {
             const { article, grid } = reply({ ms: 41_000 }), view = { article, placer: bloc => grid.after(bloc) }, talkId = 'essai', nothing = () => {},
               TEXTES = ['Le phare au crépuscule, la mer se retire', 'La nuit tombe, le faisceau commence à tourner sur les rochers et la mer agitée', 'La lampe s’allume derrière la vitre'],
@@ -10537,11 +10537,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       },
       () =>
         js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
-          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix…'`),
+          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder === 'Écrivez à Axolithe…'`),
       { within: 1500 },
     );
     // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
-    // says so (21/12, décision 17: « Écrivez à Moodix… »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
+    // says so (21/12, décision 17: « Écrivez à Axolithe… »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
     // microphones, under its grey veil, its bubble « Vous regardiez l’image n » (the dictation was the microphone
     // alone, the take forgotten); the pill and the dictation at the same place as in the Studio with it. The room has
     // neither the light of the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its
@@ -10565,7 +10565,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await run(
       // (0.6.875, his word of 12/12: « le fond disparaît quand on va dans Archives, c'est un bug ») The light of the room
       // stays in the Archives: the one of the last take, or the irisée when it is chosen; no neutral halo of their own.
-      'Archives : la prise regardée dans le Studio suit sous son voile, « Écrivez à Moodix… », la lumière de la salle',
+      'Archives : la prise regardée dans le Studio suit sous son voile, « Écrivez à Axolithe… », la lumière de la salle',
       async () => {
         studioCorner = await js(CORNER);
         if (!(await openArchives())) return false;
@@ -10586,7 +10586,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               root.dataset.lighting = 'prise';
               const take = shown('.room-veil') && shown('.room-glow') && !shown('.room-iris');
               if (before === undefined) delete root.dataset.lighting; else root.dataset.lighting = before;
-              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix…'
+              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Écrivez à Axolithe…'
                 && iris && take && shown('.room-vignette') && !shown('.room-reel') && shown('.room-grain');
             })()`),
           1500,
@@ -11859,7 +11859,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
    */
   async function dictationSteps() {
     // (21/12, décision 4) The dictation of the conversation in the Studio: the microphone of the input of the window of
-    // Moodix AI, the ball opened (the capsule and its microphone are gone).
+    // Axolithe, the ball opened (the capsule and its microphone are gone).
     const bobineMic = '#chat-panel #chat-form #dictate',
       chatStrip = '#chat-form .composer-options.is-dictating > .dictee.dans-chat';
     await run('Dictée : le micro du chat, à gauche de la flèche', () => click('#chat-open'), () =>
@@ -11871,7 +11871,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
         return Math.round(a.width) === 36 && Math.round(a.height) === 36 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
-    await run('Dictée : le micro de la fenêtre de Moodix AI, dans sa saisie, grisé', async () => {
+    await run('Dictée : le micro de la fenêtre d’Axolithe, dans sa saisie, grisé', async () => {
       await click('#studio-open');
       await until(() => js(`document.body.dataset.view === 'studio'`), 2500);
       if ((await js(`document.body.dataset.chat`)) !== 'open') await click('#agent-open');
@@ -11887,7 +11887,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await run('Dictée : sans son modèle, elle dit pourquoi', () => click(bobineMic), () =>
       js(`document.getElementById('notice').hidden === false && document.getElementById('notice-text').textContent === ${said(UNAVAILABLE)}`), { within: 2000 });
     await click('#notice-close');
-    // (The window of Moodix AI folded again, as the steps after found the Studio.)
+    // (The window of Axolithe folded again, as the steps after found the Studio.)
     if ((await js(`document.body.dataset.chat`)) === 'open') await click('#conv-fold');
     await until(() => js(`document.body.dataset.chat !== 'open' && document.getElementById('chat-panel').parentNode !== document.body`), 3000);
 
@@ -11922,7 +11922,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       'Dictée (chat) : un clic écoute, sa bande à la place des choix',
       async () => {
         if (!(await click('#chat-open'))) return false;
-        // (The Chat there, its move over: the window of Moodix AI has just folded.)
+        // (The Chat there, its move over: the window of Axolithe has just folded.)
         await until(() => js(`document.body.dataset.view === 'chat' && !document.documentElement.dataset.viewMove`), 3000);
         await wait(300);
         if (!(await emptied('#prompt'))) return false;
@@ -12110,7 +12110,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await emptied('#prompt');
     // (0.6.710) No field of the arrangeur in the fil any more, nor its dictation: a film or a suite is dictated with the
     // dictation of the conversation, at the right of its pill (tests/dictation-atelier.mjs).
-    // « Essayer » in Paramètres › Moodix AI › Dictée, its model there: the level of the microphone in its ten segments
+    // « Essayer » in Paramètres › Axolithe › Dictée, its model there: the level of the microphone in its ten segments
     // (the beeps of the browser's own), the microphones of the browser named in its list once one was allowed; its
     // second click stops it, every segment off.
     await run(
@@ -12142,13 +12142,13 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   }
   /**
    * (0.6.650) The frame of the settings (parametres-refonte-maquette.md, 05/12): six tabs, « 0,00 $ » at the right of
-   * « Cloud » without any account, the update of Moodix alone at the bottom left with its round button; « localiser »
+   * « Cloud » without any account, the update of Axolithe alone at the bottom left with its round button; « localiser »
    * finds the four places where a file or a folder is chosen, and « Ouvrir » leads to one, in its sub-page, whose
    * « ‹ onglet » brings the focus back. The pages drawn anew show whole, without scrolling, at the sizes of Léo's
-   * screen (1912 × 1020, 1295 × 733) and of the window of Moodix (1270 × 675, 1158 × 675). Leaves the settings open.
+   * screen (1912 × 1020, 1295 × 733) and of the window of Axolithe (1270 × 675, 1158 × 675). Leaves the settings open.
    */
   const FRAME_PAGES = [
-    // (0.6.731) Every page there is without an account (Moodix AI has its own step). (0.6.784) « Modèles cloud » is
+    // (0.6.731) Every page there is without an account (Axolithe has its own step). (0.6.784) « Modèles cloud » is
     // no page then: its button, greyed, leads to the tab Cloud.
     ['workflows', ''],
     ['workflows', 'localiser'],
@@ -12159,7 +12159,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     ['application', 'journaux'],
   ];
   async function settingsFrame() {
-    await run('Paramètres : cinq pages, « Cloud · 0,00 $ », la mise à jour de Moodix seule en bas à gauche', async () => true, () =>
+    await run('Paramètres : cinq pages, « Cloud · 0,00 $ », la mise à jour d’Axolithe seule en bas à gauche', async () => true, () =>
       js(`(() => {
         const tabs = [...document.querySelectorAll('#settings-tabs [role="tab"]')],
           names = tabs.map(tab => tab.querySelector('.settings-tab-label').textContent),
@@ -12168,12 +12168,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           frame = document.getElementById('settings').getBoundingClientRect(),
           at = box.getBoundingClientRect(),
           check = box.querySelector('button');
-        return names.join('|') === 'Moodix AI|Création|Cloud|Interface|Application' &&
+        return names.join('|') === 'Axolithe|Création|Cloud|Interface|Application' &&
           document.getElementById('settings-cloud-amount').textContent === '0,00 $' &&
           document.getElementById('settings-tab-cloud').contains(document.getElementById('settings-cloud-amount')) &&
           !document.querySelector('[data-settings-tab="update"]') && at.left >= side.left && at.right <= side.right &&
           at.bottom <= frame.bottom && at.bottom > frame.bottom - 40 && !/llama/i.test(box.textContent) &&
-          check.getAttribute('aria-label') === 'Chercher une mise à jour de Moodix' && !/prête/.test(box.textContent);
+          check.getAttribute('aria-label') === 'Chercher une mise à jour d’Axolithe' && !/prête/.test(box.textContent);
       })()`), { within: 2500 });
     const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`);
     const found = `[...document.querySelectorAll('#settings-found .settings-found-row')]`;
@@ -12322,9 +12322,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const said = name => seen[name].said;
           return all.length === 6 && wrong.length === 0 && /^\d+ \d+ \d+ \d+$/.test(first.box) &&
             /À jour · vérifié à /.test(said('à jour')) && /Vérification impossible/.test(said('échec')) && /Recherche…/.test(said('recherche')) &&
-            said('disponible') === 'Moodix 9.9.999 est disponible 21 décembre · 84 Mo Mettre à jour' &&
-            said('téléchargement') === 'Moodix 9.9.999 Téléchargement, 52 Mo sur 84 Annuler' && seen['téléchargement'].bar === 'Téléchargement, 52 Mo sur 84' &&
-            /^Le téléchargement s’est coupé\. Moodix \S+ continue de fonctionner\. Réessayer Plus tard$/.test(said('coupée')) && !seen['disponible'].bar;
+            said('disponible') === 'Axolithe 9.9.999 est disponible 21 décembre · 84 Mo Mettre à jour' &&
+            said('téléchargement') === 'Axolithe 9.9.999 Téléchargement, 52 Mo sur 84 Annuler' && seen['téléchargement'].bar === 'Téléchargement, 52 Mo sur 84' &&
+            /^Le téléchargement s’est coupé\. Axolithe \S+ continue de fonctionner\. Réessayer Plus tard$/.test(said('coupée')) && !seen['disponible'].bar;
         });
       // As it was: the real answer of the server again, the window at its size.
       await js(`(() => { if (window.__updatesReach) window.fetch = window.__updatesReach; delete window.__updatesReach; return true; })()`);
@@ -12603,11 +12603,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         ${inRoom(seenLine('set-aside'))}`), { within: 3000 });
     await run('Cloud : « J’ai vu », la ligne part, les créations ne l’attendent plus', press('set-aside'), () =>
       js(`(async () => !${seenLine('set-aside')} && !(await ${serverCloud}).setAside)()`), { within: 3000 });
-    // (0.6.746, D-2) A video CLOUD under way when Moodix stopped (a line of the register from before, with its work at
+    // (0.6.746, D-2) A video CLOUD under way when Axolithe stopped (a line of the register from before, with its work at
     // the service, no take): said in Cloud with « Retrouver » (never pressed here: it asks the service), « J'ai vu ».
     // (Réécriture en Rust) Its spending counted in the month, over what was counted before it: the server of this folder
     // reads the register in this file only (nothing before it, the former one set aside), the program of
-    // MOODIX_CHECK_SERVEUR adds its line to those it keeps (it never removes one).
+    // AXOLITHE_CHECK_SERVEUR adds its line to those it keeps (it never removes one).
     const monthBefore = await js(`(async () => (await ${serverCloud}).month.usd)()`);
     await writeFile(
       join(former, 'cloud-spending.json'),
@@ -12632,7 +12632,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await takeIn();
     await run('Cloud : une vidéo perdue de vue à l’arrêt, « Retrouver » et « J’ai vu »', again, () =>
       js(`(${seenButton('perdue')}) !== undefined && (${seenButton('perdue', 'Retrouver')}) !== undefined &&
-        /Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée\\./
+        /Une vidéo demandée en ligne était en cours quand Axolithe s’est arrêté : elle a pu être payée\\./
           .test(${seenLine('perdue')}.innerText) && ${inRoom(seenLine('perdue'))}`), { within: 3000 });
     await run('Cloud : « J’ai vu » retire la vidéo perdue, sa dépense reste comptée', press('perdue'), () =>
       js(`(async () => { const cloud = await ${serverCloud}; return !${seenLine('perdue')} && !cloud.lost &&
@@ -12641,7 +12641,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if (/^cloud-spending\.(bad-.+|set-aside)\.json$/.test(name)) await rm(join(data, name), { force: true });
     await rm(join(former, 'cloud-keys.json'), { force: true });
     await rm(join(former, 'cloud-spending.json'), { force: true });
-    // (Réécriture en Rust) The key of the program of MOODIX_CHECK_SERVEUR is in its vault: taken off by its route, as
+    // (Réécriture en Rust) The key of the program of AXOLITHE_CHECK_SERVEUR is in its vault: taken off by its route, as
     // « Retirer » does.
     await js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
       await fetch('/api/cloud/key', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -12651,7 +12651,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   /**
    * (0.6.661-0.6.663) Application: Conversations, one line for the engines (« Tout fonctionne » or what
    * does not), L'application. « Ordinateur et moteurs »: the computer live (four boxes, the curves filled by the
-   * server's measures), then what runs Moodix. (0.6.802) A line there says a name, a version and a state, the rest in
+   * server's measures), then what runs Axolithe. (0.6.802) A line there says a name, a version and a state, the rest in
    * its bubble; no button is greyed without its reason; « Libérer la mémoire »; « Journaux » is a sub-page of the tab,
    * and a sub-page opened from another one comes back to it.
    */
@@ -12818,7 +12818,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await until(() => js(`document.getElementById('settings-panel-application').dataset.page === ''`), 1500);
   }
   async function settingsApplication() {
-    // Application : les courbes, « Libérer la mémoire », les cartes, ce qui fait tourner Moodix, les conversations ;
+    // Application : les courbes, « Libérer la mémoire », les cartes, ce qui fait tourner Axolithe, les conversations ;
     // « Fermer » et « Redémarrer » dans l'en-tête, comme à la maquette.
     await run('Application : les jauges, les cartes, les versions, les conversations ; « Fermer · Redémarrer » en tête', () => click('#settings-tab-application'), () =>
       js(`(() => {
@@ -12838,21 +12838,21 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       })()`), { within: 2500 });
     await applicationRetouches();
     // (Réécriture en Rust) What the server says it runs on (/api/components): its version (a pre-release such as
-    // « 0.7.0-dev » for a program of development) and Node.js, which the program of MOODIX_CHECK_SERVEUR does not have
+    // « 0.7.0-dev » for a program of development) and Node.js, which the program of AXOLITHE_CHECK_SERVEUR does not have
     // (rust/PORTAGE.md, lib/components.mjs): the page says what the server says, no more.
     const components = await (async () => {
       const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
       return (await fetch(app.url + '/api/components', { headers: { Authorization: 'Bearer ' + token } })).json();
     })(),
       nodeSaid = components.components.find(row => row.id === 'node')?.version;
-    await run('Application : les courbes en direct, ce qui fait tourner Moodix', async () => true, () =>
+    await run('Application : les courbes en direct, ce qui fait tourner Axolithe', async () => true, () =>
       js(`(() => {
         return document.getElementById('live-mem-value').textContent.length > 0 &&
           (document.getElementById('live-graphs').dataset.card === 'false' || document.getElementById('live-vram-value').textContent.length > 0) &&
           Boolean(document.querySelector('#live-ramline svg polyline')) &&
           document.querySelectorAll('#settings-panel-application [data-settings-page=""] .engine-line').length === 4 &&
-          /^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.]+)?$/.test(document.getElementById('moodix-versions').textContent) &&
-          document.getElementById('moodix-versions').textContent === ${JSON.stringify(components.version)} &&
+          /^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.]+)?$/.test(document.getElementById('axolithe-versions').textContent) &&
+          document.getElementById('axolithe-versions').textContent === ${JSON.stringify(components.version)} &&
           !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
       })()`), { within: 25000 });
     // (0.6.802) A line says its name and its version; the rest is in the bubble of its name (Léo, 05/12: « trop de
@@ -12866,18 +12866,18 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           words = lines.map(line => [...line.querySelectorAll('.engine-name, .engine-ok, #llama-note, button')].filter(shown)
             .map(piece => piece.innerText.trim()).filter(Boolean).join(' | ')),
           names = lines.map(line => line.querySelector('.engine-name').firstChild.textContent.trim()),
-          tips = Object.fromEntries(['llama', 'dictation', 'python', 'moodix'].map(name => [name, document.getElementById(name + '-said').dataset.tip || '']));
+          tips = Object.fromEntries(['llama', 'dictation', 'python', 'axolithe'].map(name => [name, document.getElementById(name + '-said').dataset.tip || '']));
         // What the page shows (what is kept for screen readers alone is not on screen).
         let seen = page.innerText;
         for (const kept of page.querySelectorAll('.sr-only')) seen = seen.replace(kept.textContent, '');
-        return names.join('|') === 'llama.cpp|Dictée|Génération|Moodix' &&
+        return names.join('|') === 'llama.cpp|Dictée|Génération|Axolithe' &&
           page.querySelectorAll('[data-settings-open="journaux"]').length === 1 && Boolean(lines[3].querySelector('[data-settings-open="journaux"]')) &&
           !/À jour|Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
           words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 60) &&
           getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
           // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
           /Moteur arrêté|Vérifier le moteur|Prêt à discuter|Chargement/.test(tips.llama) && tips.llama.split('\\n').length >= 2 &&
-          ${nodeSaid ? `tips.moodix.includes(${JSON.stringify('Node.js ' + nodeSaid)})` : `!tips.moodix.includes('Node.js')`} && tips.dictation.length > 0 &&
+          ${nodeSaid ? `tips.axolithe.includes(${JSON.stringify('Node.js ' + nodeSaid)})` : `!tips.axolithe.includes('Node.js')`} && tips.dictation.length > 0 &&
           lines.every(line => line.querySelector('.engine-name').tabIndex === 0);
       })()`), { within: 6000 });
     // (24/12, Léo : « la stable et l'expérimentale », sans charger la ligne) Un seul bouton, son menu entier dans la fenêtre. Ce que
@@ -12914,7 +12914,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }, () =>
       js(`(() => {
         const card = document.getElementById('live-card'), lines = [...document.querySelectorAll('.help-line')].filter(line => line.getClientRects().length);
-        return card.dataset.tip === 'Sous la courbe, qui tenait la carte\\nMoodix AI\\nUne création' &&
+        return card.dataset.tip === 'Sous la courbe, qui tenait la carte\\nAxolithe\\nUne création' &&
           card.dataset.tipLines === 'plain who-ai who-creation' &&
           (card.getClientRects().length === 0 || (lines.length === 3 && lines[1].classList.contains('is-who-ai') &&
             lines.every(line => getComputedStyle(line).display === 'block') &&
@@ -12966,7 +12966,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }, () =>
       js(`document.getElementById('settings-panel-application').dataset.page === '' &&
         document.activeElement?.dataset.settingsOpen === 'journaux' && Boolean(document.activeElement.closest('[data-settings-page=""]'))`), { within: 1500 });
-    // (0.6.802) A sub-page opened from another one comes back to it, and says so (it said « ‹ Moodix AI », a page one
+    // (0.6.802) A sub-page opened from another one comes back to it, and says so (it said « ‹ Axolithe », a page one
     // had not come from). (0.6.824) With the pages of 0.6.791: « Un compte » and « Un serveur à une adresse », opened
     // from « Ajouter un LLM », say « ‹ Ajouter un LLM » and lead back there; « Ajouter un LLM », to its tab.
     let ways = '';
@@ -12994,9 +12994,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       ways = seen.join(' > ');
       return true;
     }, async () => {
-      const wanted = ['ajout|Moodix AI|Revenir à Moodix AI', 'compte|Ajouter un LLM|Revenir à Ajouter un LLM',
-        'ajout|Moodix AI|Revenir à Moodix AI', 'adresse|Ajouter un LLM|Revenir à Ajouter un LLM',
-        'ajout|Moodix AI|Revenir à Moodix AI', ''].join(' > ');
+      const wanted = ['ajout|Axolithe|Revenir à Axolithe', 'compte|Ajouter un LLM|Revenir à Ajouter un LLM',
+        'ajout|Axolithe|Revenir à Axolithe', 'adresse|Ajouter un LLM|Revenir à Ajouter un LLM',
+        'ajout|Axolithe|Revenir à Axolithe', ''].join(' > ');
       if (ways !== wanted) problems.push([step, 'état', 'les retours des sous-pages : ' + ways]);
       return ways === wanted;
     });
@@ -13027,7 +13027,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       js(`(() => {
         const titles = [...document.querySelectorAll('#settings-panel-workflows .watermark-settings > h3')].map(h => h.textContent),
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
-        // (21/12) « Ce que Moodix AI lance seul » est parti dans les Autorisations de Moodix AI.
+        // (21/12) « Ce qu'Axolithe lance seul » est parti dans les Autorisations d'Axolithe.
         // (22/12) L'enrichissement et le regard après chaque création ne sont plus des réglages.
         return titles.join('|') === 'Watermark des films exportés' &&
           !document.getElementById('generation-auto') && !document.getElementById('generation-cloud') &&
@@ -13097,12 +13097,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await click('#settings-tab-' + tab);
       return (await until(() => js(`!${field}.disabled && !${text}.disabled`), 8000)) === true;
     };
-    /** The page loaded again, the settings open on `tab`: what they show is what Moodix kept. */
+    /** The page loaded again, the settings open on `tab`: what they show is what Axolithe kept. */
     const again = async tab => {
       await send('Page.reload').then(() => wait(300));
       // Until the page is ready: the conversation it takes back closes the settings opened before it came.
       const ready = `document.documentElement.dataset.ready === 'true' && !document.querySelector('dialog[open]') &&
-        !document.querySelector('moodix-scene')`;
+        !document.querySelector('axolithe-scene')`;
       if ((await until(() => js(ready).catch(() => false), 15000)) !== true) return false;
       await wait(300);
       return open(tab);
@@ -13140,16 +13140,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       const next = before.dose >= 50 ? before.dose - 15 : before.dose + 15;
       await js(`(() => { ${dose}.value = '${next}'; ${dose}.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       await wait(500);
-      // While it moves: the page follows, Moodix keeps nothing yet.
+      // While it moves: the page follows, Axolithe keeps nothing yet.
       before.moving = JSON.stringify((await server('bootstrap')).preferences) === before.kept;
       before.next = next;
       return js(`(() => { ${dose}.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     }, async () => before.moving && JSON.stringify((await server('bootstrap')).preferences) !== before.kept &&
       (await js(`Number(${dose}.value) === ${before.next}`)), { within: 4000 });
-    await run('Moodix AI : un texte tapé n’enregistre rien à chaque touche, et se garde en quittant son champ', async () => {
+    await run('Axolithe : un texte tapé n’enregistre rien à chaque touche, et se garde en quittant son champ', async () => {
       before.words = await instructions();
       await click('#settings-tab-ai');
-      // (The consignes are a line of Moodix AI, behind their button.)
+      // (The consignes are a line of Axolithe, behind their button.)
       await js(`(() => { ${text}.closest('[data-settings-page]')?.dataset.settingsPage &&
         document.querySelector('#settings-panel-ai [data-settings-open="' + ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
       await until(() => js(`${text}.getClientRects().length > 0`), 2000);
@@ -13194,7 +13194,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               { status: 500, headers: { 'Content-Type': 'application/json' } })))
           : reach(address, options);
         return true; })()`);
-      // The consignes of Moodix AI, typed then left.
+      // The consignes of Axolithe, typed then left.
       await click('#settings-tab-ai');
       await js(`(() => { document.querySelector('#settings-panel-ai [data-settings-open="' +
         ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
@@ -13223,7 +13223,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await key('Escape', 'Escape', 27);
   }
   /**
-   * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Moodix in its own
+   * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Axolithe in its own
    * colours; the scenes of the light, the sources faded with Irisée and out of reach; the live preview of the grain,
    * with the grain layer of the page on it; « Rétablir les réglages par défaut » beside the title. The colours of the
    * settings follow the room (Lavande and Salle). (0.6.800) Each choice is kept at once: « Rétablir les réglages par
@@ -13394,7 +13394,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   // own steps (« Archives : les filtres se replient… »).
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `try {
-      if (localStorage.getItem('moodix.archives.filtres') === null) localStorage.setItem('moodix.archives.filtres', 'ouverts');
+      if (localStorage.getItem('axolithe.archives.filtres') === null) localStorage.setItem('axolithe.archives.filtres', 'ouverts');
     } catch {}`,
   });
   if (PERF) await send('Performance.enable');
@@ -13417,7 +13417,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         ['left', 'top', 'right'].every(side => Math.abs(layer.getBoundingClientRect()[side] - prompt.getBoundingClientRect()[side]) <= 1) &&
         ['fontSize', 'lineHeight', 'fontFamily', 'fontWeight'].every(name => getComputedStyle(layer)[name] === getComputedStyle(prompt)[name]);
     })()`), { within: 3000 });
-  // One pill for the model and its reflection (20/12, maquette « Moodix 2 », MdModelMenu): its window over it, a list
+  // One pill for the model and its reflection (20/12, maquette « Axolithe 2 », MdModelMenu): its window over it, a list
   // that scrolls in its block (« Sur cet ordinateur » among its sections), the search at its top, the four levels of the
   // local model at its foot.
   await run('menu du modèle', () => click('#model-choice'), () =>
@@ -13632,7 +13632,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     // (The refusal of the server is what the step asks for: not an error of the page.)
     })()`), { within: 8000, allowed: /\/api\/montages\/import-sound$/ });
   await click('#notice-close');
-  // (0.6.162) What is asked to Moodix AI. (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») Asked in the
+  // (0.6.162) What is asked to Axolithe. (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») Asked in the
   // conversation, its small window: the fil is the project, the bobine, what is said, Annuler and Rétablir, no field nor
   // Éclipse; Annuler and Rétablir at the right end of the row, at the right edge of the blocks.
   // (22/12, maquette) La ligne de titre de la bobine : son nom, qui ouvre le menu des bobines au-dessus d'elle ; à droite,
@@ -13734,7 +13734,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     js(`document.body.dataset.view === 'studio' && [...document.querySelectorAll('#studio-kinds .kind-tab')].map(tab => tab.dataset.mode).join() === 'video,image,audio,object' && document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image' && !document.querySelector('#studio-view .bobine-desk')`), { within: 1500 });
   // (0.6.480, maquette-studio-sans-modele) A first launch: nothing on this computer (this empty copy, its tools as the
   // server gives them). The Studio whole, never one grey sentence; « Télécharger · 17,7 Go » in the glass of
-  // « Générer », Moodix AI 8 px away; what it lacks in amber above them, in 12 px at least, (0.6.474) in the line kept
+  // « Générer », Axolithe 8 px away; what it lacks in amber above them, in 12 px at least, (0.6.474) in the line kept
   // there, whole in its height; the page not scrolling. Looked at only: nothing is pressed, nothing downloaded.
   await run(
     'Studio sans modèle : « Télécharger » à la place de « Créer »',
@@ -13795,7 +13795,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   );
   await dictationSteps();
   // (0.6.95) A video proposed from the chat of the Agent: set at once in the Studio (0.6.539), and what
-  // Moodix AI understood is said at the top of the screen (its summary, 0.6.540), its prompt folded under it,
+  // Axolithe understood is said at the top of the screen (its summary, 0.6.540), its prompt folded under it,
   // without moving the Studio; the prompt unfolds; « Refuser » takes them away. The model and the tools of the
   // Studio are simulated (a real LLM, a real engine are not there), the page is the page.
   const words =
@@ -13871,7 +13871,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     patterns: [
       { urlPattern: '*/api/studio', requestStage: 'Request' },
       { urlPattern: '*/api/chat', requestStage: 'Request' },
-      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      // (Réécriture en Rust) The turn the program of AXOLITHE_CHECK_SERVEUR leads in its place (imitateTour).
       { urlPattern: '*/api/tours*', requestStage: 'Request' },
       { urlPattern: '*/api/tools/*', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
@@ -13879,7 +13879,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   });
   const explained = `document.querySelector('#studio-view .studio-screen > .studio-explain')`;
   await run(
-    'proposition de Moodix AI dans le Studio',
+    'proposition d’Axolithe dans le Studio',
     async () => {
       // (The status of a model ready read once by the page meanwhile.)
       await wait(600);
@@ -13891,7 +13891,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     () =>
       js(`(() => {
         const explain = ${explained}, view = document.getElementById('studio-view'), head = view.querySelector('.studio-screen-head');
-        // (16/12, Léo) Its kind and its prompt known as set by Moodix AI, nothing laid over them, no Éclipse: « Créer »
+        // (16/12, Léo) Its kind and its prompt known as set by Axolithe, nothing laid over them, no Éclipse: « Créer »
         // alone wears the four colours of a take being made; the same request waits in the small chat.
         const lit = [...document.querySelectorAll('[data-ai-lit]')],
           // (22/12, maquette) « Créer » de métal, lui seul.
@@ -13907,7 +13907,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           // Its prompt takes the room of any prompt, down to the foot: no more folded, the rest of the panel empty.
           view.querySelector('#studio-prompt').clientHeight > 100 &&
           view.scrollHeight <= view.clientHeight + 1 &&
-          // (0.6.101) The empty screen does not tell to « laisser Moodix AI régler le Studio » while it
+          // (0.6.101) The empty screen does not tell to « laisser Axolithe régler le Studio » while it
           // does so. (0.6.200) Nor where the take comes, under the prompt it wrote. (0.6.253, generer-maquette.md,
           // A00) No sentence there at all any more: the format and the size to come, alone.
           !!view.querySelector('.studio-frame.is-empty .studio-blank-size:not([hidden])') &&
@@ -13915,7 +13915,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       })()`),
     { within: 15000 },
   );
-  // (0.6.540) The summary beside Image · Vidéo · Son, on its two lines: « ‹ Chat », MOODIX AI in its small capitals
+  // (0.6.540) The summary beside Image · Vidéo · Son, on its two lines: « ‹ Chat », AXOLITHE in its small capitals
   // of 10.5 px, its words of 15 px, whole in its bubble when cut; nothing over the screen.
   await run(
     'résumé en bas de la scène',
@@ -13927,7 +13927,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           kinds = document.getElementById('studio-kinds'),
           screen = document.querySelector('#studio-view .studio-frame');
         if (!line || !who || !kinds || !screen)
-          return ['absent : ' + [!line && 'ligne', !who && 'Moodix AI', !screen && 'écran'].filter(Boolean).join(', ')];
+          return ['absent : ' + [!line && 'ligne', !who && 'Axolithe', !screen && 'écran'].filter(Boolean).join(', ')];
         const box = node => node.getBoundingClientRect(), size = node => parseFloat(getComputedStyle(node).fontSize),
           cut = line.scrollHeight > line.clientHeight + 1, l = box(line), wrong = [];
         const s = box(explain.parentElement);
@@ -13979,7 +13979,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         document.querySelectorAll('#messages > article').length === window.__messages`),
     { within: 2000 },
   );
-  if (process.env.MOODIX_CHECK_SHOTS) {
+  if (process.env.AXOLITHE_CHECK_SHOTS) {
     // The small window of the conversation, then what it covers: « Créer » and its prompt.
     for (const [name, shown] of [
       ['proposition-chat', ''],
@@ -13987,11 +13987,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     ]) {
       await js(`void (document.getElementById('chat-panel').style.visibility = '${shown}')`);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
-      await writeFile(join(process.env.MOODIX_CHECK_SHOTS, name + '.png'), Buffer.from(data, 'base64'));
+      await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, name + '.png'), Buffer.from(data, 'base64'));
     }
     await js(`void (document.getElementById('chat-panel').style.visibility = '')`);
   }
-  // (0.6.539) The user writes in the prompt Moodix AI set: its light goes at once, the kind keeps its own.
+  // (0.6.539) The user writes in the prompt Axolithe set: its light goes at once, the kind keeps its own.
   await run(
     'lumière : le prompt changé s’éteint',
     async () => {
@@ -14038,7 +14038,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await wait(300);
   }
   // (Refused in the Studio, the turn ends there, without a word of the model: 16/11.)
-  // (0.6.505) And the step waits for that end: « Générer » no longer held by « Moodix répond : attendez la fin de sa
+  // (0.6.505) And the step waits for that end: « Générer » no longer held by « Axolithe répond : attendez la fin de sa
   // réponse. », « Interrompre » gone. It comes after the Studio is drawn without the proposal (its call let go, the
   // conversation saved: 34 ms measured, more under load). The step after this one pressed « Générer » 170 ms after
   // « Refuser », and failed whenever that end came later (beside another check-ui, or beside npm test).
@@ -14068,7 +14068,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     { within: 3000 },
   );
   // (0.6.253, generer-maquette.md, A01) « Générer » greyed and pressed: its reason in its bubble at once, the prompt
-  // lit, the cursor in it; nothing is made. (0.6.600) « Créer », clear, 32 px, at the foot of the prompt; Moodix AI named
+  // lit, the cursor in it; nothing is made. (0.6.600) « Créer », clear, 32 px, at the foot of the prompt; Axolithe named
   // at the top left of the page.
   await run(
     'Créer grisé, cliqué',
@@ -14086,7 +14086,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           go.getAttribute('role') !== 'progressbar' && document.activeElement?.id === 'studio-prompt' &&
           document.querySelector('#studio-view .studio-prompt-field')?.classList.contains('is-called') &&
           go.querySelector('.studio-go-label')?.textContent === 'Créer' &&
-          // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Moodix AI ». (0.6.710) In
+          // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Axolithe ». (0.6.710) In
           // the row of Chat · Studio · Archives.
           Boolean(document.querySelector('#top > .boule#agent-open')) &&
           !!glass && !!field && Math.round(glass.height) === 38 && glass.bottom <= field.bottom && glass.right <= field.right;
@@ -14168,7 +14168,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               formats: panel?.querySelectorAll('.format-liste button').length ?? 0, points: panel?.querySelectorAll('.format-champ rect').length ?? 0,
               corner: corner?.width ? [corner.left + corner.width / 2, corner.top + corner.height / 2] : null, said: face?.textContent ?? '' };
           })())`).then(JSON.parse);
-      // (21/12) The window of Moodix AI, left open by the steps before, opens over the ball at the bottom right: folded,
+      // (21/12) The window of Axolithe, left open by the steps before, opens over the ball at the bottom right: folded,
       // as a person would to reach what is under it.
       if ((await js(`document.body.dataset.chat`)) === 'open') {
         await click('#conv-fold');
@@ -14251,7 +14251,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         line.querySelector('.bouton')?.textContent === 'Modifier';
     })()`), { within: 4000 });
   // (0.6.552, the mock-up of 1/12, c1 and c2) A proposal that asks: its question over « Générer », in the screen, its
-  // field and its arrow; nothing starts. Its answer leaves as a message: the proposal goes, Moodix AI proposes again.
+  // field and its arrow; nothing starts. Its answer leaves as a message: the proposal goes, Axolithe proposes again.
   const askBox = '#studio-view .studio-ask';
   await run(
     'Studio : la question au-dessus de « Générer »',
@@ -14322,7 +14322,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     js(`!document.querySelector('#studio-view .studio-decline') && document.getElementById('cancel').hidden`),
     { within: 3000 });
   simulated = null;
-  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // (Réécriture en Rust) The model no longer imitated: the page served by AXOLITHE_CHECK_SERVEUR follows the status on the
   // stream of events and never asks /api/status again by itself; the server says its own once more.
   await development('essai/statut', {});
   await send('Fetch.disable');
@@ -14378,7 +14378,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         getComputedStyle(panel).display === 'none' && box.width === 0 &&
         !!button.querySelector('use[href="#k-regl"]') && mark.width === 32 &&
         Math.abs(mark.top + mark.height / 2 - line.top - line.height / 2) <= 0.5 && mark.left >= line.left && mark.right <= line.right && sheet.left <= 1 &&
-        localStorage.getItem('moodix.archives.filtres') === null && document.documentElement.scrollWidth <= innerWidth + 1;
+        localStorage.getItem('axolithe.archives.filtres') === null && document.documentElement.scrollWidth <= innerWidth + 1;
     })()`), { soon: true });
   await run('Archives : les filtres se déplient', async () => {
     await click('#library-filters-fold');
@@ -14391,7 +14391,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         const panel = document.getElementById('library-filters').getBoundingClientRect();
         return Boolean(title) && mark.left >= panel.right && panel.width === 216; })() &&
       getComputedStyle(document.getElementById('library-sections')).display !== 'none' &&
-      localStorage.getItem('moodix.archives.filtres') === 'ouverts'`), { soon: true });
+      localStorage.getItem('axolithe.archives.filtres') === 'ouverts'`), { soon: true });
   const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;
   await run('type Vidéos', () => click(line('kinds', 'video')), () =>
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
@@ -14434,16 +14434,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     },
   };
   // What these steps show at the four sizes of a window the page is made for: `fits` holds at each (said by its size
-  // when it does not); with MOODIX_CHECK_SHOTS=<folder>, a picture of each is kept there, to look at.
+  // when it does not); with AXOLITHE_CHECK_SHOTS=<folder>, a picture of each is kept there, to look at.
   const filmSizes = async (name, fits) => {
     const wrong = [];
     for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await wait(300);
       if (!(await js(fits))) wrong.push(width + ' × ' + height);
-      if (process.env.MOODIX_CHECK_SHOTS) {
+      if (process.env.AXOLITHE_CHECK_SHOTS) {
         const { data } = await send('Page.captureScreenshot', { format: 'png' });
-        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, name + '-' + width + 'x' + height + '.png'), Buffer.from(data, 'base64'));
+        await writeFile(join(process.env.AXOLITHE_CHECK_SHOTS, name + '-' + width + 'x' + height + '.png'), Buffer.from(data, 'base64'));
       }
     }
     await size(1280);
@@ -14458,7 +14458,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
-      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      // (Réécriture en Rust) The turn the program of AXOLITHE_CHECK_SERVEUR leads in its place (imitateTour).
       { urlPattern: '*/api/tours*', requestStage: 'Request' },
       { urlPattern: '*/api/montages/arrange', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
@@ -14558,7 +14558,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     return click('#chat-open');
   }, view('chat'), { soon: true });
   simulated = null;
-  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // (Réécriture en Rust) The model no longer imitated: the page served by AXOLITHE_CHECK_SERVEUR follows the status on the
   // stream of events and never asks /api/status again by itself; the server says its own once more.
   await development('essai/statut', {});
   await send('Fetch.disable');
@@ -14577,7 +14577,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     { within: 8000 },
   );
   await run('film : nouvelle conversation', () => newTalk(), () => js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film')`), { soon: true });
-  // (0.6.943) Remarks about two takes: what Moodix AI understood of each, « Valider », its answer; then the conversation
+  // (0.6.943) Remarks about two takes: what Axolithe understood of each, « Valider », its answer; then the conversation
   // read again from the disk, which says what was validated. The model is simulated, the page and the server are the
   // real ones: the blocks were only looked at drawn by hand, and the server kept no conversation that held such a call.
   const remarks = [
@@ -14603,7 +14603,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
-      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      // (Réécriture en Rust) The turn the program of AXOLITHE_CHECK_SERVEUR leads in its place (imitateTour).
       { urlPattern: '*/api/tours*', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -14629,11 +14629,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     { within: 8000 },
   );
   // (Venue d'elle-même, une question n'entend rien le temps d'être vue.)
-  await run('Demandes : « C’est ça », Moodix AI répond', () => wait(800).then(() => click(remarksBlock + ' .interroge-reponse')), () =>
+  await run('Demandes : « C’est ça », Axolithe répond', () => wait(800).then(() => click(remarksBlock + ' .interroge-reponse')), () =>
     js(`document.querySelector('${remarksBlock}') === null && document.getElementById('prompt').checkVisibility() && [...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
       document.getElementById('cancel').hidden && document.getElementById('notice').hidden !== false`), { within: 8000 });
   simulated = null;
-  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // (Réécriture en Rust) The model no longer imitated: the page served by AXOLITHE_CHECK_SERVEUR follows the status on the
   // stream of events and never asks /api/status again by itself; the server says its own once more.
   await development('essai/statut', {});
   await send('Fetch.disable');
@@ -14665,7 +14665,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await run('Configuration : le petit chat s’ouvre par-dessus, Échap le replie, la page des Paramètres reste', async () => {
     await click('#agent-open');
     if (!(await until(() => js(`document.body.dataset.chat === 'open' && document.activeElement?.id === 'prompt' && document.getElementById('chat-panel').parentNode === document.body &&
-      document.getElementById('prompt').placeholder === 'Écrivez à Moodix…'`), 1500))) return false;
+      document.getElementById('prompt').placeholder === 'Écrivez à Axolithe…'`), 1500))) return false;
     // (Une bulle à l'écran, ou la liste du « # » écrit plus haut, prennent le premier Échap.)
     for (let fois = 0; fois < 3 && (await js(`document.body.dataset.chat === 'open'`)); fois++) {
       await key('Escape', 'Escape', 27);
@@ -14673,10 +14673,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }
     return true;
   }, () => js(`document.body.dataset.chat !== 'open' && document.getElementById('settings').open && document.activeElement?.id === 'agent-open'`), { within: 1500 });
-  // (0.6.452, D12) Paramètres › Moodix AI › Dictée: its model to download with its licence, « Essayer » greyed until it is
+  // (0.6.452, D12) Paramètres › Axolithe › Dictée: its model to download with its licence, « Essayer » greyed until it is
   // there, the microphone in one of our lists (every step checks them all), Français chosen, no choice of where it
   // runs (Léo, 23/12), the ten segments of the level.
-  // (0.6.658) In one line in Moodix AI (« Télécharger » there in the place of « Essayer » until the model is there), the
+  // (0.6.658) In one line in Axolithe (« Télécharger » there in the place of « Essayer » until the model is there), the
   // rest in its page, behind its icon Réglages.
   await run('Configuration : la Dictée', () => click('#dictation-open'), () =>
     js(`(() => {
@@ -14691,15 +14691,15 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         languages.length === 3 && chosen(languages) === 'fr' && !document.getElementById('dictation-place') &&
         document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(page.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
     })()`), { within: 2500 });
-  await run('Configuration : la Dictée, « ‹ Moodix AI »', () => click('#settings-panel-ai [data-settings-page="dictee"] [data-settings-back]'), () =>
+  await run('Configuration : la Dictée, « ‹ Axolithe »', () => click('#settings-panel-ai [data-settings-page="dictee"] [data-settings-back]'), () =>
     js(`document.getElementById('settings-panel-ai').dataset.page === '' && document.activeElement?.id === 'dictation-open'`), { within: 2000 });
-  // (0.6.656-0.6.660) Paramètres › Moodix AI (maquette du 05/12): « Vos LLM », a LLM a line with one badge (LOCAL or
-  // CLOUD), its mono line and its icon Réglages; the page of a LLM, « ‹ Moodix AI » back; Ajouter un LLM (nothing
+  // (0.6.656-0.6.660) Paramètres › Axolithe (maquette du 05/12): « Vos LLM », a LLM a line with one badge (LOCAL or
+  // CLOUD), its mono line and its icon Réglages; the page of a LLM, « ‹ Axolithe » back; Ajouter un LLM (nothing
   // advised in this copy: no block); the cards of the accounts, never an e-mail address; a server at an address, its
   // list of services dressed; the global instructions in the page, named « Consignes globales ». Then each of its
   // pages whole, without scrolling, at the four sizes.
   const aiPage = name => `document.getElementById('settings-panel-ai').dataset.page === ${JSON.stringify(name)}`;
-  await run('Moodix AI : vos LLM, un badge, une ligne mono, Réglages', () => click('#settings-tab-ai'), () =>
+  await run('Axolithe : vos LLM, un badge, une ligne mono, Réglages', () => click('#settings-tab-ai'), () =>
     js(`(() => {
       const rows = [...document.querySelectorAll('#llm-list > .llm-row')];
       return ${aiPage('')} && rows.length >= 1 && rows.every(row => ['LOCAL', 'CLOUD'].includes(row.querySelector('.llm-badge')?.textContent) &&
@@ -14709,7 +14709,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         // Le choisi en tête, sur toute la largeur.
         rows.every(row => !row.classList.contains('is-chosen') || (row === rows[0] && row.classList.contains('is-head')));
     })()`), { within: 2500 });
-  await run('Moodix AI : « Chercher un LLM » ne montre que ce qui répond, et le dit quand rien ne répond', () =>
+  await run('Axolithe : « Chercher un LLM » ne montre que ce qui répond, et le dit quand rien ne répond', () =>
     js(`(() => { const field = document.getElementById('llm-search'); field.value = 'aucun modèle de ce nom';
       field.dispatchEvent(new Event('input')); return true; })()`), async () => {
     const vide = await js(`!document.getElementById('llm-none').hidden &&
@@ -14740,12 +14740,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       document.getElementById('settings-tab-ai').click();
       return true;
     })()`);
-  await run('Moodix AI : les Autorisations, deux cartes, vos LLM locaux seuls, le bloc entier', async () => true, () =>
+  await run('Axolithe : les Autorisations, deux cartes, vos LLM locaux seuls, le bloc entier', async () => true, () =>
     js(`(() => {
       const section = ${bloc}.closest('.settings-block'), cartes = [...${bloc}.querySelectorAll('[role="tab"]')],
         boite = ${bloc}.getBoundingClientRect(), liste = ${pastilles};
       return section.querySelector('h3').textContent === 'Autorisations' &&
-        section.querySelector('.help-tip').dataset.help === 'Ce que Moodix AI fait sans vous demander, service par service.' &&
+        section.querySelector('.help-tip').dataset.help === 'Ce qu’Axolithe fait sans vous demander, service par service.' &&
         !document.getElementById('capacity-agent') && !document.getElementById('agent-accords') &&
         cartes.map(carte => carte.textContent).join('|') === 'Création|Agent' &&
         cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 175) &&
@@ -14758,7 +14758,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           return r > 236 && v > 218 && b > 222; })() &&
         getComputedStyle(${bloc}).borderTopLeftRadius === '2px';
     })()`), { within: 2500 });
-  await run('Moodix AI : le menu d’une pastille, trois choix, dans la fenêtre ; « Tout autoriser » se garde, son signe plein, sans ambre', async () => {
+  await run('Axolithe : le menu d’une pastille, trois choix, dans la fenêtre ; « Tout autoriser » se garde, son signe plein, sans ambre', async () => {
     await click('#autorisations .autorisations-choix');
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     const choix = await js(`[...${menuOuvert}.querySelectorAll('.autorisations-option')].map(o => o.textContent).join('|')`);
@@ -14776,7 +14776,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         getComputedStyle(bouton.querySelector('.signe')).backgroundColor === 'rgb(238, 232, 222)' &&
         ['rgb(194, 190, 182)', 'rgb(238, 232, 222)'].includes(getComputedStyle(bouton).color);
     })()`), { within: 3000 });
-  await run('Moodix AI : le niveau remis « Dans le Workspace » ; Échap referme le menu sur son bouton', async () => {
+  await run('Axolithe : le niveau remis « Dans le Workspace » ; Échap referme le menu sur son bouton', async () => {
     await click('#autorisations .autorisations-choix');
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     await key('Escape', 'Escape', 27);
@@ -14785,14 +14785,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     return js(`(() => { [...${menuOuvert}.querySelectorAll('.autorisations-option')][1].click(); return true; })()`);
   }, () => js(`document.querySelector('#autorisations .autorisations-choix').textContent === 'Dans le Workspace'`), { within: 3000 });
-  await run('Moodix AI : le clic droit sur une carte, « Désactiver », Échap', async () => {
+  await run('Axolithe : le clic droit sur une carte, « Désactiver », Échap', async () => {
     await js(`${bloc}.querySelector('[role="tab"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     if ((await js(`${menuOuvert}.textContent`)) !== 'Désactiver') return false;
     await key('Escape', 'Escape', 27);
     return true;
   }, () => js(`!${menuOuvert} && !${bloc}.querySelector('.is-eteinte')`), { within: 2000 });
-  await run('Moodix AI : sept fournisseurs, sur plusieurs lignes, rien ne dépasse ; un menu près du bord droit reste dans la fenêtre', () =>
+  await run('Axolithe : sept fournisseurs, sur plusieurs lignes, rien ne dépasse ; un menu près du bord droit reste dans la fenêtre', () =>
     connexions('poser', [
       { preset: 'custom', name: 'Serveur', baseUrl: 'http://192.168.1.20/v1', model: 'q' },
       { preset: 'custom', name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'a' },
@@ -14823,7 +14823,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await key('Escape', 'Escape', 27);
     return dedans;
   }, { within: 4000 });
-  await run('Moodix AI : l’onglet Création, vos modèles locaux seuls, « Demander » au départ ; le code de l’autre est arrêté', () =>
+  await run('Axolithe : l’onglet Création, vos modèles locaux seuls, « Demander » au départ ; le code de l’autre est arrêté', () =>
     click('#autorisations-creation'), () =>
     js(`(() => {
       const liste = ${pastilles};
@@ -14831,7 +14831,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         liste[0].textContent === 'Vos modèles locauxDemander' &&
         getComputedStyle(${bloc}.querySelector('.autorisations-code i')).animationName === 'none';
     })()`), { within: 2500 });
-  await run('Moodix AI : moins d’animations demandé, le code de la carte Agent ne bouge plus', async () => {
+  await run('Axolithe : moins d’animations demandé, le code de la carte Agent ne bouge plus', async () => {
     await click('#autorisations-agent');
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     return true;
@@ -14841,9 +14841,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await send('Emulation.setEmulatedMedia', { features: [] });
     return fixes;
   }, { within: 2000 });
-  await run('Moodix AI : les connexions de l’essai retirées, vos LLM locaux seuls', () => connexions('retirer'), () =>
+  await run('Axolithe : les connexions de l’essai retirées, vos LLM locaux seuls', () => connexions('retirer'), () =>
     js(`${pastilles}.length === 1`), { within: 4000 });
-  await run('Moodix AI : « Arrêter » sur la ligne du LLM local choisi seulement, à droite de ses réglages', async () => {}, () =>
+  await run('Axolithe : « Arrêter » sur la ligne du LLM local choisi seulement, à droite de ses réglages', async () => {}, () =>
     js(`(() => {
       const rows = [...document.querySelectorAll('#llm-list > .llm-row')];
       return rows.every(row => {
@@ -14854,28 +14854,28 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         return stop.getAttribute('aria-disabled') === 'true' && settings.right <= at.left && at.width > 0;
       }) && rows.some(row => row.querySelector('.llm-line-stop'));
     })()`), { within: 2500 });
-  await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
+  await run('Axolithe : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0 &&
       document.querySelectorAll('#compute-segments > [role="radio"]').length === 3 && !document.getElementById('context-size').disabled &&
       document.getElementById('llm-stop').hidden &&
       document.activeElement?.matches('[data-settings-back]')`), { within: 2500 });
   // (0.6.732) The focus back on the icon Réglages of its line, as on any button that opened a sub-page.
-  await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet, le focus sur Réglages', () =>
+  await run('Axolithe : « ‹ Axolithe » ramène à l’onglet, le focus sur Réglages', () =>
     click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
     js(`${aiPage('')} && Boolean(document.activeElement?.matches('#llm-list button.llm-settings'))`), { within: 2000 });
   // La page d'un LLM jamais ouverte s'ouvre écrite depuis la recherche (elle venait sans titre ni modèle).
-  await run('Moodix AI : « mémoire » trouve le contexte, « Ouvrir » mène à la page du LLM, écrite', () =>
+  await run('Axolithe : « mémoire » trouve le contexte, « Ouvrir » mène à la page du LLM, écrite', () =>
     js(`(() => { document.getElementById('llm-page-title').textContent = '';
       const input = document.getElementById('settings-search'); input.value = 'memoire'; input.dispatchEvent(new Event('input'));
       const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Contexte total et sortie maximale');
       row?.querySelector('button').click(); return Boolean(row); })()`), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0`), { within: 2500 });
-  await run('Moodix AI : revenu de la page trouvée, à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
+  await run('Axolithe : revenu de la page trouvée, à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
     js(aiPage('')), { within: 2000 });
   // (0.6.790) Ajouter un LLM: three gestures, each a row clicked whole (no title that lists them, no button at the end
   // of a row), the folder of the LLMs an icon beside the file; no page of accounts (they are lines of « Vos LLM »).
   const addPage = `document.querySelector('#settings-panel-ai [data-settings-page="ajout"]')`;
-  await run('Moodix AI : Ajouter un LLM, trois gestes, le modèle conseillé que cette machine tient', () => click('#llm-add-open'), () =>
+  await run('Axolithe : Ajouter un LLM, trois gestes, le modèle conseillé que cette machine tient', () => click('#llm-add-open'), () =>
     js(`(() => {
       const page = ${addPage}, home = document.getElementById('llm-home-open');
       // What is advised depends on the machine of the check: nothing, or one model, its licence said first.
@@ -14931,12 +14931,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     js(`${aiPage('')} && [...document.querySelectorAll('#llm-list > .llm-row .llm-name')].filter(name => name.textContent === 'Essai-Q4').length === 1 &&
       Boolean(document.querySelector('#llm-list > .llm-row.is-found'))`), { within: 4000 });
   await reached();
-  // (0.6.791) « Un compte » opens a sub-page of Moodix AI (before, a page of Paramètres › Cloud: the bar at the left
+  // (0.6.791) « Un compte » opens a sub-page of Axolithe (before, a page of Paramètres › Cloud: the bar at the left
   // went to another tab): the fiches of the accounts still to connect (remote-llm-ui.mjs, the pieces Cloud takes too),
   // a name, a few words and its button each, no round, no field; its « ‹ » named « Ajouter un LLM » leads back to the
   // row clicked. None of its buttons is clicked here (they open the browser, or install a library).
   const aiTab = `document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'ai'`;
-  await run('Moodix AI : « Un compte » ouvre sa page dans Moodix AI, les trois comptes, « ‹ Ajouter un LLM »', async () => {
+  await run('Axolithe : « Un compte » ouvre sa page dans Axolithe, les trois comptes, « ‹ Ajouter un LLM »', async () => {
     await click('#llm-add-open');
     return click('#llm-add-account');
   }, () =>
@@ -14952,17 +14952,17 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         back.textContent.trim() === 'Ajouter un LLM' && back.getAttribute('aria-label') === 'Revenir à Ajouter un LLM' &&
         document.activeElement === back;
     })()`), { within: 2500 });
-  await run('Moodix AI : « ‹ Ajouter un LLM » ramène à la ligne « Un compte », sans quitter l’onglet', () => click('#account-back'), () =>
+  await run('Axolithe : « ‹ Ajouter un LLM » ramène à la ligne « Un compte », sans quitter l’onglet', () => click('#account-back'), () =>
     js(`${aiTab} && ${aiPage('ajout')} && document.activeElement?.id === 'llm-add-account' &&
       document.getElementById('settings-panel-cloud').hidden`), { within: 2500 });
   // Échap leaves it as its « ‹ ». (Paramètres › Cloud keeps its own pages, « ‹ Cloud », everything that is added:
   // « Cloud : sans compte… » above, and tests/cloud-settings.mjs.)
-  await run('Moodix AI : Échap dans la page d’un compte, retour à Ajouter un LLM', async () => {
+  await run('Axolithe : Échap dans la page d’un compte, retour à Ajouter un LLM', async () => {
     if (!(await click('#llm-add-account')) || !(await js(aiPage('compte')))) return false;
     await key('Escape', 'Escape', 27);
     return true;
   }, () => js(`${aiTab} && ${aiPage('ajout')} && document.activeElement?.id === 'llm-add-account'`), { within: 2500 });
-  await run('Moodix AI : un serveur à une adresse, sa liste habillée', () => click('#add-api'), () =>
+  await run('Axolithe : un serveur à une adresse, sa liste habillée', () => click('#add-api'), () =>
     js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
       Boolean(document.querySelector('#settings-panel-ai [data-settings-page="adresse"] button.glass-select')) &&
       // (0.6.771) Its fields of 40 px within their lines, their text away from their edge.
@@ -14974,11 +14974,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       document.getElementById('api-back').textContent.trim() === 'Ajouter un LLM' && document.getElementById('api-save').textContent === 'Ajouter' &&
       ['api-save', 'api-cancel', 'api-test'].every(id => document.getElementById(id).getClientRects().length) &&
       !document.querySelector('#settings-panel-ai datalist')`), { within: 2500 });
-  await run('Moodix AI : l’adresse laissée, retour à Ajouter un LLM', () => click('#api-back'), () =>
+  await run('Axolithe : l’adresse laissée, retour à Ajouter un LLM', () => click('#api-back'), () =>
     js(`${aiPage('ajout')} && document.activeElement?.id === 'add-api'`), { within: 2000 });
   // « Ajouter » adds the server at once and asks it for the chat; what refuses that choice (here, an answer given in
   // the place of the server: the chat of the check never changes of model) is said on its line, where the eye is.
-  await run('Moodix AI : un serveur ajouté est dans « Vos LLM » aussitôt ; un choix refusé se dit sur sa ligne', async () => {
+  await run('Axolithe : un serveur ajouté est dans « Vos LLM » aussitôt ; un choix refusé se dit sur sa ligne', async () => {
     await answered('remote/select', 409, { error: 'Attendez la fin de l’opération en cours.' });
     await click('#add-api');
     await js(`(() => {
@@ -14999,7 +14999,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     })()`), { within: 4000 });
   await reached();
   // One of the list: no button to save it, a field changed is saved as it changes; « Retirer » takes it away.
-  await run('Moodix AI : un serveur de la liste, un champ changé s’enregistre seul', async () => {
+  await run('Axolithe : un serveur de la liste, un champ changé s’enregistre seul', async () => {
     await click('#llm-list > .llm-row[data-line^="service:"] button.llm-settings');
     return js(`(() => {
       const field = document.getElementById('api-model');
@@ -15009,9 +15009,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       field.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     })()`);
-  }, () => js(`document.getElementById('api-status').textContent === 'Enregistré.' && document.getElementById('api-back').textContent.trim() === 'Moodix AI'`),
+  }, () => js(`document.getElementById('api-status').textContent === 'Enregistré.' && document.getElementById('api-back').textContent.trim() === 'Axolithe'`),
   { within: 3000 });
-  await run('Moodix AI : le serveur retiré, « Vos LLM » comme avant lui', async () => (await click('#api-remove')) && accepter('Retirer'), () =>
+  await run('Axolithe : le serveur retiré, « Vos LLM » comme avant lui', async () => (await click('#api-remove')) && accepter('Retirer'), () =>
     js(`${aiPage('')} && !document.querySelector('#llm-list > .llm-row[data-line^="service:"]')`), { within: 3000 });
   // « Avancé » : deviner les mots suivants, gardé pour ce LLM (ici aucune création ne tourne : pendant une création,
   // toute sa page est verrouillée).
@@ -15023,30 +15023,30 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   const advancedPick = mtp => js(`(() => { if (document.getElementById('config-fields').disabled) return false;
     document.querySelector('.llm-advanced').open = true;
     document.querySelector('#llm-mtp [data-value="${mtp}"]').click(); return true; })()`);
-  await run('Moodix AI : « Avancé », le réglage est gardé', async () => {
+  await run('Axolithe : « Avancé », le réglage est gardé', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
     return advancedPick('never');
   }, async () => (await advancedKept()) === 1, { within: 4000 });
-  await run('Moodix AI : « Avancé », « Automatique » revient', () => advancedPick('auto'), async () => (await advancedKept()) === 0, { within: 4000 });
-  // La température : gardée pour ce LLM dès qu'on la lâche ; « Rétablir » rend celle que Moodix prend.
+  await run('Axolithe : « Avancé », « Automatique » revient', () => advancedPick('auto'), async () => (await advancedKept()) === 0, { within: 4000 });
+  // La température : gardée pour ce LLM dès qu'on la lâche ; « Rétablir » rend celle qu'Axolithe prend.
   const temperatureKept = () => js(`(async () => {
     const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
     const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
     return Object.values(library.settings || {}).map(kept => kept.temperature ?? 'auto').join() + ' ' + document.getElementById('temperature-value').textContent;
   })()`);
-  await run('Moodix AI : la température d’un LLM se garde seule', () => js(`(() => {
+  await run('Axolithe : la température d’un LLM se garde seule', () => js(`(() => {
     const field = document.getElementById('llm-temperature');
     if (field.matches(':disabled')) return false;
     field.value = '35';
     for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
     return true;
   })()`), async () => /(^|,)0\.35(,| ).*0,35$/.test(await temperatureKept()), { within: 4000 });
-  await run('Moodix AI : « Rétablir » rend la température automatique', () => click('#temperature-auto'), async () => {
+  await run('Axolithe : « Rétablir » rend la température automatique', () => click('#temperature-auto'), async () => {
     const kept = await temperatureKept();
     return !kept.includes('0.35') && kept.endsWith('Automatique · 0,7');
   }, { within: 4000 });
   await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
-  await run('Moodix AI : le LLM de l’essai retiré', async () => {
+  await run('Axolithe : le LLM de l’essai retiré', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
     return (await js(`(() => {
       const remove = document.getElementById('remove-llm');
@@ -15061,12 +15061,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     ['llm', `document.querySelector('#llm-list > .llm-row button.llm-settings').click();`],
     ['ajout', `document.getElementById('llm-add-open').click();`],
     ['adresse', `document.getElementById('llm-add-open').click(); document.getElementById('add-api').click();`],
-    // (0.6.791) The page of the accounts, a sub-page of Moodix AI.
+    // (0.6.791) The page of the accounts, a sub-page of Axolithe.
     ['compte', `document.getElementById('llm-add-open').click(); document.getElementById('llm-add-account').click();`],
     ['dictee', `document.getElementById('dictation-open').click();`],
   ];
   for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
-    await run(`Moodix AI : seul le milieu défile (${width} × ${height})`, async () => {
+    await run(`Axolithe : seul le milieu défile (${width} × ${height})`, async () => {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return true;
     }, async () => {
@@ -15081,7 +15081,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           return shown && (() => { const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side'), top = document.getElementById('window-bar'), root = document.documentElement, at = () => [top.getBoundingClientRect().top, top.getBoundingClientRect().bottom, side.getBoundingClientRect().top, side.getBoundingClientRect().bottom].join(); const before = at(), was = body.scrollTop; body.scrollTop = body.scrollHeight; const after = at(); body.scrollTop = was; return before === after && body.scrollWidth <= body.clientWidth + 1 && root.scrollHeight <= innerHeight + 1 && root.scrollWidth <= innerWidth + 1 && side.scrollHeight <= side.clientHeight + 1 && side.getBoundingClientRect().bottom <= innerHeight + 1 && document.getElementById('settings').scrollTop === 0; })();
         })()`);
         if (!whole) {
-          problems.push([step, 'état', `la page Moodix AI${page ? ' › ' + page : ''} fait défiler autre chose que son milieu à ${width} × ${height}`]);
+          problems.push([step, 'état', `la page Axolithe${page ? ' › ' + page : ''} fait défiler autre chose que son milieu à ${width} × ${height}`]);
           return false;
         }
       }
@@ -15153,7 +15153,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         rows.filter(row => !row.hidden).map(row => row.dataset.usage).join('|') === 'image|image_edit|upscale' &&
         [...document.querySelectorAll('#workflow-list .mx-model')].some(item => !item.hidden) &&
         [...document.querySelectorAll('#workflow-list .mx-model')].every(item => item.hidden !== item.dataset.kinds.split(' ').includes('image')) &&
-        ${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix' &&
+        ${chip('image', 'Krea 2')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe' &&
         (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer d’angle (LTX 2.5)') &&
         // (0.6.784, retour du 05/12) No account that creates: « Modèles cloud » greyed, in sight, with why; no word
         // of the cloud in the table itself, and a chip to download says its size in gigabytes, in dashes.
@@ -15185,7 +15185,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   }, () =>
     js(`(() => {
       const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
-      return Boolean(row?.textContent.includes('Choisi par vous') && row.textContent.includes('Rendre à Moodix'));
+      return Boolean(row?.textContent.includes('Choisi par vous') && row.textContent.includes('Rendre à Axolithe'));
     })()`), { within: 2500 });
   // Back: the table, the focus on the chip that opened the page, now in PAR DÉFAUT and said chosen by the user.
   await run('Modèles : « ‹ Modèles », le défaut choisi', () => click('#model-page-back'), () =>
@@ -15217,17 +15217,17 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await run('Modèles : le chevron change le modèle par défaut', () => choose('image', 'MOSS Image'), () =>
     js(`!${choices('image_edit')}.some(item => item.firstChild.textContent === 'MOSS Image') &&
       Boolean(${chip('image', 'MOSS Image')}?.closest('.mx-default')) && ${chip('image', 'MOSS Image')}.dataset.default === 'chosen'`), { within: 2500 });
-  // (0.6.781, retour du 05/12) Moodix's own model put back as the default is no longer « choisi par vous »: Krea 2
+  // (0.6.781, retour du 05/12) Axolithe's own model put back as the default is no longer « choisi par vous »: Krea 2
   // taken again on « Créer une image » (MOSS Image was chosen there), then Qwen-Image-Edit taken again for « Retoucher
-  // une image » from its page (Krea 2 was chosen there). The choice is removed: « choix de Moodix », no « Rendre à
-  // Moodix », and the server keeps no default.
-  await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (chevron)', () => choose('image', 'Krea 2'), () =>
+  // une image » from its page (Krea 2 was chosen there). The choice is removed: « choix d'Axolithe », no « Rendre à
+  // Axolithe », and the server keeps no default.
+  await run('Modèles : le choix d’Axolithe remis n’est pas « choisi par vous » (chevron)', () => choose('image', 'Krea 2'), () =>
     js(`(() => {
       const krea = ${chip('image', 'Krea 2')};
-      return Boolean(krea?.closest('.mx-default')) && krea.dataset.default === 'moodix' &&
-        /choix de Moodix/.test(krea.dataset.tip || krea.title) && !/choisi par vous/.test(krea.dataset.tip || krea.title);
+      return Boolean(krea?.closest('.mx-default')) && krea.dataset.default === 'axolithe' &&
+        /choix d’Axolithe/.test(krea.dataset.tip || krea.title) && !/choisi par vous/.test(krea.dataset.tip || krea.title);
     })()`), { within: 2500 });
-  await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (sa page)', async () => {
+  await run('Modèles : le choix d’Axolithe remis n’est pas « choisi par vous » (sa page)', async () => {
     if (!(await tap(listed('Qwen-Image-Edit')))) return false;
     if ((await until(() => js(`document.getElementById('model-page-title').textContent === 'Qwen-Image-Edit'`), 2500)) === false) return false;
     await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
@@ -15236,19 +15236,19 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   }, () =>
     js(`(async () => {
       const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
-      if (!row?.textContent.includes('Choix de Moodix') || /Choisi par vous|Rendre à Moodix/.test(row.textContent)) return false;
+      if (!row?.textContent.includes('Choix d’Axolithe') || /Choisi par vous|Rendre à Axolithe/.test(row.textContent)) return false;
       const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json();
       return ['image', 'image_edit'].every(id => table.usages.find(usage => usage.id === id).default.explicit === false);
     })()`), { within: 2500 });
-  // (0.6.889) Both are given back to Moodix by the two steps above (the second reads it on the server): no step that
+  // (0.6.889) Both are given back to Axolithe by the two steps above (the second reads it on the server): no step that
   // asks it again and reloads the page. Back to the table, which the steps after start from.
   await click('#model-page-back');
-  await until(() => js(`${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix'`), 3000);
-  // (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») In the window of Moodix a link that leaves opens
+  await until(() => js(`${chip('image', 'Krea 2')}?.dataset.default === 'axolithe' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'axolithe'`), 3000);
+  // (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») In the window of Axolithe a link that leaves opens
   // nothing by itself (wry answers « handled » to each new window): the page asks the server, which opens the browser
   // of the system. Never the real server here (it would open the browser of this machine): `fetch` answers in its
   // place. In a browser the link is left to the browser.
-  await run('Modèles : « Lire » la licence, dans la fenêtre de Moodix, passe par le serveur', async () => {
+  await run('Modèles : « Lire » la licence, dans la fenêtre d’Axolithe, passe par le serveur', async () => {
     if (!(await tap('#workflow-list .mx-row[data-usage="image"] .mx-default .mx-chip'))) return false;
     const link = `document.querySelector('#model-page-body .mx-license a[target="_blank"]')`;
     if ((await until(() => js(`Boolean(${link})`), 2500)) === false) return false;
@@ -15354,7 +15354,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   // (0.6.785, retour du 05/12 : le modèle de clonage de voix n'était pas dans « Modèles ») ZONOS3 Mini has its row,
   // « Voix d'un personnage », after what makes the sounds: its chip in dashes with its size (it is not here), and its
   // page, with its download (never started here), what it does, its files, their folder and « Localiser », its
-  // licence. Nothing of a creation there (« Proposé à Moodix AI », a default, settings), and nothing scrolls.
+  // licence. Nothing of a creation there (« Proposé à Axolithe », a default, settings), and nothing scrolls.
   await run('Modèles : la voix d’un personnage a sa ligne', async () => {
     await js(`document.getElementById('settings-tab-workflows').click(); true`);
     await wait(250);
@@ -15561,7 +15561,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if (Math.abs(partie.x - posee.x - ecart.x) > 2 || Math.abs(partie.y - posee.y - ecart.y) > 2) wrong.push('sur ' + bord + ' elle ne se laisse pas tirer');
       if ((await tailles()) !== avant) wrong.push(bord + ' a bougé avec elle');
     }
-    await js(`localStorage.removeItem('moodix.boule')`);
+    await js(`localStorage.removeItem('axolithe.boule')`);
     await click('#chat-open');
     if (wrong.length) problems.push([step, 'état', wrong.join(' ; ')]);
     return !wrong.length;
@@ -15691,11 +15691,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await emptyScreens();
   }
   if (part(2)) {
-  // A message written while Moodix answers waits at the end of the thread, is taken back, withdrawn, then leaves.
+  // A message written while Axolithe answers waits at the end of the thread, is taken back, withdrawn, then leaves.
   await messageEnAttente();
   // Written while the agent works: between what was shown and what follows, live as read again.
   await messagePendantLeTravail();
-  // A sub-agent launched by Moodix: its line, its states, what it writes, its conversation, Échap, the trace.
+  // A sub-agent launched by Axolithe: its line, its states, what it writes, its conversation, Échap, the trace.
   await sousAgents();
   // The programs the agent leaves running: their strip above the message box, stopped by a click, asked before closing.
   await programmesDeLAgent();
@@ -15709,18 +15709,18 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await formules();
   // The files as before an answer: its icon, the question, done, then « Rétablir ».
   await remettreLesFichiers();
-  // What Moodix does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
+  // What Axolithe does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
   await traceDeLaReponse();
   await send('Fetch.disable');
   laidOut = false;
   // A mockup the model shows (`preview`): opened by the page out of sight, what is wrong in it, its picture, a loop stopped.
   await maquettes();
-  // Open while Moodix changes it: back to a version, what the view follows, a form.
+  // Open while Axolithe changes it: back to a version, what the view follows, a form.
   await maquettesSuivies();
-  // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there
+  // (0.6.800) The settings save themselves: looked at before Axolithe is left without a LLM. Each setting changed there
   // is put back.
   await settingsKept();
-  // (0.6.601) The start in the window of Moodix, then Moodix without a LLM.
+  // (0.6.601) The start in the window of Axolithe, then Axolithe without a LLM.
   await barKeyboard();
   await startScene();
   await withoutModel();

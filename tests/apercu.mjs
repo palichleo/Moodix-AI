@@ -204,7 +204,7 @@ test('arrivée la fenêtre réduite, son image se fait au retour', async t => {
 
 test('une maquette s’ouvre enfermée, et n’est crue que pour sa provenance', async t => {
   poserMemoire();
-  const fenetre = poserFenetre(t, (_, message, dire) => message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }));
+  const fenetre = poserFenetre(t, (_, message, dire) => message.quoi === 'vie' && dire({ axolithe: 'apercu', quoi: 'vie' }));
   try {
     const recus = [],
       cadre = ouvrir('c/1', { surMessage: message => recus.push(message.quoi) });
@@ -214,13 +214,13 @@ test('une maquette s’ouvre enfermée, et n’est crue que pour sa provenance',
     assert.ok(estArretee('c/1'));
     charger(cadre);
     assert.ok(!estArretee('c/1'));
-    fenetre.dire({}, { moodix: 'apercu', quoi: 'ailleurs' });
+    fenetre.dire({}, { axolithe: 'apercu', quoi: 'ailleurs' });
     fenetre.dire(cadre.element.contentWindow, { quoi: 'sans marque' });
     fenetre.dire(cadre.element.contentWindow, 'texte');
-    fenetre.dire(cadre.element.contentWindow, { moodix: 'apercu', quoi: 'dessin' });
+    fenetre.dire(cadre.element.contentWindow, { axolithe: 'apercu', quoi: 'dessin' });
     assert.deepEqual(recus, ['dessin']);
     // Où l'on en est, gardé sans être lu ; trop long, ou autre chose qu'un texte : rien.
-    for (const place of ['ici', { a: 1 }, 'x'.repeat(70_000)]) fenetre.dire(cadre.element.contentWindow, { moodix: 'apercu', quoi: 'place', place });
+    for (const place of ['ici', { a: 1 }, 'x'.repeat(70_000)]) fenetre.dire(cadre.element.contentWindow, { axolithe: 'apercu', quoi: 'place', place });
     assert.deepEqual([cadre.place, recus.length], ['ici', 1]);
     await fenetre.avancer(60_000);
     assert.ok(cadre.element, 'elle répond : elle reste');
@@ -238,7 +238,7 @@ function troisMaquettes(t) {
   const etat = { boucle: null, arrets: [] };
   etat.fenetre = poserFenetre(
     t,
-    (_, message, dire) => !etat.boucle?.element && message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }),
+    (_, message, dire) => !etat.boucle?.element && message.quoi === 'vie' && dire({ axolithe: 'apercu', quoi: 'vie' }),
     () => Boolean(etat.boucle?.element),
   );
   etat.ouvrir = nom => ouvrir(nom, { surArret: raison => etat.arrets.push([nom, raison]) });
@@ -278,7 +278,7 @@ test('la même maquette ouverte deux fois, vérifiée hors de l’écran et rega
   poserMemoire();
   let muette = false;
   const arrets = [],
-    fenetre = poserFenetre(t, (_, message, dire) => !muette && message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }), () => muette && Boolean(document.querySelectorAll('.apercu-cadre').length));
+    fenetre = poserFenetre(t, (_, message, dire) => !muette && message.quoi === 'vie' && dire({ axolithe: 'apercu', quoi: 'vie' }), () => muette && Boolean(document.querySelectorAll('.apercu-cadre').length));
   try {
     const ouvrirIci = nom => ouvrir(nom, { surArret: raison => arrets.push([nom, raison]) }),
       verifiee = ouvrirIci('c/2'),
@@ -355,7 +355,7 @@ test('le navigateur ne lâche pas celle qui boucle : les autres ne sont pas accu
 test('une maquette qui a voulu ouvrir une autre page est fermée ; les autres restent', async t => {
   poserMemoire();
   let partie = null;
-  const fenetre = poserFenetre(t, (cadre, message, dire) => cadre !== partie && message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }));
+  const fenetre = poserFenetre(t, (cadre, message, dire) => cadre !== partie && message.quoi === 'vie' && dire({ axolithe: 'apercu', quoi: 'vie' }));
   try {
     const arrets = [],
       [bonne, autre] = ['c/1', 'c/2'].map(nom => ouvrir(nom, { surArret: raison => arrets.push([nom, raison]) }));
@@ -374,7 +374,7 @@ test('une maquette qui a voulu ouvrir une autre page est fermée ; les autres re
 test('la page cachée ou l’ordinateur en veille : leur silence n’arrête aucune maquette', async t => {
   poserMemoire();
   let parle = true;
-  const fenetre = poserFenetre(t, (_, message, dire) => parle && message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }));
+  const fenetre = poserFenetre(t, (_, message, dire) => parle && message.quoi === 'vie' && dire({ axolithe: 'apercu', quoi: 'vie' }));
   try {
     const cadre = ouvrir('c/1');
     charger(cadre);
@@ -398,7 +398,7 @@ test('la note des maquettes arrêtées : bornée, et une mémoire illisible n’
   assert.ok(!estArretee('c/29') && estArretee('c/30') && estArretee('c/79'));
   oublierArretee('c/79');
   assert.ok(!estArretee('c/79'));
-  garde.set('moodix.apercus.arretees', '{');
+  garde.set('axolithe.apercus.arretees', '{');
   assert.ok(!estArretee('c/30'));
   globalThis.localStorage = { getItem() { throw new Error('fermée'); }, setItem() { throw new Error('fermée'); } };
   noterArretee('c/1');

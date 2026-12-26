@@ -21,11 +21,11 @@ export const nomDit = (nom, version) => `${nom}, version ${version}`;
 export const ARRETS = {
   boucle: 'Arrêtée : son script tournait sans fin.',
   partie: 'Arrêtée : elle a voulu ouvrir une autre page.',
-  figees: 'Une maquette tourne sans fin et bloque les autres. Fermez Moodix, puis rouvrez-le.',
+  figees: 'Une maquette tourne sans fin et bloque les autres. Fermez Axolithe, puis rouvrez-le.',
 };
 export const SANS_IMAGE = 'Son image n’a pas pu se faire.';
 
-/** Les erreurs de l'outil sont écrites pour le modèle, en anglais (`moodix_outils::apercu`, `lire`) : les voici pour vous. */
+/** Les erreurs de l'outil sont écrites pour le modèle, en anglais (`axolithe_outils::apercu`, `lire`) : les voici pour vous. */
 const ERREURS = [
   [/^File not found: /, nom => `${nom} est introuvable.`],
   [/^(?:preview shows \.html files only|Cannot read binary file): /, nom => `${nom} n’est pas une page HTML.`],

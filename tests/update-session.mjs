@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { restauration } from '../public/conversations/restaurer.mjs';
 import { arret } from '../public/fenetre/arret.mjs';
-import { poserLeMonde } from './fixtures/moodix.mjs';
+import { poserLeMonde } from './fixtures/axolithe.mjs';
 
 test('the page goes on when the conversation of before cannot be taken back, and says so (0.6.287)', async t => {
   // Une session telle que le serveur la rend : sa conversation, sans message.
@@ -79,7 +79,7 @@ test('the page goes on when the conversation of before cannot be taken back, and
   });
   await back.restore();
   assert.deepEqual([back.seen.band, back.seen.revenues], [0, ['La version précédente a été restaurée.']]);
-  // (22/12) Sans l'historique, toutes celles mises de côté reviennent (`aside` : la session d'un Moodix d'avant).
+  // (22/12) Sans l'historique, toutes celles mises de côté reviennent (`aside` : la session d'un Axolithe d'avant).
   const several = page({ 'updates/session': { prompt: 'ici', asides: [{ prompt: 'une' }, { prompt: 'deux' }], restarted: true }, 'updates/session/clear': {} });
   await several.restore();
   assert.deepEqual(several.seen.restored, ['aside une', 'aside deux', 'session ici']);
@@ -131,13 +131,13 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
   await stayed.restart();
   assert.deepEqual(stayed.seen.calls, ['relaunch', 'updates/session/clear']);
   assert.deepEqual([stayed.seen.reloaded, stayed.seen.notices.length], [0, 1]);
-  assert.match(stayed.seen.notices[0], /^Moodix n’a pas redémarré/);
+  assert.match(stayed.seen.notices[0], /^Axolithe n’a pas redémarré/);
   assert.deepEqual(stayed.seen.barre, [true, false]);
   // It left and nothing came back: no instance to ask, and its copy is what the next one gives the page.
   const gone = page(['jeton-a', null]);
   await gone.restart();
   assert.deepEqual(gone.seen.calls, ['relaunch']);
-  assert.match(gone.seen.notices[0], /^Moodix n’a pas redémarré/);
+  assert.match(gone.seen.notices[0], /^Axolithe n’a pas redémarré/);
   // Started again: the page loads again from the new instance, which holds the copy.
   const back = page(['jeton-a', null, 'jeton-b']);
   await back.restart();

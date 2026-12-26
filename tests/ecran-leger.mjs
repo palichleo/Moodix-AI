@@ -25,10 +25,10 @@ test('aucun « :has » sur ce qui tient toute la conversation : tout le Chat ser
       if (!pris.startsWith('body[data-maj]')) assert.fail(`${nom} : ${pris.trim()}`);
 });
 
-test('chaque élément nu que moodix.css habille est rendu au navigateur dans un endroit neuf (style/base.css)', () => {
+test('chaque élément nu qu’axolithe.css habille est rendu au navigateur dans un endroit neuf (style/base.css)', () => {
   const rendus = lire('style/base.css').match(/([^{}]*)\{\s*all: revert;/)[1],
     // (Hors de ses « !important » et de ce qui n'est jamais dans un endroit neuf ; le contour du clavier y est redit.)
-    nus = [...lire('moodix.css').matchAll(/(?:^|[}{])\s*([a-z][^{}@]*?)\s*\{([^{}]*)\}/g)]
+    nus = [...lire('axolithe.css').matchAll(/(?:^|[}{])\s*([a-z][^{}@]*?)\s*\{([^{}]*)\}/g)]
       .filter(([, noms, regle]) => !noms.includes(':focus-visible') && !/^\s*$/.test(regle.replace(/[^;]*!important;/g, '')))
       .flatMap(([, noms]) => noms.split(',').map(un => un.trim().match(/^[a-z]+/)?.[0]))
       .filter(nom => nom && !['html', 'body', 'svg', 'dialog', 'from', 'to'].includes(nom));

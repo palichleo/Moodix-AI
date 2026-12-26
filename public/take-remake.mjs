@@ -1,5 +1,5 @@
 /**
- * (0.6.612) « Refaire » of the window of a take (media-window.mjs; on the server moodix-agent/passages/refaire.rs and
+ * (0.6.612) « Refaire » of the window of a take (media-window.mjs; on the server axolithe-agent/passages/refaire.rs and
  * ToolRuntime.remake): why a take cannot be made again, in the same words on its button and in the answer of the
  * server (claude_design/fenetre-media-plan.md, § 4).
  */
@@ -12,7 +12,7 @@ export const REMAKE_SAID = {
 };
 
 /**
- * Why the record of a take does not let it be made again, '' when it does: a take of before the engine of Moodix (or
+ * Why the record of a take does not let it be made again, '' when it does: a take of before the engine of Axolithe (or
  * whose arguments were not kept), or a clip guided by the maquette of the Studio whose guide was not kept with it.
  */
 export function remakeHeld(record) {

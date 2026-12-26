@@ -1,5 +1,5 @@
 /**
- * La baguette : Moodix AI améliore le prompt, ou l’écrit d’après les images et la vidéo ; la dictée à sa gauche.
+ * La baguette : Axolithe améliore le prompt, ou l’écrit d’après les images et la vidéo ; la dictée à sa gauche.
  */
 import { DICTATING } from '../../dictation.mjs';
 import { MODIFIER, WAND_HELD } from '../mots.mjs';
@@ -7,13 +7,13 @@ import { MODIFIER, WAND_HELD } from '../mots.mjs';
 export function enrichir(studio) {
   const {
     etat, api, node, notice, waitForModel, blocked, onChange, elsewhere, pace, dictation, wait, current, drafts,
-    outputSource, finishOn, refilming, render, verbOf, conversation, tenu, partie, parMoodix, aiTarget, button,
+    outputSource, finishOn, refilming, render, verbOf, conversation, tenu, partie, parAxolithe, aiTarget, button,
     answering, locked,
   } = studio;
   // (0.6.539) Less motion asked: what writes itself (the wand) is written at once; without a browser (the tests) too.
   const stillAsked = () =>
     !pace || !globalThis.matchMedia || Boolean(globalThis.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
-  // « Enrichir le prompt » asks for a few words first (moodix-design.md 17).
+  // « Enrichir le prompt » asks for a few words first (axolithe-design.md 17).
   const IMPROVE_MIN = 3;
   /**
    * A character put in a video: the video and the image handed over, from which the prompt is
@@ -48,7 +48,7 @@ export function enrichir(studio) {
         ? 'Ajoutez d’abord la vidéo et le personnage'
         : drafts[etat.mode].prompt.trim().length < IMPROVE_MIN
           ? 'Écrivez d’abord quelques mots'
-          : 'Améliorer le prompt avec Moodix AI (' + MODIFIER + '+E)';
+          : 'Améliorer le prompt avec Axolithe (' + MODIFIER + '+E)';
   /** Whether « Enrichir » has what it needs: a few words, or the pictures a prompt is written from. */
   const improves = () =>
     current()?.follows ? Boolean(sceneInputs()) : drafts[etat.mode].prompt.trim().length >= IMPROVE_MIN;
@@ -128,7 +128,7 @@ export function enrichir(studio) {
       }
       // (Une touche pressée pendant qu'il s'écrit tombe dans le texte montré : il s'écrit en entier.)
       if (avant !== tenu()) return void dropped();
-      parMoodix(drafts[etat.mode], result.prompt, typed === drafts[etat.mode].ecrit ? typed : text);
+      parAxolithe(drafts[etat.mode], result.prompt, typed === drafts[etat.mode].ecrit ? typed : text);
       if (etat.bound) studio.syncSoon();
       // (0.6.589) The images not looked at, said: the prompt was written from the words alone.
       notice(
@@ -147,10 +147,10 @@ export function enrichir(studio) {
     }
   }
   /**
-   * The prompt of a replacement whose character Moodix AI has just made, written from the video
+   * The prompt of a replacement whose character Axolithe has just made, written from the video
    * and that image as the wand writes it: the chat model comes back for it (the generator of the
-   * image leaves the card to it), with what the user asked and the prompt of Moodix AI as a draft.
-   * When it cannot be, the prompt of Moodix AI stays and the Studio says why.
+   * image leaves the card to it), with what the user asked and the prompt of Axolithe as a draft.
+   * When it cannot be, the prompt of Axolithe stays and the Studio says why.
    */
   async function writeScene(current) {
     const draft = drafts[current.mode],
@@ -178,13 +178,13 @@ export function enrichir(studio) {
       ).json();
       // The user wrote their own meanwhile: theirs stays.
       if (draft.prompt !== before) return;
-      // (0.6.539) Written at once, as all that Moodix AI sets: lit as its own.
-      parMoodix(draft, result.prompt);
+      // (0.6.539) Written at once, as all that Axolithe sets: lit as its own.
+      parAxolithe(draft, result.prompt);
       current.pose.prompt = draft.prompt;
       etat.lit?.values.set('prompt', draft.prompt);
     } catch (error) {
       // Stopped with the turn: nothing to say.
-      if (!signal?.aborted) notice('Prompt de Moodix AI gardé : ' + error.message);
+      if (!signal?.aborted) notice('Prompt d’Axolithe gardé : ' + error.message);
     } finally {
       etat.enriching = false;
       render();
@@ -203,7 +203,7 @@ export function enrichir(studio) {
     make.append(node('span', 'sr-only', label));
     make.setAttribute('aria-label', label);
     make.setAttribute('aria-keyshortcuts', MODIFIER === '⌘' ? 'Meta+E' : 'Control+E');
-    make.title = etat.enriching ? 'Moodix AI enrichit votre texte…' : improveTitle();
+    make.title = etat.enriching ? 'Axolithe enrichit votre texte…' : improveTitle();
     if (etat.enriching) {
       make.classList.add('is-working');
       make.setAttribute('aria-busy', 'true');
@@ -211,7 +211,7 @@ export function enrichir(studio) {
     make.disabled = etat.enriching || Boolean(etat.working) || !improves();
     // (0.6.466, B4) A take being made: greyed with why, its bubble said what it does.
     if (!etat.enriching && etat.working) make.title = WAND_HELD;
-    // Moodix AI is taken by a work of another conversation (0.6.81): greyed, and why.
+    // Axolithe is taken by a work of another conversation (0.6.81): greyed, and why.
     const taken = !etat.enriching && !etat.working && !answering() && !etat.checking ? elsewhere() : '';
     if (taken) {
       make.disabled = true;
@@ -249,13 +249,13 @@ export function enrichir(studio) {
     // (0.6.455) What « Générer » was before the dictation greyed it ([disabled, title]), given back at its end.
     undictated = new WeakMap();
   /**
-   * The microphone of the dictation, greyed while Moodix AI rewrites the prompt. (0.6.455) Its box holds the prompt of
+   * The microphone of the dictation, greyed while Axolithe rewrites the prompt. (0.6.455) Its box holds the prompt of
    * a conversation and of a mode (as enrich() says it): « Vidéo » clicked during « Transcription… », the words went at
    * the end of the prompt of Vidéo.
    */
   const micOf = () =>
     dictation?.mic('studio', {
-      held: () => (etat.enriching ? 'Moodix AI enrichit votre texte…' : ''),
+      held: () => (etat.enriching ? 'Axolithe enrichit votre texte…' : ''),
       scope: tenu,
     }) ?? null;
   // The buttons follow the dictation, without drawing the Studio again (the prompt keeps its focus).

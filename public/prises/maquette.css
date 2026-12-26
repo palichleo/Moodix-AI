@@ -1,6 +1,6 @@
 /*
  * Une maquette dans la vue des prises (maquette.mjs). La scène, la carte, le fil et la bande sont ceux d'une prise. Elle commence
- * sous son nom et finit avant le bord de la carte : rien de ce qu'elle dessine ne passe pour un bouton de Moodix.
+ * sous son nom et finit avant le bord de la carte : rien de ce qu'elle dessine ne passe pour un bouton d'Axolithe.
  */
 
 /* Son nom, en haut de la carte : « Maquette accueil.html v2 ». Il ne la touche jamais (maquette-ecrans.mjs). */

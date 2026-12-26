@@ -850,7 +850,7 @@ test('(22/12) sortie de la file sans prise ni échec : son cadre part, et ce que
   assert.equal(creations.recu('appel1', resultat(appel(), { status: 'error', message: 'Non.' })), false);
 });
 
-test('(22/12) Moodix redémarre pendant qu’elle se fait : la file la refait, et le même cadre la montre', async t => {
+test('(22/12) Axolithe redémarre pendant qu’elle se fait : la file la refait, et le même cadre la montre', async t => {
   const passer = horloge(t),
     { s, reponse, creations } = monter(t),
     view = reponse(),
@@ -986,7 +986,7 @@ test('(22/12) arrêtée trop tard, sa prise est faite : la page sait qu’elle e
   assert.equal(creations.aRedessiner(faite), false, 'une fois');
 });
 
-test('(22/12) Moodix s’arrête net pendant la création d’une réponse : son cadre part, et la conversation dit comment la refaire', async t => {
+test('(22/12) Axolithe s’arrête net pendant la création d’une réponse : son cadre part, et la conversation dit comment la refaire', async t => {
   const passer = horloge(t),
     { s, reponse, tour, attendue, creations } = monter(t),
     view = reponse(),
@@ -1011,11 +1011,11 @@ test('lancée d’une prise : son mot pendant la préparation, et sa croix l’a
     view,
     talkId: 'c1',
     forme: { media: 'video', largeur: 768, hauteur: 512 },
-    mot: 'Moodix écrit le mouvement…',
+    mot: 'Axolithe écrit le mouvement…',
     proposer: signal => new Promise((_, refuse) => signal.addEventListener('abort', () => refuse(signal.reason))),
   });
   const [cadre] = cadres(view);
-  assert.deepEqual([cadre.dataset.media, motDe(cadre)], ['video', 'Moodix écrit le mouvement…']);
+  assert.deepEqual([cadre.dataset.media, motDe(cadre)], ['video', 'Axolithe écrit le mouvement…']);
   cadre.querySelector('.creation-arret').click();
   assert.deepEqual(await fin, { refusee: true });
   assert.deepEqual([cadres(view), notes], [[], []]);
@@ -1067,7 +1067,7 @@ test('lancée du Studio : sa prise dans la conversation ; arrêtée là-bas, rie
 });
 
 test('payante, arrêtée une fois partie : le Studio et sa conversation disent qu’elle sera payée ; pas partie, rien', async t => {
-  const DEPENSE = 'Moodix ne suit plus cette vidéo : elle continue chez Runware et sera payée.',
+  const DEPENSE = 'Axolithe ne suit plus cette vidéo : elle continue chez Runware et sera payée.',
     { reponse, creations, s } = monter(t),
     arretee = async cloud => {
       const view = reponse(),
@@ -1157,8 +1157,8 @@ test('relue : ratée, avec la taille plus petite proposée alors ; une création
   const { view } = await relue(t, contenu, { plus: { refaire } });
   const [cadre] = cadres(view);
   assert.deepEqual([etats(view), echec(cadre), motsDesBoutons(cadre)], [['ratee'], 'Mémoire vidéo épuisée.', ['Refaire en 1024 × 576', 'Modifier']]);
-  const perdue = await relue(t, contenu, { options: { perdues: async () => new Map([['appel1', 'Moodix s’est arrêté pendant cette création payante.']]) } });
-  assert.equal(echec(cadres(perdue.view)[0]), 'Moodix s’est arrêté pendant cette création payante.');
+  const perdue = await relue(t, contenu, { options: { perdues: async () => new Map([['appel1', 'Axolithe s’est arrêté pendant cette création payante.']]) } });
+  assert.equal(echec(cadres(perdue.view)[0]), 'Axolithe s’est arrêté pendant cette création payante.');
 });
 
 test('relue : encore dans la file, elle est suivie jusqu’à sa prise', async t => {
@@ -1290,14 +1290,14 @@ test('une image : la petite d’abord, l’originale seulement quand la petite s
   assert.equal(img.src, '/media/p1');
 });
 
-test('une vidéo : son fichier d’origine, lu à la demande, par le lecteur de Moodix ; hors de l’écran, elle s’arrête et rend ce qu’elle a lu', t => {
+test('une vidéo : son fichier d’origine, lu à la demande, par le lecteur d’Axolithe ; hors de l’écran, elle s’arrête et rend ce qu’elle a lu', t => {
   const { poserLaPrise, reponse } = monter(t),
     film = plus => prise('v1', 4, { mediaType: 'video', parameters: { width: 768, height: 512, frames: 121, fps: 24 }, ...plus });
   const cadre = ajouter(reponse().generations);
   poserLaPrise(cadre, film(), 0);
   const video = cadre.element.querySelector('video');
   assert.deepEqual([video.getAttribute('src'), video.getAttribute('preload'), video.hasAttribute('controls'), video.controls], ['/media/v1', 'none', false, false]);
-  assert.ok(cadre.element.querySelector('.take-player'), 'le lecteur de Moodix, jamais celui du navigateur');
+  assert.ok(cadre.element.querySelector('.take-player'), 'le lecteur d’Axolithe, jamais celui du navigateur');
   assert.equal(cadre.element.getAttribute('aria-label'), 'Prise 4 · Vidéo');
   const sans = ajouter(reponse().generations);
   poserLaPrise(sans, film({ outputs: [{ take: 5, originalUrl: '/media/v2' }] }), 0);

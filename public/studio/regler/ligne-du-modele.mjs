@@ -18,7 +18,7 @@ export function ligneDuModele(studio) {
   } = studio;
   // (0.6.477) The boxes of MOSS Image (public/layout-editor.mjs): their piece, their windows, the frame they are drawn
   // in; one thing open at a time with the other windows of the Studio. Frozen while a take is made, and under a
-  // proposal of Moodix AI, whose boxes are its own.
+  // proposal of Axolithe, whose boxes are its own.
   const boxes = setupLayoutEditor({
     node,
     icon,
@@ -117,7 +117,7 @@ export function ligneDuModele(studio) {
       left.append(pick, pane);
       if (etat.advanced) globalThis.queueMicrotask?.(() => pane.isConnected && etat.advanced && studio.showMore(pane, pick));
     }
-    // A creation is on the screen to be looked at (inspect): back to the Studio as it was before. Not while Moodix AI
+    // A creation is on the screen to be looked at (inspect): back to the Studio as it was before. Not while Axolithe
     // proposes or has a character checked: the settings of before would come under what it proposes (lookBack).
     if (etat.looked && !etat.proposal && !etat.checking && !etat.ai) {
       const back = button('studio-look-back', '', studio.lookBack, 'undo');

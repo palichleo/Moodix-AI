@@ -22,7 +22,7 @@ test.after(() => {
   rmSync(bac, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-// L'outil de signature, imité : node lui-même (MOODIX_PUBLIER), qui lit « canal » et « verifier » dans son dossier.
+// L'outil de signature, imité : node lui-même (AXOLITHE_PUBLIER), qui lit « canal » et « verifier » dans son dossier.
 const outil = join(bac, 'outil');
 mkdirSync(outil);
 writeFileSync(
@@ -65,7 +65,7 @@ function fabriquer(nom, { main = 'a', balise = true } = {}) {
     promisify(execFile)(
       process.execPath,
       [publier, 'signer', '1.0.0', '--cle', join(bac, 'cle'), '--adresse', `http://127.0.0.1:${site.address().port}`, '--distant', origine, '--depot', travail, ...plus],
-      { cwd: outil, env: { ...process.env, MOODIX_PUBLIER: process.execPath }, windowsHide: true },
+      { cwd: outil, env: { ...process.env, AXOLITHE_PUBLIER: process.execPath }, windowsHide: true },
     );
   const signee = () => JSON.parse(distant('show', 'canal:stable/canal.json')).version;
   return { commits, distant, signer, signee };

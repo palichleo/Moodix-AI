@@ -153,7 +153,7 @@ test('(Léo, 12/12) one card: the same two lines without « Les deux », the sig
     'LLM: Automatique[x] | RTX 4070 SUPER[a] | Processeur {shared}',
   ]);
   assert.equal(rows[1].note.tip, shareTip(['RTX 4070 SUPER']));
-  assert.match(rows[1].note.tip, /partagent la RTX 4070 SUPER\. Pendant une création sur cet ordinateur, Moodix AI s’arrête, puis revient/);
+  assert.match(rows[1].note.tip, /partagent la RTX 4070 SUPER\. Pendant une création sur cet ordinateur, Axolithe s’arrête, puis revient/);
   // No card at all: the lines are there all the same, without « Les deux » either.
   assert.deepEqual(blockModel(context([])).map(row => row.segments.map(item => item.value).join(' ')), [
     'auto cpu',
@@ -212,7 +212,7 @@ test('a card the generation cannot use, a card chosen that is no longer there: g
   ]);
   assert.equal(old[0].segments[2].reason, REASONS.generationCard);
   assert.equal(old[0].segments[3].reason, REASONS.oneForGeneration);
-  // The RTX 3090 chosen for the generation, gone: still named on every line, greyed, chosen on its own; Moodix does as
+  // The RTX 3090 chosen for the generation, gone: still named on every line, greyed, chosen on its own; Axolithe does as
   // in Automatique meanwhile, and shows what it takes.
   const gone = blockModel(context([RTX4070]), { generation: 'GPU-3090', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 1 } } });
   // (Léo, 12/12) One card detected: no « Les deux », the card gone counts for nothing there.
@@ -256,7 +256,7 @@ test('(Léo, 11/12) the generation in the cloud by default: no card kept for it,
     'LLM: Automatique[x] | RTX 3090 | RTX 4070 SUPER[a] | Les deux | Processeur',
   ]);
   assert.deepEqual(blockModel(cloudy, { generation: 'GPU-3090', llm: 'GPU-3090' }).map(said)[1], 'LLM: Automatique | RTX 3090[x] | RTX 4070 SUPER | Les deux | Processeur {shared}');
-  assert.match(shareTip(['RTX 3090']), /Pendant une création sur cet ordinateur, Moodix AI s’arrête/);
+  assert.match(shareTip(['RTX 3090']), /Pendant une création sur cet ordinateur, Axolithe s’arrête/);
 });
 
 test('(D1) where each engine runs: the choice of its line when it can be taken, else what the page marks in Automatique', () => {
@@ -303,9 +303,9 @@ test('(Léo, 23/12) a picture is made on the card the open LLM does not use: bot
   ]);
   const tip = at => two[0].segments[at].autoTip;
   assert.match(tip(1), /les vidéos et les objets 3D/);
-  assert.match(tip(2), /les images et les sons quand Moodix AI est ouvert/);
+  assert.match(tip(2), /les images et les sons quand Axolithe est ouvert/);
   assert.equal(two[1].segments[1].autoTip, AUTO_TIP);
-  assert.match(two[1].note.tip, /Pendant une vidéo ou un objet 3D, Moodix AI s’arrête, puis revient\. Les images se font sur la RTX 4070 SUPER/);
+  assert.match(two[1].note.tip, /Pendant une vidéo ou un objet 3D, Axolithe s’arrête, puis revient\. Les images se font sur la RTX 4070 SUPER/);
   // The LLM on the small card: every creation is already beside it. On both: it leaves them, as before.
   assert.deepEqual(marks([RTX3090, RTX4070], local()), ['RTX 3090']);
   assert.deepEqual(marks([RTX3090, RTX4070], local(999, 30 * 1024 * MIB)), ['RTX 3090']);

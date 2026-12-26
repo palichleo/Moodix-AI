@@ -158,7 +158,7 @@ test('a list of the system becomes a button of glass that says its choice and fo
   assert.equal(select.className, 'studio-model-pick glass-select-native');
   assert.equal(face.children[0].textContent, 'Brouillon');
   assert.equal(face.attributes['aria-label'], 'Version : Brouillon');
-  // What the pointer of Moodix AI aims at goes to the button: the list is unseen.
+  // What the pointer of Axolithe aims at goes to the button: the list is unseen.
   assert.equal(face.attributes['data-ai'], 'model');
   assert.equal(select.attributes['data-ai'], undefined);
   assert.equal(menu.attributes.role, 'listbox');
@@ -197,7 +197,7 @@ test('a list of the system becomes a button of glass that says its choice and fo
 });
 
 test('what the page says of a choice (« proposé ») is shown beside its name in the menu, and said with it', () => {
-  // The card of a proposal marked the choice of Moodix when its list was pressed: under a menu of
+  // The card of a proposal marked the choice of Axolithe when its list was pressed: under a menu of
   // glass the list is never pressed, and nothing was marked any more. It carries a note instead.
   const root = new Element('div'),
     select = new Select([['16:9', '16:9 · Paysage'], ['3:2', '3:2'], ['1:1', '1:1 · Carré']], '16:9');

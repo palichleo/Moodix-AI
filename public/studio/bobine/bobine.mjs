@@ -16,7 +16,7 @@ export function laBobine(studio) {
   // holds it here because it creates its takes as takes of the Studio. The page shows it (`bobine()`).
   // (0.6.151) The model the takes of the Bobine are asked to: LTX 2.5, when it is ready here.
   // (0.6.461, Bobine Pro, B04) The one of each take, chosen in its card among the models that make videos, one by family
-  // (moodix-agent/catalogue.rs): its workflow for a new take and for a suite, also one that lacks its files (the
+  // (axolithe-agent/catalogue.rs): its workflow for a new take and for a suite, also one that lacks its files (the
   // server offers them), and the longest it makes.
   const bobineModels = () => etat.info?.video ?? [],
     bobineModel = (verb, family = 'ltx25') => bobineModels().find(model => model.family === family)?.[verb] ?? null;
@@ -174,7 +174,7 @@ export function laBobine(studio) {
     // (0.6.464) Read again once a download made in the Bobine ends, or the settings closed: its list said a model missing
     // that was there. (The Studio reads them so too, when it comes on screen.)
     relist: () => load(),
-    // (0.6.146) What happens in a plan, written by Moodix AI from its photos: the chat model comes
+    // (0.6.146) What happens in a plan, written by Axolithe from its photos: the chat model comes
     // back first when it has left the card, as for « Enrichir le prompt »; the takes of the conversation shown
     // are named in the request, the others by their own conversation.
     // (0.6.153) Enrichir: the text of a take detailed by the chat model, as the wand of the Studio does.

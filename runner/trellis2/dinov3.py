@@ -1,4 +1,4 @@
-# Written for Moodix (2/12/2026) after the DINOv3 ViT of transformers (https://github.com/huggingface/transformers,
+# Written for Axolithe (2/12/2026) after the DINOv3 ViT of transformers (https://github.com/huggingface/transformers,
 # version 5.17.0: src/transformers/models/dinov3_vit/modeling_dinov3_vit.py), Copyright 2025 Meta AI and The
 # HuggingFace Inc. team, Apache License 2.0: see runner/trellis/LICENSE-Apache-2.0.txt. Changed from it: the
 # ViT-L/16 of facebook/dinov3-vitl16-pretrain-lvd1689m alone, in inference (no gated MLP, no backbone, no masked

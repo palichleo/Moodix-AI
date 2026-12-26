@@ -1,5 +1,5 @@
 /**
- * Étape 3 du Chat, ce que Moodix demande : ses autorisations, un message resté sans réponse, la carte prise, au bout du fil ; ses
+ * Étape 3 du Chat, ce qu'Axolithe demande : ses autorisations, un message resté sans réponse, la carte prise, au bout du fil ; ses
  * questions, à la place de la saisie (notes/deuxieme-front/maquettes/a-redessiner/A-amelioree).
  */
 import { recharger } from './chat.mjs';
@@ -99,7 +99,7 @@ export default {
     },
     { seule: true },
   ),
-  // Un sous-agent attendait votre accord quand Moodix s'est fermé.
+  // Un sous-agent attendait votre accord quand Axolithe s'est fermé.
   'a-suite-agent': Object.assign(a => suite(a, { reponses: undefined, qui: 'Trouver les exports' }), { seule: true }),
   'a-file': a =>
     accord(a, { genre: 'commande', detail: 'mkdir -p images/2026 && mv images/*.png images/2026/' }, SUIVI, {}, {

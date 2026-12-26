@@ -1,6 +1,6 @@
 /** La page rechargée revient où elle était : sa conversation, son projet, son lieu, ce qui s'écrivait au Studio. Un nouvel onglet ouvre l'accueil. */
-export const CLE = 'moodix.onglet',
-  CLE_STUDIO = 'moodix.onglet.studio';
+export const CLE = 'axolithe.onglet',
+  CLE_STUDIO = 'axolithe.onglet.studio';
 
 /**
  * `etat()` : `{ conversationId, projectId, view }` de la page ; `connue(id)`, `projetConnu(id)` : encore là ; `ouvrir(id)`,

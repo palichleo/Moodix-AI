@@ -250,7 +250,7 @@
   opacity: 0.45;
 }
 
-/* ---------- ce que la scène dit : l'étape, ce que Moodix a compris, une erreur */
+/* ---------- ce que la scène dit : l'étape, ce qu'Axolithe a compris, une erreur */
 .scene .studio-screen-top {
   position: absolute;
   top: 0;
@@ -732,7 +732,7 @@
   background: var(--ivoire);
 }
 
-/* ---------- ce que Moodix propose, en bas de la scène ; un modèle à télécharger, sa licence */
+/* ---------- ce qu'Axolithe propose, en bas de la scène ; un modèle à télécharger, sa licence */
 .scene .studio-screen > .studio-explain {
   position: absolute;
   right: 24px;

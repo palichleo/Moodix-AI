@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const MAQUETTE =
-    process.env.MOODIX_MAQUETTE ||
+    process.env.AXOLITHE_MAQUETTE ||
     'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface/page/index.html',
   VOIT = '.plateau-toile';
 

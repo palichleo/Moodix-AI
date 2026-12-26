@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { poserLeMonde } from './fixtures/moodix.mjs';
+import { poserLeMonde } from './fixtures/axolithe.mjs';
 import { trialLine, voiceLine, voiceOfValue, voiceState, voiceValue } from '../public/cast-voice.mjs';
 
 /** (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs), sur une page simulée. */

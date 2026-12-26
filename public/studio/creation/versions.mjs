@@ -16,7 +16,7 @@ export function versions(studio) {
   }
   /**
    * (0.6.260) Why « × n » is greyed, '' when it is not: the page Agrandir (Interpoler) makes one take, as a proposal of
-   * Moodix AI does (its « Générer » answers it, once). They made 3 identical enlargements, or showed « × 3 » for one.
+   * Axolithe does (its « Générer » answers it, once). They made 3 identical enlargements, or showed « × 3 » for one.
    */
   function triesHeld() {
     const finish = finishOn();

@@ -92,7 +92,7 @@ export function suivreLaFile(studio) {
       if (result?.record) {
         const record = etat.runs.find(item => item.id === result.record.id) ?? result.record;
         kept[mediaOf(record)] = record;
-        // (0.6.260) A take that Moodix AI proposed, made: one try again, as after a take of the Chat (unwatch).
+        // (0.6.260) A take that Axolithe proposed, made: one try again, as after a take of the Chat (unwatch).
         etat.tries = 1;
         // (0.6.539) Made: its light goes. Stopped or failed, it stays on what it had set (the mock-up, c4).
         etat.lit = null;
@@ -119,7 +119,7 @@ export function suivreLaFile(studio) {
    * new to it: one it made itself, or was set from already, changes nothing, and a conversation left
    * comes back as it was left unless a take was made in it since. A conversation without a take keeps
    * the model and the settings in hand, its prompt and its inputs empty. Nothing while a take is made
-   * or Moodix AI proposes: the Studio is theirs.
+   * or Axolithe proposes: the Studio is theirs.
    * (0.6.192) In a conversation the Studio had settled already, only the modes that have a take new to it:
    * a video made meanwhile (by the Chat, by the Bobine) says nothing of the mode Image. Taken mode by mode,
    * the last image of the conversation came over the prompt being written in Image, and what was typed

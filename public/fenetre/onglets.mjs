@@ -20,7 +20,7 @@
  *   d'une nouvelle conversation encore vide lui laisse sa place.
  */
 
-export const CLE = 'moodix.onglets.ouverts';
+export const CLE = 'axolithe.onglets.ouverts';
 
 let compte = 0;
 /** Une clé neuve pour un onglet. */
@@ -167,7 +167,7 @@ export function selonLesTours(etats = []) {
 export const ongletDuTour = evenement => evenement?.racine || evenement?.parent || evenement?.tour?.fond?.principale || evenement?.conversationId || null;
 
 /** Les échecs déjà vus, gardés au redémarrage : par conversation, l'appel de la création ratée (`echec` de la liste). */
-export const CLE_VUS = 'moodix.onglets.echecs-vus';
+export const CLE_VUS = 'axolithe.onglets.echecs-vus';
 export function lireVus(stockage = globalThis.localStorage) {
   try {
     const garde = JSON.parse(stockage?.getItem?.(CLE_VUS) ?? 'null');

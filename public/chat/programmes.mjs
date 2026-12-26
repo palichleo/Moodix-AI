@@ -1,6 +1,6 @@
 /**
  * Les programmes que l'agent laisse tourner (un site ouvert, une longue conversion) : leurs lignes dans la bande au-dessus de la
- * saisie (bande.mjs) ; et la question avant que Moodix se ferme, puisqu'ils s'arrêtent avec lui, comme les agents en fond.
+ * saisie (bande.mjs) ; et la question avant qu'Axolithe se ferme, puisqu'ils s'arrêtent avec lui, comme les agents en fond.
  *
  * Ils viennent du serveur (rust/ARCHITECTURE.md § 7) : l'événement `programme` du fil dit celui qui part, change ou finit ;
  * `GET /api/programmes?conversation=` les relit à l'ouverture d'une conversation et quand le fil revient. Ce qu'un programme
@@ -49,7 +49,7 @@ export function ligneDuProgramme(vue, maintenant = Date.now()) {
   };
 }
 
-/** Ce qui s'arrêterait avec Moodix, en une phrase : le nom d'un seul, le compte de plusieurs. */
+/** Ce qui s'arrêterait avec Axolithe, en une phrase : le nom d'un seul, le compte de plusieurs. */
 function ceQuiSArrete(programmes, agents) {
   const tous = programmes.length + agents.length;
   if (tous > 1) {
@@ -62,13 +62,13 @@ function ceQuiSArrete(programmes, agents) {
   return `« ${dite} » tourne encore : il s’arrêtera aussi.`;
 }
 /**
- * La question avant de fermer ou de redémarrer Moodix, telle que `demander` la prend (`seul` : aucun geste ne l'amène ; `agents` : ceux
+ * La question avant de fermer ou de redémarrer Axolithe, telle que `demander` la prend (`seul` : aucun geste ne l'amène ; `agents` : ceux
  * en fond, `{nom}`) ; null quand rien ne tourne.
  */
 export function questionDuDepart(programmes, { redemarrer = false, seul = false, agents = [] } = {}) {
   if (!programmes.length && !agents.length) return null;
   const quoi = redemarrer ? 'Redémarrer' : 'Fermer';
-  return [`${quoi} Moodix ?`, { mots: ceQuiSArrete(programmes, agents), oui: quoi, non: 'Annuler', entree: !seul }];
+  return [`${quoi} Axolithe ?`, { mots: ceQuiSArrete(programmes, agents), oui: quoi, non: 'Annuler', entree: !seul }];
 }
 
 const EN_COURS = 'en-cours';
@@ -79,7 +79,7 @@ const aTemps = promesse => Promise.race([promesse, new Promise((_, non) => setTi
 /**
  * Les programmes dans la `bande` au-dessus de la saisie (ou la leur, dans `racine`). `api(route, corps, options)` comme la page ;
  * `notice` dit une erreur ; `saisir()` rend le clavier à la saisie ; `joint()` : le serveur répond ; `agents()` : ceux en fond, dans
- * toutes les conversations, que Moodix arrêterait aussi en se fermant ; `maintenant` et `chaque`, l'horloge.
+ * toutes les conversations, qu'Axolithe arrêterait aussi en se fermant ; `maintenant` et `chaque`, l'horloge.
  */
 export function programmesDuChat({
   racine,
@@ -205,9 +205,9 @@ export function programmesDuChat({
       });
     },
     /**
-     * Moodix va se fermer, ou redémarrer (`redemarrer`) : faux s'il doit rester ouvert. Rien ne tourne : vrai, sans question.
+     * Axolithe va se fermer, ou redémarrer (`redemarrer`) : faux s'il doit rester ouvert. Rien ne tourne : vrai, sans question.
      * `acceptes` : une mise à jour, et ceux dont l'arrêt a déjà été accepté pour elle (elle attend la fin des agents d'elle-même) ;
-     * `seul` : Moodix le demande de lui-même, sans geste. Déjà posée, un second clic ne la repose pas ; Moodix, lui, attend sa réponse.
+     * `seul` : Axolithe le demande de lui-même, sans geste. Déjà posée, un second clic ne la repose pas ; Axolithe, lui, attend sa réponse.
      */
     async laisserPartir({ redemarrer = false, acceptes = null, seul = false } = {}) {
       while (demandee) {

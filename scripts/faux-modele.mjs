@@ -19,7 +19,7 @@ export async function fauxModele(repondre) {
   const demandes = [];
   let rang = 0;
   const service = createServer(async (demande, reponse) => {
-    // (Moodix lâche une demande qu'il arrête : écrire à personne n'est pas une erreur.)
+    // (Axolithe lâche une demande qu'il arrête : écrire à personne n'est pas une erreur.)
     reponse.on('error', () => {});
     let corps = '';
     for await (const morceau of demande) corps += morceau;

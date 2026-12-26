@@ -1,3 +1,4 @@
+import { donner } from './ancien-nom.mjs';
 import { refreshLight, showTakeReady } from './room.mjs';
 import { setupFond } from './vivant/fond.mjs';
 import { setupReferencePeek, setupReferencePicker } from './reference-picker.mjs';
@@ -76,7 +77,7 @@ import { setupFil } from './fil.mjs';
 import { verifierLesMaquettes } from './chat/apercu/dessin.mjs';
 import { maquettesDuChat } from './chat/apercu/maquettes.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
-import { node, icon, moodixMark } from './page/dessins.mjs';
+import { node, icon, axolitheMark } from './page/dessins.mjs';
 import { avis } from './page/avis.mjs';
 import { prisesDuDepart } from './page/prises-du-depart.mjs';
 import { versLeServeur, serveurEnPlace, TAB } from './page/serveur.mjs';
@@ -107,7 +108,7 @@ import { tourDuServeur } from './chat/tour.mjs';
 import { llmGardes } from './parametres/llm/garder.mjs';
 import { ouverture } from './conversations/ouvrir.mjs';
 import { dicteeDuChat } from './chat/saisie/dicter.mjs';
-import { moodixAilleurs } from './chat/ailleurs.mjs';
+import { axolitheAilleurs } from './chat/ailleurs.mjs';
 import { vues } from './fenetre/vues.mjs';
 import { envoi } from './chat/saisie/envoyer.mjs';
 import { restauration } from './conversations/restaurer.mjs';
@@ -142,7 +143,7 @@ const state = {
   images: [],
   // Videos joined to the message being written: library resources ({ id, label, name }).
   videos: [],
-  // (21/12) Quelque chose tourne : une réponse de Moodix AI dans n'importe quelle conversation, ou une création de la
+  // (21/12) Quelque chose tourne : une réponse d'Axolithe dans n'importe quelle conversation, ou une création de la
   // page (syncGenerating). Lu là où le sens global compte (réglages, arrêt, choix du modèle…) ; la boîte du chat lit
   // celle de la conversation montrée (busyHere).
   generating: false,
@@ -170,7 +171,7 @@ const state = {
   clearingHistory: false,
   // The Studio's controls, once set up: the message box asks it whether a proposal waits there.
   studio: null,
-  // (21/12) Le registre des tours (beginTurn) : la réponse de Moodix AI en cours dans chaque conversation, par son id.
+  // (21/12) Le registre des tours (beginTurn) : la réponse d'Axolithe en cours dans chaque conversation, par son id.
   turns: new Map(),
   // (21/12) Les conversations mises de côté, par leur id (setAside) : plusieurs à la fois, une par conversation.
   asides: new Map(),
@@ -178,10 +179,10 @@ const state = {
 
 /**
  * Ce que les parties de la page se donnent. Chacune (un module, une fonction) y prend ce qu'il lui faut et y remet ce qu'elle sait
- * faire : en tête de son module, ce qu'elle reçoit des parties posées avant elle ; `moodix.nom`, dans son code, ce qui n'existe
+ * faire : en tête de son module, ce qu'elle reçoit des parties posées avant elle ; `axolithe.nom`, dans son code, ce qui n'existe
  * qu'après elle. Ici, le branchement seul : quelle partie, dans quel ordre, et ce que la page donne à chaque lieu.
  */
-const moodix = {
+const axolithe = {
   $, state, mediaDialog, node, icon,
   // Ce qui attend l'utilisateur, le serveur ou un modèle : les essais mettent le leur à la place.
   demander, partir, prepareImages, waitForModel, conversationGardee, reprendreLeTour, tourParLeServeur, tourVivant,
@@ -190,9 +191,9 @@ for (const partie of [
   avis, versLeServeur, modelesLocaux, registre, commandes, piecesJointes, brouillons, enregistrement, conversationsDeCote,
   filDuChat, relecture, messagesQuiAttendent, pageDUnLLM, reglagesGardes, moteurs, listeDesLLM, pagesDesComptes,
   reglagesDeLAgent, corbeille, ouvertureDesParametres, repartir, modelesManquants, creationsDuFil, demarrage, tourDuServeur, llmGardes, memoireDeLaPage,
-  ouverture, dicteeDuChat, moodixAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
+  ouverture, dicteeDuChat, axolitheAilleurs, vues, envoi, restauration, arret, creationsALaMain, gestesDuStudio,
 ])
-  Object.assign(moodix, partie(moodix));
+  Object.assign(axolithe, partie(axolithe));
 const {
   notice, oublierAvis, tokenKnown, api, serverRestarted, applyModelLibrary, localModelName, holderOf, shownHere, titleOf,
   workHeld, payingJob, turnOf, answering, leModeleRepond, asideOf, allAsides, beginWork, endWork, chatTake, backHere,
@@ -213,25 +214,25 @@ const {
   resumeAfterRestart, rendreLaSession, rechargerApres, shutdownApplication, restartApplication, creationsEnCours,
   bobineEnQuestion, laisserLaBobine, runInStudio, windowMakeHeld, makeFromWindow, castOfTake, prendreAuStudio, animateTake,
   actOnTake, turnInStudio, inStudioOf, castInWindow, castSheet,
-} = moodix;
+} = axolithe;
 
 // Chaque création de la page passe par la file du serveur, qui la fait à son tour, page fermée ou non, et l'écrit dans sa
 // conversation. Une création payante part tout de suite, à son prix.
 state.file = fileDesCreations({ api });
 const parFile = parLaFile({ api, file: state.file }),
   fileBlock = blocDeLaFile({ file: state.file, titreDe: id => titleOf(id), rater: error => notice(error.message), reprise: () => state.studio?.reprise });
-const creerParLaFile = (moodix.creerParLaFile = (proposal, options) => (proposal?.cloud ? runInStudio(proposal, options) : parFile.run(proposal, options)));
+const creerParLaFile = (axolithe.creerParLaFile = (proposal, options) => (proposal?.cloud ? runInStudio(proposal, options) : parFile.run(proposal, options)));
 
-moodix.tokenControls = setupTokenControls($);
-moodix.computeControls = setupComputeControls($);
-const temperatureControl = (moodix.temperatureControl = setupTemperatureControl($));
+axolithe.tokenControls = setupTokenControls($);
+axolithe.computeControls = setupComputeControls($);
+const temperatureControl = (axolithe.temperatureControl = setupTemperatureControl($));
 // The one tooltip of the page: the « ? » of the settings and of the Studio, the names of the
 // controls (their titles become its tips), in one bubble (help-tips.mjs).
-const helpTips = (moodix.helpTips = setupHelpTips(document.body));
+const helpTips = (axolithe.helpTips = setupHelpTips(document.body));
 sansCurseurPerdu();
 // No list of the system (white on white in the dark room): each `<select>` shown is a menu of glass.
 setupGlassSelects(document.body);
-// (0.6.783) A link that leaves Moodix (« Lire » a licence, a page of Hugging Face): in the window of Moodix, where a
+// (0.6.783) A link that leaves Axolithe (« Lire » a licence, a page of Hugging Face): in the window of Axolithe, where a
 // link `target="_blank"` opens nothing, the server opens the browser of the system (external-links.mjs).
 setupExternalLinks({
   root: document,
@@ -250,13 +251,13 @@ setupChemins({
 });
 // (0.6.683) Whether the page « Modèles » is set up (workflowsUI, further down): its sub-pages tell it when shown.
 let workflowsReady = false;
-const settingsTabs = (moodix.settingsTabs = setupSettingsTabs({
+const settingsTabs = (axolithe.settingsTabs = setupSettingsTabs({
   list: $('settings-tabs'),
   onShow: name => {
     // (0.6.650) A tab chosen shows its own page, never a sub-page left open in it.
     settingsPages.open(name);
     $('settings').dataset.tab = name;
-    // (0.6.685) Cloud reads its accounts each time it shows; Moodix AI takes its cards back (Cloud borrows them).
+    // (0.6.685) Cloud reads its accounts each time it shows; Axolithe takes its cards back (Cloud borrows them).
     if (name === 'cloud') void state.cloudUI?.load().catch(error => notice(error.message));
     if (name === 'ai') renderLLMList();
     // Application : les versions et la carte de cet ordinateur, lues une fois par ouverture des Paramètres.
@@ -275,14 +276,14 @@ const settingsTabs = (moodix.settingsTabs = setupSettingsTabs({
  * (0.6.650) The sub-pages, « ‹ onglet » before their title (settings-pages.mjs). « Ordinateur et moteurs » reads
  * the versions of the programs when it opens, as the tab « Mise à jour » did.
  */
-const settingsPages = (moodix.settingsPages = setupSettingsPages({
+const settingsPages = (axolithe.settingsPages = setupSettingsPages({
   root: $('settings-form'),
   onChange: (panel, page) => {
     helpTips.hide();
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
     // La mémoire n'est lue que quand son bloc (l'onglet) ou sa page se montrent.
-    if (panel === 'ai' && $('settings').open) moodix.memoireUI?.montree(page);
+    if (panel === 'ai' && $('settings').open) axolithe.memoireUI?.montree(page);
     if (panel === 'cloud') state.cloudUI?.shown(page);
     // (0.6.790) The page of a server at an address left (another page, another tab): a new one not added is given
     // up, one of the list is saved as it is written. Nothing stays open out of sight.
@@ -303,7 +304,7 @@ const settingsPages = (moodix.settingsPages = setupSettingsPages({
 // (0.6.663) « Votre ordinateur · en direct » (computer-live.mjs).
 const computerLive = setupComputerLive({ $, node, api });
 const modelCopies = setupModelCopies({ $, api, notice });
-const settingsSearch = (moodix.settingsSearch = setupSettingsSearch({
+const settingsSearch = (axolithe.settingsSearch = setupSettingsSearch({
   dialog: $('settings'),
   input: $('settings-search'),
   empty: $('settings-empty'),
@@ -321,7 +322,7 @@ const settingsSearch = (moodix.settingsSearch = setupSettingsSearch({
  * (0.6.800) The settings save themselves (settings-autosave.mjs; their parts are given further down, once what they
  * keep is set up). A save refused is said in their notice, which a save begun again clears.
  */
-const settingsAutosave = (moodix.settingsAutosave = setupSettingsAutosave({
+const settingsAutosave = (axolithe.settingsAutosave = setupSettingsAutosave({
   say: error => settingsRefused(error),
   started: () => {
     $('config-error').hidden = true;
@@ -332,11 +333,11 @@ const settingsAutosave = (moodix.settingsAutosave = setupSettingsAutosave({
   kept: () => updateControls(),
 }));
 // Fond, éclairage, grain (the Interface tab): applied at once, and kept at once.
-const interfaceUI = (moodix.interfaceUI = setupInterfaceSettings({ $, node, api, onChange: () => void settingsAutosave.schedule('room') }));
+const interfaceUI = (axolithe.interfaceUI = setupInterfaceSettings({ $, node, api, onChange: () => void settingsAutosave.schedule('room') }));
 
 // (0.6.663) Closed: the computer is no longer measured.
 $('settings').addEventListener('close', () => computerLive.close());
-const projectUI = (moodix.projectUI = setupProjectNavigation({
+const projectUI = (axolithe.projectUI = setupProjectNavigation({
   $,
   state,
   node,
@@ -360,12 +361,12 @@ const projectUI = (moodix.projectUI = setupProjectNavigation({
     state.studio?.conversationChanged?.({ moved: true });
   },
   onBusy: () => updateControls(),
-  onRender: () => moodix.tabsUI?.sync(),
-  newTab: project => moodix.tabsUI.nouvel(project),
-  says: id => moodix.tabsUI.ditDe(id),
-  onMoved: (id, project) => moodix.tabsUI.deplacee(id, project),
+  onRender: () => axolithe.tabsUI?.sync(),
+  newTab: project => axolithe.tabsUI.nouvel(project),
+  says: id => axolithe.tabsUI.ditDe(id),
+  onMoved: (id, project) => axolithe.tabsUI.deplacee(id, project),
   onProjectGone: id => {
-    moodix.tabsUI.projetRetire(id);
+    axolithe.tabsUI.projetRetire(id);
     brouillonDuProjetRetire(id);
   },
 }));
@@ -382,7 +383,7 @@ const inTab = act =>
     });
     Promise.resolve(back).then(() => asked || done());
   });
-moodix.tabsUI = setupTabs({
+axolithe.tabsUI = setupTabs({
   $,
   state,
   // In the face where one is (the Archives: the one before them, openInFace).
@@ -397,20 +398,20 @@ moodix.tabsUI = setupTabs({
   derniere: async () => (await api('tools/job')).json(),
   toursEnCours: async () => (await (await api('tours')).json()).tours ?? [],
 });
-// (21/12, décision 10) In the window of Moodix: Ctrl+T a new tab, Ctrl+W closes the open one, Ctrl+Tab and
+// (21/12, décision 10) In the window of Axolithe: Ctrl+T a new tab, Ctrl+W closes the open one, Ctrl+Tab and
 // Ctrl+Maj+Tab the next and the one before. In a browser, its own keys stay its own (the middle click closes there too).
 document.addEventListener?.('keydown', event => {
   if (!document.documentElement.dataset.fenetre || !event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
   const key = event.key.toLowerCase();
-  if (key === 'tab') moodix.tabsUI.voisin(event.shiftKey ? -1 : 1);
-  else if (key === 't' && !event.shiftKey) moodix.tabsUI.nouvel();
-  else if (key === 'w' && !event.shiftKey) moodix.tabsUI.fermerOuvert();
+  if (key === 'tab') axolithe.tabsUI.voisin(event.shiftKey ? -1 : 1);
+  else if (key === 't' && !event.shiftKey) axolithe.tabsUI.nouvel();
+  else if (key === 'w' && !event.shiftKey) axolithe.tabsUI.fermerOuvert();
   else return;
   event.preventDefault();
 });
 // What is written in a new conversation: its tab no longer gives its place to a conversation opened from the panel.
 $('prompt').addEventListener('input', () => {
-  moodix.tabsUI.ecrit($('prompt').value);
+  axolithe.tabsUI.ecrit($('prompt').value);
   if (!state.demarree) state.ecritAuDepart = $('prompt').value;
 });
 // Les maquettes du Chat (chat/apercu/) : leur image dans le fil, vivantes dans la vue des prises.
@@ -422,7 +423,7 @@ state.maquettes = maquettesDuChat({
 });
 state.maquettes.versions.ecouter(conversation => assetsUI.maquettesChangees(conversation));
 state.direDansLaVue = message => assetsUI.dire(message);
-const assetsUI = (moodix.assetsUI = setupAssets({
+const assetsUI = (axolithe.assetsUI = setupAssets({
   api,
   state,
   node,
@@ -431,7 +432,7 @@ const assetsUI = (moodix.assetsUI = setupAssets({
   onChange: () => contextMeter.schedule(),
   onBusy: () => updateControls(),
   versions: state.maquettes.versions,
-  // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Moodix AI.
+  // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Axolithe.
   // (0.6.811) The one its window shows, reached by ‹ › too (the first one opened stayed the one looked at).
   // (0.6.841) Opened from the Studio (a click on a take of its Prises) or from the Chat (the card of a creation)
   // too: it did not count as looked at there. `from`: the page it was opened over; `shown`, while its window shows it.
@@ -490,7 +491,7 @@ const assetsUI = (moodix.assetsUI = setupAssets({
   },
 }));
 // The library: every creation; a click shows it whole, its conversation opens it.
-const libraryUI = (moodix.libraryUI = setupLibrary({
+const libraryUI = (axolithe.libraryUI = setupLibrary({
   $,
   state,
   node,
@@ -535,7 +536,7 @@ const poserLaPrise = prisesDuFil({
   }),
 });
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
-moodix.citedTakes = setupCitedTakes({
+axolithe.citedTakes = setupCitedTakes({
   poserLaPrise,
   load: () => projectTakes(),
   project: () => state.projectId || 'inbox',
@@ -563,8 +564,8 @@ state.dictation.watch(() => {
   else if (state.dicte) setTimeout(() => ((state.dicte = state.dictation.busy('chat')), updateControls()));
   updateControls();
 });
-// Paramètres › Moodix AI › Dictée: its model at once, and its settings too since 0.6.800 (dictation-settings.mjs).
-const dictationUI = (moodix.dictationUI = setupDictationSettings({
+// Paramètres › Axolithe › Dictée: its model at once, and its settings too since 0.6.800 (dictation-settings.mjs).
+const dictationUI = (axolithe.dictationUI = setupDictationSettings({
   $,
   node,
   api,
@@ -573,11 +574,11 @@ const dictationUI = (moodix.dictationUI = setupDictationSettings({
 }));
 $('settings').addEventListener('close', () => dictationUI.close());
 // Paramètres › Application › Cartes graphiques (graphics-cards-ui.mjs): kept with the preferences at each choice.
-moodix.graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void settingsAutosave.schedule('gpus') });
+axolithe.graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void settingsAutosave.schedule('gpus') });
 // Asked through the state, as the Studio is: from here on, and never by a piece of the page that runs without it.
 state.paintGraphicsCards = paintGraphicsCards;
 const lesPrises = prisesDuDepart(api);
-const studioUI = (moodix.studioUI = setupStudio({
+const studioUI = (axolithe.studioUI = setupStudio({
   api: lesPrises.studio,
   node,
   icon,
@@ -602,7 +603,7 @@ const studioUI = (moodix.studioUI = setupStudio({
   gpuError: () => (state.status.toolJob?.blocked ? state.status.toolJob.error || '' : ''),
   // (0.6.463) Its take made and kept all the same: the Studio does not say « Échec » then.
   gpuMade: () => Boolean(state.status.toolJob?.blocked && state.status.toolJob.record),
-  mark: () => moodixMark()[0],
+  mark: () => axolitheMark()[0],
   recoverGPU: () => recoverGPU(),
   // (0.6.466) `own`: asked for what follows a take of the Studio (its next try, the next request of its queue), which
   // the work of the page is: not held by it, wherever the page is meanwhile.
@@ -621,7 +622,7 @@ const studioUI = (moodix.studioUI = setupStudio({
     id
       ? beginWork('studio', id, prompt ? conversationTitle(String(prompt)).slice(0, 120) : '')
       : endWork(state.work?.kind === 'studio' ? state.work : null),
-  // Why « Générer » is greyed: a work in another conversation, or Moodix answering in this one
+  // Why « Générer » is greyed: a work in another conversation, or Axolithe answering in this one
   // (its proposals set in the Studio are answered there, they hold it).
   // (21/12) Sa réponse est dans le registre des tours (answering), plus dans state.work.
   elsewhere: () =>
@@ -629,11 +630,11 @@ const studioUI = (moodix.studioUI = setupStudio({
     (((state.work && shownHere(state.work.conversationId)) || answering()) && !state.studio?.holds?.()
       ? state.status.toolJob
         ? 'Génération en cours dans cette conversation : attendez sa fin.'
-        : 'Moodix répond : attendez la fin de sa réponse.'
+        : 'Axolithe répond : attendez la fin de sa réponse.'
       : ''),
   paying: () => (payingJob() ? 'Une création payante est en cours : attendez sa fin.' : ''),
   nameOf: id => titleOf(id),
-  // The pointer of Moodix AI sets the Studio: the places of the page wait for it (2 to 3 s).
+  // The pointer of Axolithe sets the Studio: the places of the page wait for it (2 to 3 s).
   onLock: () => updateControls(),
   onChange: () => refreshStatus(),
   conversation: () => state.conversationId,
@@ -660,7 +661,7 @@ const studioUI = (moodix.studioUI = setupStudio({
   // (0.6.841) A take deleted (the Prises, the Archives, its window): no longer the one looked at.
   onRemoved: record => state.corner?.removed(record),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
-  // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
+  // (0.6.552) The answer to the question of Axolithe over « Générer »: a message of the conversation, alone (0.6.558).
   answer: text => answerQuestion(text),
   // A mode chosen while the Studio is not on screen: the Studio opens, in that mode.
   openStudio: () => showStudio(),
@@ -676,7 +677,7 @@ const studioUI = (moodix.studioUI = setupStudio({
 }));
 state.studio = studioUI;
 state.file.ecouter(() => state.studio.fileChanged());
-const workflowsUI = (moodix.workflowsUI = setupNativeWorkflows({
+const workflowsUI = (axolithe.workflowsUI = setupNativeWorkflows({
   api,
   state,
   node,
@@ -730,13 +731,13 @@ window.addEventListener('pagehide', () => {
     void fetch('/api/tools/leave', {
       method: 'POST',
       keepalive: true,
-      headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/json', 'X-Moodix-Tab': TAB },
+      headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/json', 'X-Axolithe-Tab': TAB },
       body: '{}',
     }).catch(() => {});
 });
 
 // (0.6.800) The settings close at once, nothing asked (settings-guard.mjs): the field in hand is kept first.
-moodix.settingsGuard = setupSettingsGuard({
+axolithe.settingsGuard = setupSettingsGuard({
   dialog: $('settings'),
   close: () => {
     keepFieldInHand();
@@ -746,7 +747,7 @@ moodix.settingsGuard = setupSettingsGuard({
 partiesDesParametres();
 // The fields kept when they are left and at Entrée; the field in hand when the settings close. (The switches and the
 // folders of the generation: GENERATION_FOLDERS, beside updateControls.)
-moodix.settingsFields = watchSettingsFields(
+axolithe.settingsFields = watchSettingsFields(
   [
     [$('global-instructions'), 'instructions'],
     ...GENERATION_FOLDERS.map(id => [$(id), 'generation']),
@@ -761,7 +762,7 @@ moodix.settingsFields = watchSettingsFields(
 // « Détecter » writes its field itself: kept once it did.
 for (const id of GENERATION_FOLDERS)
   $(id + '-detect')?.addEventListener?.('click', () => queueMicrotask(() => void keepSetting('generation')));
-// The APIs of Paramètres › Moodix AI, beside the local LLMs (remote-llm-ui.mjs).
+// The APIs of Paramètres › Axolithe, beside the local LLMs (remote-llm-ui.mjs).
 state.remoteUI = setupRemoteModels({
   $,
   api,
@@ -783,10 +784,10 @@ state.remoteUI = setupRemoteModels({
     state.autorisations?.peindre();
     // The editor of a server at an address added, given up or left: back where it was opened from.
     if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) addressLeft();
-    // (0.6.791) The page of an account of Moodix AI follows: its fiche drawn again, or left once it is connected.
+    // (0.6.791) The page of an account of Axolithe follows: its fiche drawn again, or left once it is connected.
     accountPageChanged();
   },
-  // The icon Réglages of a service in « Vos LLM »: its fiche, in a sub-page of Moodix AI (0.6.791; before, the page
+  // The icon Réglages of a service in « Vos LLM »: its fiche, in a sub-page of Axolithe (0.6.791; before, the page
   // of its account in Paramètres › Cloud, another tab) ; of a server at an address: its editor, in its sub-page.
   onAccount: id => openAccountPage(id),
   onAddress: item => {
@@ -796,7 +797,7 @@ state.remoteUI = setupRemoteModels({
     // of Cloud), never to a page not passed by.
     if (settingsPages?.page?.('ai') !== 'adresse') {
       const from = state.fromCloud || (settingsPages?.page?.('ai') === 'ajout' ? 'ajout' : ''),
-        place = from?.cloud ? 'Cloud' : from === 'ajout' ? 'Ajouter un LLM' : 'Moodix AI';
+        place = from?.cloud ? 'Cloud' : from === 'ajout' ? 'Ajouter un LLM' : 'Axolithe';
       state.addressFrom = from;
       $('api-back-name').textContent = place;
       $('api-back').title = 'Revenir à ' + place;
@@ -814,7 +815,7 @@ $('api-back').onclick = () => (state.remoteUI.editing() ? state.remoteUI.leave()
 $('account-back').onclick = accountPageLeft;
 /**
  * (0.6.685) Paramètres › Cloud (cloud-settings.mjs): the accounts, the page of each, the agreement of the first
- * activation, the spending of the month; its amount at the right of « Cloud ». The cards of Moodix AI are taken
+ * activation, the spending of the month; its amount at the right of « Cloud ». The cards of Axolithe are taken
  * as they are (remote-llm-ui.mjs).
  */
 state.cloudUI = setupCloudSettings({
@@ -860,7 +861,7 @@ state.llmAdd = setupLlmAdd({
   api,
   node,
   icon,
-  // (0.6.791) « Un compte »: a sub-page of Moodix AI, the fiches of the accounts still to connect (before, Paramètres ›
+  // (0.6.791) « Un compte »: a sub-page of Axolithe, the fiches of the accounts still to connect (before, Paramètres ›
   // Cloud › Ajouter un compte, another tab). All connected already: greyed, its reason in its bubble (paintAccountWay).
   onAddAccount: () => $('llm-add-account').getAttribute('aria-disabled') !== 'true' && openAccountPage(),
   // Downloaded: « Vos LLM » finds it.
@@ -882,7 +883,7 @@ $('llm-home-open').onclick = async () => {
     $('llm-add-status').hidden = false;
   }
 };
-const contextMeter = (moodix.contextMeter = setupContextMeter({
+const contextMeter = (axolithe.contextMeter = setupContextMeter({
   $,
   api,
   // What a remote model holds is its own (its connection), not the context of llama.cpp.
@@ -903,7 +904,7 @@ const contextMeter = (moodix.contextMeter = setupContextMeter({
   },
   getConversation: () => state.conversationId,
 }));
-// À gauche du fil, un trait par échange ; à droite, le plan que Moodix s'est donné, pendant sa réponse.
+// À gauche du fil, un trait par échange ; à droite, le plan qu'Axolithe s'est donné, pendant sa réponse.
 suivreLeFil({ messages: $('messages'), demandes: $('demandes') });
 state.filLeger = filLeger({ messages: $('messages') });
 $('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
@@ -949,7 +950,7 @@ $('history-enabled').onchange = async () => {
 };
 $('settings').addEventListener('close', parametresFermes);
 ecouterLocaliser();
-moodix.coquille = setupCoquille({ $, fermer: () => requestSettingsClose() });
+axolithe.coquille = setupCoquille({ $, fermer: () => requestSettingsClose() });
 // La roue ouvre les Paramètres, et les referme.
 $('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() : openSettings());
 $('detected-model').onchange = chooseDetectedModel;
@@ -995,7 +996,7 @@ state.miseAJour = setupMiseAJour({
   jeton: () => state.token,
   installee: () => state.version,
   suivant: () => serveurEnPlace(2000),
-  // Une version plus récente est proposée, ou ne l'est plus : le point sur la roue, la ligne « Moodix » des moteurs.
+  // Une version plus récente est proposée, ou ne l'est plus : le point sur la roue, la ligne « Axolithe » des moteurs.
   trouvee: version => {
     state.updateAvailable = Boolean(version);
     state.updateVersion = version;
@@ -1111,7 +1112,7 @@ state.modelChoice = setupModelChoice({
     const { preferences } = await (await api('preferences', { recentModels })).json();
     state.recentModels = preferences.recentModels ?? recentModels;
   },
-  // A local LLM chosen in the menu, as in Paramètres › Moodix AI: config.json takes it.
+  // A local LLM chosen in the menu, as in Paramètres › Axolithe: config.json takes it.
   onLocal: selected => {
     if (selected?.config) state.config = selected.config;
     if (typeof selected?.modelName === 'string') state.modelName = selected.modelName;
@@ -1127,7 +1128,7 @@ state.modelChoice = setupModelChoice({
   },
   notice,
 });
-// Tout ce que Moodix demande, au bout du fil, ou à la place de la saisie. Le serveur garde ce qui est autorisé (/api/agent).
+// Tout ce qu'Axolithe demande, au bout du fil, ou à la place de la saisie. Le serveur garde ce qui est autorisé (/api/agent).
 state.demandes = demandesDuChat({
   racine: $('demandes'),
   zone: $('chat-area'),
@@ -1156,7 +1157,7 @@ state.demandes = demandesDuChat({
     scrollToBottom();
     updateControls();
   },
-  quandBloque: (talkId, oui) => moodix.tabsUI?.bloquee(talkId, oui),
+  quandBloque: (talkId, oui) => axolithe.tabsUI?.bloquee(talkId, oui),
 });
 // Remettre les fichiers comme avant une réponse (chat/remettre.mjs).
 state.remises = remisesDuChat({
@@ -1203,7 +1204,7 @@ state.films = filmsDuChat({
     ouvrir: ({ id }) => void closeChat().then(() => openBobine(id)),
     montre: bobine => state.view === 'studio' && state.studio?.bobine().state().montage?.id === bobine?.id,
     empeche() {
-      if (state.updating || state.closingApp || state.loadingHistory) return 'Moodix est occupé : réessayez dans un instant.';
+      if (state.updating || state.closingApp || state.loadingHistory) return 'Axolithe est occupé : réessayez dans un instant.';
       const tenu = state.studio.heldProject();
       return tenu && tenu !== (state.projectId || 'inbox') ? 'Une création est en cours dans un autre projet : écrivez ce film après elle.' : '';
     },
@@ -1212,7 +1213,7 @@ state.films = filmsDuChat({
   titreDe: titleOf,
   projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
   misDeCote: id => Boolean(asideOf(id)),
-  quandAttend: (talkId, oui) => moodix.tabsUI?.bloquee(talkId, oui),
+  quandAttend: (talkId, oui) => axolithe.tabsUI?.bloquee(talkId, oui),
   quandBouge: () => scrollToBottom(),
   notice,
 });
@@ -1230,7 +1231,7 @@ state.arrivees = messagesEnAttente({
 state.lectures = lecturesDuChat({ api, notice });
 // Ce qui travaille sans qu'une réponse ne l'attende, au-dessus de la saisie : les agents en fond, puis les programmes.
 const enMarche = bandeDuChat({ racine: $('programmes'), saisir: () => $('prompt').focus() });
-// Les sous-agents : leurs lignes dans la réponse de Moodix ou dans la bande, et la conversation de l'un d'eux à la place de la principale.
+// Les sous-agents : leurs lignes dans la réponse d'Axolithe ou dans la bande, et la conversation de l'un d'eux à la place de la principale.
 state.sousAgents = registreDesSousAgents({
   api,
   bande: enMarche,
@@ -1240,7 +1241,7 @@ state.sousAgents = registreDesSousAgents({
   dossier: dossierDuProjet,
   notice,
 });
-// Les programmes que l'agent laisse tourner. Eux et les agents s'arrêtent avec Moodix, qui le demande avant.
+// Les programmes que l'agent laisse tourner. Eux et les agents s'arrêtent avec Axolithe, qui le demande avant.
 state.programmes = programmesDuChat({ bande: enMarche, api, notice, joint: () => state.connected, agents: () => state.sousAgents.auDepart() });
 state.vueSousAgent = vueSousAgent({
   racine: $('vue-sous-agent'),
@@ -1293,7 +1294,7 @@ state.workspace = setupWorkspace({
 });
 // (21/12) Les Autorisations (autorisations.mjs), à la place de la carte « Capacités » : un niveau par fournisseur
 // connecté, la Création locale, l'option cachée (clic droit) qui désactive une capacité. Les fournisseurs suivent les
-// comptes en direct : une connexion de Moodix AI (remote-llm-ui.mjs) ou un compte de Cloud (cloud-settings.mjs) qui
+// comptes en direct : une connexion d'Axolithe (remote-llm-ui.mjs) ou un compte de Cloud (cloud-settings.mjs) qui
 // change redessine le bloc.
 state.autorisations = setupAutorisations({
   racine: $('autorisations'),
@@ -1328,17 +1329,17 @@ if (typeof MutationObserver === 'function') {
   // (Une question est posée dans la page, puis retirée : composants/question.mjs.)
   watcher.observe(document.body, { childList: true });
 }
-globalThis.moodixCreations = creationsEnCours;
+donner(globalThis, 'axolitheCreations', creationsEnCours);
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return;
   // (Les Paramètres répondent eux-mêmes à Échap, sauf depuis le petit chat ouvert sur eux : il se replie d'abord.)
   if ($('settings').open && !$('chat-panel').contains(event.target)) return;
   // (21/12) La vue d'un sous-agent : Échap ramène à la conversation principale, là où vous étiez.
   if (!mediaDialog.open && state.vueSousAgent?.touche(event)) return;
-  // The small window of the chat folds back into Moodix AI; over a take, only with the focus in it.
+  // The small window of the chat folds back into Axolithe; over a take, only with the focus in it.
   if (document.body.dataset.chat === 'open' && (!mediaDialog.open || $('chat-panel').contains(event.target)))
     void closeChat({ refocus: true });
-  // (0.6.911) A take open, the focus beside its window (Moodix AI in the bar): Échap does what it does in the window.
+  // (0.6.911) A take open, the focus beside its window (Axolithe in the bar): Échap does what it does in the window.
   else if (mediaDialog.open) assetsUI.reculerDeLaVue();
 });
 ecouterLesFichiers();
@@ -1378,9 +1379,9 @@ window.addEventListener('beforeunload', event => {
   }
 });
 
-// ------------------------------------------------------------------ Moodix AI ailleurs que dans le Chat
+// ------------------------------------------------------------------ Axolithe ailleurs que dans le Chat
 // La boule, et le petit chat qu'elle ouvre : la conversation de la page, posée sur le Studio, les Archives ou une prise.
-const petit = (moodix.petit = petitChat({
+const petit = (axolithe.petit = petitChat({
   hote: $('top'),
   panneau: $('chat-panel'),
   barre: $('window-bar'),
@@ -1400,7 +1401,7 @@ if (typeof MutationObserver === 'function') {
   new MutationObserver(() => {
     takeOpened();
     // (What is looked at is on the screen while its window shows it, and no longer once it closes; from the Chat,
-    // Moodix AI itself comes and goes with it.)
+    // Axolithe itself comes and goes with it.)
     sayPill();
   }).observe(mediaDialog, { attributes: true, attributeFilter: ['open'] });
   // Les Paramètres de même : ouverts sur le Chat, la boule vient ; refermés, la conversation reprend sa page.
@@ -1414,9 +1415,9 @@ if (typeof MutationObserver === 'function') {
 state.corner = coin;
 
 // The welcome of the chat comes and goes with the first message: the examples written in the message box, the
-// icon under it and the recent conversations follow it (« Écrivez à Moodix… » in a conversation).
+// icon under it and the recent conversations follow it (« Écrivez à Axolithe… » in a conversation).
 // (0.6.454) In the Studio too, before the first message (agent-studio-maquette.md, 25/11): the Studio hides the
-// welcome by the style alone, and its box of Moodix AI says « Écrivez à Moodix… ». (0.6.595) The examples
+// welcome by the style alone, and its box says « Écrivez à Axolithe… ». (0.6.595) The examples
 // (prompt-examples.mjs) are the Chat's alone.
 const promptExamples = setupPromptExamples({
   prompt: $('prompt'),
@@ -1425,7 +1426,7 @@ const promptExamples = setupPromptExamples({
   icon: $('prompt-icon'),
   // (L'accueil seul : jamais le petit chat ouvert par-dessus les Paramètres.)
   shown: () => state.demarree && !$('welcome').hidden && document.body.dataset.view === 'chat' && document.body.dataset.chat !== 'open',
-  // (0.6.601) In the window of Moodix, the scene of its start lets the example come 0.5 s after the message box
+  // (0.6.601) In the window of Axolithe, the scene of its start lets the example come 0.5 s after the message box
   // (desktop/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
   held: () => {
     const root = document.documentElement;
@@ -1462,7 +1463,7 @@ void refreshLight(lesPrises.lumiere).then(newest => {
 // The references of the project at hand: « # » in the message box lists them, « #ref3 » in a
 // message shows its picture under the pointer.
 const projectReferences = () => assetsUI.references(state.projectId || 'inbox');
-moodix.referencePicker = setupReferencePicker({
+axolithe.referencePicker = setupReferencePicker({
   input: $('prompt'),
   host: document.body,
   anchor: $('chat-form'),
@@ -1483,12 +1484,12 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshStatus();
 });
 // (Ce que la fenêtre ne peut pas savoir du serveur : fermeture.rs le demande avant de fermer.)
-globalThis.moodixAGarder = () => Boolean(state.studio?.bobine?.()?.refusee?.());
+donner(globalThis, 'axolitheAGarder', () => Boolean(state.studio?.bobine?.()?.refusee?.()));
 
 // Le démarrage vient après tout le reste : il dessine le fil, qui se sert de ce qui précède. (Un nom déclaré plus bas
 // n'existait pas encore : la page rechargée sur une réponse citant « #ref1 » s'arrêtait là. tests/demarrage.mjs.)
 try {
-  // (21/12) The bar of the window, drawn by the page in the window of Moodix (fenetre.mjs): its buttons work before
+  // (21/12) The bar of the window, drawn by the page in the window of Axolithe (fenetre.mjs): its buttons work before
   // the server answers. Une prise ouverte : un clic dans son vide la ferme.
   setupWindowBar({
     clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() },
@@ -1532,10 +1533,10 @@ try {
   void state.file.suivre(state.fil);
   state.fil.ecouter('bobine', ecrite => void state.studio?.bobine?.().changedThere?.(ecrite));
   state.fil.ecouter('trou', () => void state.studio?.bobine?.().relire?.());
-  // (21/12) The tabs: what Moodix AI does in each conversation, and its newest take (fenetre/barre.mjs).
-  state.fil.ecouter('etat', status => moodix.tabsUI.statut(status));
-  moodix.tabsUI.suivre(state.fil, () => projectUI.takesChanged());
-  moodix.tabsUI.statut(initial.status);
+  // (21/12) The tabs: what Axolithe does in each conversation, and its newest take (fenetre/barre.mjs).
+  state.fil.ecouter('etat', status => axolithe.tabsUI.statut(status));
+  axolithe.tabsUI.suivre(state.fil, () => projectUI.takesChanged());
+  axolithe.tabsUI.statut(initial.status);
   ecouterLesConversations();
   suivreLesAvis(state.fil);
   verifierLesMaquettes({ fil: state.fil, api, versions: state.maquettes.versions });
@@ -1571,9 +1572,9 @@ try {
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
   state.recentModels = initial.preferences?.recentModels ?? [];
-  // (0.6.601) The bar and its right part are known now (the server's answer): shown at once in the window of Moodix,
+  // (0.6.601) The bar and its right part are known now (the server's answer): shown at once in the window of Axolithe,
   // where the pieces of the home come as they are ready (piecesReady).
-  performance.mark?.('moodix:bootstrap');
+  performance.mark?.('axolithe:bootstrap');
   updateControls();
   piecesReady('barre', 'capsule');
   await projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
@@ -1588,10 +1589,10 @@ try {
   // project used last (0.6.5).
   // (21/12) The tabs kept, read first; a page reloaded takes its conversation back (its tab open), else the open tab
   // kept is shown again.
-  moodix.tabsUI.relire();
+  axolithe.tabsUI.relire();
   // (22/12) Reprise d'une mise à jour ou de « Redémarrer » : elle est déjà là, avec son brouillon ; rouverte par son
   // onglet, elle revenait à ses dernières lignes, et une nouvelle conversation perdait ce qui y était écrit.
-  if (!(await retour.reprendre()) && !state.reprise && !state.conversationId && !(await moodix.tabsUI.reprendre())) welcomeInLastProject();
+  if (!(await retour.reprendre()) && !state.reprise && !state.conversationId && !(await axolithe.tabsUI.reprendre())) welcomeInLastProject();
   // (22/12) Après une mise à jour ou « Redémarrer » : la vue, la place dans le fil, le Studio (sessionOfPage). Puis une
   // mise à jour que cette page, rechargée, avait commencée.
   await reprendreLEndroit(state.endroit);

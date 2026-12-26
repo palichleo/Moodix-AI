@@ -117,7 +117,7 @@ def _leaves(table):
 class WordsTests(unittest.TestCase):
     def test_the_refusals_are_said_as_the_studio_and_the_server_say_them(self):
         studio = (ROOT / 'public' / 'camera-orbit.mjs').read_text(encoding='utf-8')
-        words = ROOT / 'rust' / 'crates' / 'moodix-core' / 'textes' / 'fr.toml'
+        words = ROOT / 'rust' / 'crates' / 'axolithe-core' / 'textes' / 'fr.toml'
         server = tomllib.loads(words.read_text(encoding='utf-8'))
         server = {key: text for key, text in _leaves(server) if key.startswith('refilm-')}
         for key in ('out', 'near'):

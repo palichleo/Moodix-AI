@@ -9,11 +9,11 @@ const CAST_KINDS = { person: 'character', place: 'place' };
 /** A take as its output `index` (the second image of a creation is a take of its own). */
 export const indexed = (record, index) => (index > 0 && record.outputIndex !== index ? { ...record, outputIndex: index } : record);
 
-export function gestesDuStudio(moodix) {
+export function gestesDuStudio(axolithe) {
   const {
     state, mediaDialog, api, notice, windowMakeHeld, makeFromWindow, gesteDuFil, closeChat, revealStudio, shownHere,
     showChat, requestSettingsClose, loadConversation,
-  } = moodix;
+  } = axolithe;
   /**
    * (0.6.907, Léo le 13/12 : « dans archives, t'as oublié de mettre le fait que ça soit un personnage ») What an image is
    * in the Distribution of its project, for its tile of the Archives, which show every project: the Distribution of each
@@ -35,12 +35,12 @@ export function gestesDuStudio(moodix) {
           answer => (read.members = Array.isArray(answer?.members) ? answer.members : []),
           () => (read.members = []),
         )
-        .then(() => castRead.get(project) === read && moodix.libraryUI.castChanged());
+        .then(() => castRead.get(project) === read && axolithe.libraryUI.castChanged());
     }
     return castWord(memberOfTake(read.members, record));
   }
   /** « Ouvrir dans le Studio » : la prise sur son écran, avec ce qui l'a faite. */
-  const prendreAuStudio = (record, index) => inStudioOf(record, () => moodix.studioUI.show(indexed(record, index)));
+  const prendreAuStudio = (record, index) => inStudioOf(record, () => axolithe.studioUI.show(indexed(record, index)));
   function animateTake(record, index = record.outputIndex ?? 0) {
     if (!record.conversationId || record.resource || windowMakeHeld('animate')) return false;
     // (19/12) A failure the Studio already says under its screen (makeFromWindow, `shown`) has no banner besides: it
@@ -57,11 +57,11 @@ export function gestesDuStudio(moodix) {
     if (action !== 'upscale' && action !== 'interpolate') return gesteDuFil(record, index, action);
     // (0.6.260) The Studio making a take: said where the button was pressed, and the page stays (it went to the
     // Studio, where nothing happened and nothing said why).
-    const busy = moodix.studioUI.finishBlocked?.();
+    const busy = axolithe.studioUI.finishBlocked?.();
     if (busy) return void notice(busy);
     return closeChat()
       .then(() => revealStudio())
-      .then(() => moodix.studioUI.finish(record, action));
+      .then(() => axolithe.studioUI.finish(record, action));
   }
   /** An action on a take of the Pellicule: in its conversation, opened first (as from the chat). */
   function actOnTake(record, index, action) {
@@ -84,7 +84,7 @@ export function gestesDuStudio(moodix) {
     // (0.6.260) Agrandir and Interpoler go to the Studio: not through the Chat (shown for a moment between the
     // Archives and the Studio), and not at all while the Studio makes a take (said here).
     const finish = action === 'upscale' || action === 'interpolate',
-      busy = finish || studio ? moodix.studioUI.finishBlocked?.() : '';
+      busy = finish || studio ? axolithe.studioUI.finishBlocked?.() : '';
     if (busy) return void notice(busy);
     const act = () => (studio ? actInStudio(record, action) : actOnOutput(record, index, action));
     if (!record.conversationId || record.conversationId === state.conversationId) {
@@ -101,14 +101,14 @@ export function gestesDuStudio(moodix) {
    * where the button was pressed, and the page stays, as for Agrandir (0.6.260).
    */
   function actInStudio(record, action) {
-    // Animer of an image: the Studio on screen, the prompt written by Moodix AI from the image, made at once in Vidéo. With
+    // Animer of an image: the Studio on screen, the prompt written by Axolithe from the image, made at once in Vidéo. With
     // a chat model that does not see images, the page Vidéo with the image as its start, to write by hand.
     if (action === 'animate' && animateTake(record)) return;
-    const busy = moodix.studioUI.finishBlocked?.();
+    const busy = axolithe.studioUI.finishBlocked?.();
     if (busy) return void notice(busy);
     return closeChat()
       .then(() => revealStudio())
-      .then(() => moodix.studioUI.act(record, action));
+      .then(() => axolithe.studioUI.act(record, action));
   }
   /**
    * (0.6.612) « Changer la caméra » of an image, from the window of a take: in the Studio of its conversation (opened
@@ -116,7 +116,7 @@ export function gestesDuStudio(moodix) {
    */
   function turnInStudio(record, index) {
     record = indexed(record, index);
-    inStudioOf(record, () => moodix.studioUI.turn(record));
+    inStudioOf(record, () => axolithe.studioUI.turn(record));
   }
   /**
    * `run` in the Studio of the conversation of `record`, on screen: its conversation opened first when it is another
@@ -124,7 +124,7 @@ export function gestesDuStudio(moodix) {
    * Archives (a right click there).
    */
   function inStudioOf(record, run) {
-    const busy = moodix.studioUI.finishBlocked?.();
+    const busy = axolithe.studioUI.finishBlocked?.();
     if (busy) return void notice(busy);
     const go = () =>
       closeChat()
@@ -142,7 +142,7 @@ export function gestesDuStudio(moodix) {
    * of the character or of the place in its panel at the right; it was the Studio, the Distribution beside the Prises.
    */
   function castInWindow(record, index, kind) {
-    void Promise.resolve(moodix.assetsUI.viewOutput(record, index)).then(() => moodix.assetsUI.castShown(kind));
+    void Promise.resolve(axolithe.assetsUI.viewOutput(record, index)).then(() => axolithe.assetsUI.castShown(kind));
   }
   /**
    * (0.6.897) The sheet of the character or of the place an image is, for the window of that image. The Distribution is
@@ -155,7 +155,7 @@ export function gestesDuStudio(moodix) {
       await loadConversation(record.conversationId, { behind: true });
       if (state.conversationId !== record.conversationId) return null;
     }
-    return moodix.studioUI.castSheet(record, kind, hooks);
+    return axolithe.studioUI.castSheet(record, kind, hooks);
   }
   return { castOfTake, prendreAuStudio, animateTake, actOnTake, turnInStudio, inStudioOf, castInWindow, castSheet };
 }

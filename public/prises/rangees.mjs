@@ -77,7 +77,7 @@ export const SLACK = 0.15;
 export const ROW_MIN = 160;
 export const ROW_MAX = 320;
 export const ROW_STEP = 8;
-export const ZOOM_KEY = 'moodix.archives.zoom';
+export const ZOOM_KEY = 'axolithe.archives.zoom';
 export const WHEEL_STEP = 50;
 // The notches of one turn of the wheel: less than this many ms apart, the pointer still.
 export const WHEEL_HOLD = 1500;
@@ -90,7 +90,7 @@ export function rowOf(value) {
 /**
  * (0.6.830) What is written over a take needs room: no take is laid narrower than NARROWEST px at the height of its
  * row (a strip of 1:4 is cut by its tile), none lower than LOWEST px alone in its row (a panorama of 12:1). The
- * formats of Moodix, from 9:16 to 21:9, never are. Under COLUMN px wide, its marks are laid in a column
+ * formats of Axolithe, from 9:16 to 21:9, never are. Under COLUMN px wide, its marks are laid in a column
  * (`is-column`); under SLIM or FLAT, what is left of a row the sheet nearly never makes, only its number (`is-slim`).
  * These are classes given with the place of a tile: nothing asks its size of the page as it scrolls. (0.6.936) A sound
  * is never small here any more (`is-small`, in the Studio): its tile is square, 136 px at the least.

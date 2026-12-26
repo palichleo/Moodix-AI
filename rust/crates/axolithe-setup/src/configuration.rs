@@ -1,0 +1,128 @@
+//! Axolithe configuré par l'installeur : sa base ouverte, et ce que Paramètres y écrirait (le moteur du
+//! chat, le modèle de chat local, les connexions en ligne par axolithe-distants), ses clés dans le coffre. Axolithe
+//! s'ouvre ensuite déjà prêt, ou sans modèle (« Choisir plus tard »).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axolithe_core::Probleme;
+use axolithe_core::coffre::{ChoixCoffre, Coffre};
+use axolithe_distants::ensemble::Ensemble;
+use axolithe_engines::reglages::ConfigLlm;
+use axolithe_models::bibliotheque::Bibliotheque;
+use axolithe_store::Base;
+use axolithe_store::reglages::{self, Cle};
+use serde_json::{Map, Value, json};
+use tokio::sync::OnceCell;
+
+/// La base et le coffre de l'Axolithe installé, et ses modèles en ligne (faits à la première demande).
+pub struct Axolithe {
+    pub base: Base,
+    pub coffre: Arc<dyn Coffre>,
+    pub modeles: PathBuf,
+    distants: OnceCell<Ensemble>,
+}
+
+impl Axolithe {
+    /// Ouvre (ou crée) la base des données `donnees`, avec le coffre `coffre`.
+    pub async fn ouvrir(donnees: &Path, modeles: &Path, coffre: ChoixCoffre) -> Result<Axolithe, Probleme> {
+        std::fs::create_dir_all(donnees).map_err(crate::paquet::ecriture)?;
+        let dossiers = axolithe_core::chemins::Dossiers::depuis(donnees.to_path_buf(), None, PathBuf::new());
+        let chemin = dossiers.base();
+        let lieu = donnees.to_path_buf();
+        let (base, coffre) =
+            tokio::task::spawn_blocking(move || Base::ouvrir(&chemin).map(|base| (base, coffre.ouvrir(&lieu))))
+                .await
+                .map_err(Probleme::interne)??;
+        Ok(Axolithe {
+            base,
+            coffre,
+            modeles: modeles.to_path_buf(),
+            distants: OnceCell::new(),
+        })
+    }
+
+    pub async fn distants(&self) -> &Ensemble {
+        self.distants
+            .get_or_init(|| {
+                Ensemble::new(
+                    self.base.clone(),
+                    self.coffre.clone(),
+                    axolithe_machine::systeme::ouvrir_lien,
+                )
+            })
+            .await
+    }
+
+    /// Les réglages du chat, entiers : ce qui n'est pas encore choisi y est par défaut.
+    async fn config(&self) -> Result<ConfigLlm, Probleme> {
+        let garde = reglages::lire(&self.base, Cle::Config).await?;
+        Ok(axolithe_engines::reglages::relire(garde.as_ref()))
+    }
+
+    /// Le moteur du chat installé : pris s'il n'y en a pas déjà un qui existe (une reprise peut en avoir un).
+    pub async fn moteur_du_chat(&self, chemin: &Path) -> Result<(), Probleme> {
+        let mut config = self.config().await?;
+        if !config.engine_path.is_empty() && Path::new(&config.engine_path).is_file() {
+            return Ok(());
+        }
+        config.engine_path = chemin.to_string_lossy().into_owned();
+        reglages::ecrire(&self.base, Cle::Config, &config.en_json()).await
+    }
+
+    /// Un llama-server choisi à la main : il remplace celui qui n'a pas pu s'installer.
+    pub async fn moteur_choisi(&self, chemin: &Path) -> Result<(), Probleme> {
+        let mut config = self.config().await?;
+        config.engine_path = chemin.to_string_lossy().into_owned();
+        reglages::ecrire(&self.base, Cle::Config, &config.en_json()).await
+    }
+
+    /// Un fichier GGUF (et son projecteur) ajouté à « Vos LLM » et pris pour le chat, comme Paramètres le fait ;
+    /// le modèle en ligne laissé.
+    pub async fn modele_local(&self, modele: &Path, projecteur: Option<&Path>) -> Result<(), Probleme> {
+        let bibliotheque = Bibliotheque {
+            dossier: self.modeles.clone(),
+            autres: vec![self.modeles.join("LLMs")],
+        };
+        let mut donnees = bibliotheque.lire(reglages::lire(&self.base, Cle::Modeles).await?.as_ref())?;
+        let nom = modele
+            .file_stem()
+            .map(|nom| nom.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut entree = Map::new();
+        entree.insert("name".into(), json!(nom));
+        entree.insert("modelPath".into(), json!(modele.to_string_lossy()));
+        entree.insert(
+            "projectorPath".into(),
+            json!(projecteur.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()),
+        );
+        let (profil, change) = bibliotheque.ajouter(&mut donnees, &entree)?;
+        if change {
+            reglages::ecrire(&self.base, Cle::Modeles, &Bibliotheque::ecrire(&donnees)).await?;
+        }
+        let config = self.config().await?.en_json();
+        let suivante = Bibliotheque::config_choisie(&donnees, &profil, &config);
+        reglages::ecrire(&self.base, Cle::Config, &suivante).await?;
+        self.distants().await.modele.utiliser(None).await?;
+        Ok(())
+    }
+
+    /// Les comptes en ligne associés ici : retirés (une installation annulée ne laisse aucune clé).
+    pub async fn oublier_les_comptes(&self) {
+        let distants = self.distants().await;
+        for nom in axolithe_distants::connexions::FOURNISSEURS {
+            if let Ok(Some(gardee)) = distants.connexions.du_fournisseur(nom).await {
+                let _ = distants.connexions.retirer(gardee.connexion.id).await;
+            }
+        }
+        if let Ok(Value::Object(liste)) = distants.connexions.liste().await {
+            for connexion in liste.get("connections").and_then(Value::as_array).into_iter().flatten() {
+                if let Ok(id) = axolithe_distants::connexions::id_donne(connexion.get("id")) {
+                    let _ = distants.connexions.retirer(id).await;
+                }
+            }
+        }
+        let _ = distants.modele.chatgpt.se_deconnecter().await;
+        distants.fermer();
+    }
+}

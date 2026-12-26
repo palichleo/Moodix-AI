@@ -49,7 +49,7 @@ test('ce qui n’est pas une formule reste tel quel', () => {
     ['Un \\$ tout seul, puis \\$5 et \\$6.', 'Un $ tout seul, puis $5 et $6.'],
     ['Un $ perdu, et un $x sans fin.'],
     ['Une note \\[1\\] et une case \\[x\\] cochée.', 'Une note [1] et une case [x] cochée.'],
-    ['C:\\Program Files\\(x86)\\Moodix', 'C:\\Program Files(x86)\\Moodix'],
+    ['C:\\Program Files\\(x86)\\Axolithe', 'C:\\Program Files(x86)\\Axolithe'],
     ['Une parenthèse \\( qui ne se ferme pas.', 'Une parenthèse ( qui ne se ferme pas.'],
     ['Un premier $a\n\net un second b$ paragraphe.', 'Un premier $aet un second b$ paragraphe.'],
     ['$$ $$ et \\(\\)', '$$ $$ et ()'],
@@ -305,6 +305,6 @@ test('KaTeX tient dans la page : chaque fichier posé sert, sa licence et celle 
   assert.deepEqual(poses, ['fonts/OFL-KaTeX.txt', 'katex.LICENSE', 'katex.min.css', 'katex.min.js', ...polices].sort());
   assert.match(lire('katex.LICENSE'), /MIT License/);
   assert.match(lire('fonts/OFL-KaTeX.txt'), /Design Science[\s\S]*SIL OPEN FONT LICENSE Version 1\.1/);
-  // Rien de lui n'est demandé à l'ouverture de Moodix.
+  // Rien de lui n'est demandé à l'ouverture d'Axolithe.
   for (const nom of ['index.html', 'style/style.css', 'app.js', 'markdown.mjs']) assert.doesNotMatch(readFileSync(new URL('../public/' + nom, import.meta.url), 'utf8'), /vendor\/katex/, nom);
 });

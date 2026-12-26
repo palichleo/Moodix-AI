@@ -187,7 +187,7 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
   assert.match(line.row.className, /\bis-off\b/);
   assert.equal(line.said.textContent, 'Abonnement · session expirée');
   assert.equal(line.pick.attributes['aria-disabled'], 'true');
-  // (0.6.791) Connected again where its icon Réglages leads, in Moodix AI: no other tab is named.
+  // (0.6.791) Connected again where its icon Réglages leads, in Axolithe: no other tab is named.
   assert.equal(line.pick.title, 'La connexion à ChatGPT a expiré : reconnectez-vous dans ses Réglages.');
   assert.equal(line.pick.onclick, undefined, 'greyed: its round asks nothing more');
   assert.equal(remote.connected('chatgpt'), false);
@@ -195,7 +195,7 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
   // Its icon Réglages leads to its account, where it is connected again.
   line.row.children[1].onclick();
   assert.deepEqual(opened, ['chatgpt']);
-  // Its fiche of Moodix AI says it once, the button beside it: the refusal is not repeated under it with the name
+  // Its fiche of Axolithe says it once, the button beside it: the refusal is not repeated under it with the name
   // of another tab.
   const [fiche] = remote.fiches('chatgpt');
   assert.deepEqual(
@@ -214,7 +214,7 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
   assert.equal(lineOf(remote, 'chatgpt'), undefined);
 });
 
-test('the fiches of the accounts in Moodix AI: those still to connect, or one by its name', async () => {
+test('the fiches of the accounts in Axolithe: those still to connect, or one by its name', async () => {
   const { $, node, icon } = fakePage();
   let server = {
     connections: [],

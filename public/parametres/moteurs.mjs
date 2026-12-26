@@ -44,8 +44,8 @@ export function greyed(button, reason) {
 }
 export const isGreyed = button => button?.getAttribute?.('aria-disabled') === 'true';
 
-export function moteurs(moodix) {
-  const { $, state, api, notice, updateControls, settingsRefused, refreshStatus } = moodix;
+export function moteurs(axolithe) {
+  const { $, state, api, notice, updateControls, settingsRefused, refreshStatus } = axolithe;
   /**
    * (0.6.800) The settings save themselves, and the server keeps nothing of the generation during a creation or an
    * answer (POST /api/settings): the page of the models greys most of them then (native-workflow-ui.mjs, setBusy), the
@@ -94,7 +94,7 @@ export function moteurs(moodix) {
     },
     dire: engineSaid,
     mot: engineWord,
-    marquer: due => moodix.settingsTabs.mark('application', due),
+    marquer: due => axolithe.settingsTabs.mark('application', due),
     installee(chemin) {
       // The setting changed on the server: the field says so.
       state.config.enginePath = $('engine-path').value = chemin;
@@ -180,13 +180,13 @@ export function moteurs(moodix) {
           : s.busy || state.generating
             ? 'Attendez la fin de la réponse en cours.'
             : state.freeingMemory
-              ? 'Moodix rend la mémoire.'
+              ? 'Axolithe rend la mémoire.'
               : s.state === 'stopping'
                 ? 'Le modèle s’arrête.'
                 : state.operation || state.generationSettingsWorking
                   ? 'Une autre opération est en cours. Attendez un instant.'
                   : '';
-    // « Arrêter le LLM », in the page of a LLM of Moodix AI. (Il se lance avec le message suivant : rien à démarrer.)
+    // « Arrêter le LLM », in the page of a LLM of Axolithe. (Il se lance avec le message suivant : rien à démarrer.)
     greyed($('llm-stop'), work);
     // « Arrêter » on the line of the local LLM chosen, in « Vos LLM »: always there with it, greyed once it is stopped.
     state.llmStopGreyed = work || (running ? '' : 'Déjà arrêté : votre prochain message le relance.');
@@ -196,7 +196,7 @@ export function moteurs(moodix) {
       $('engine-locate'),
       work ||
         (running
-          ? 'Arrêtez d’abord le LLM, dans Moodix AI : son moteur ne change pas pendant qu’il tourne.'
+          ? 'Arrêtez d’abord le LLM, dans Axolithe : son moteur ne change pas pendant qu’il tourne.'
           : state.settingsLoading || state.settingsReady === false
             ? 'Les réglages se chargent.'
             : ''),
@@ -217,7 +217,7 @@ export function moteurs(moodix) {
     }
   }
   /**
-   * (0.6.802) « Libérer la mémoire » (Application › Ordinateur et moteurs): everything Moodix holds in memory and on
+   * (0.6.802) « Libérer la mémoire » (Application › Ordinateur et moteurs): everything Axolithe holds in memory and on
    * the card is given back, by what « Arrêter » already did (POST /api/memory/free): the local LLM stops, the image and
    * video models, the dictation and the voice are unloaded. Never under a work: greyed then, with its reason. Nothing is
    * written on the page: the curves just under show it.
@@ -240,9 +240,9 @@ export function moteurs(moodix) {
     }
   }
   /**
-   * The versions of the programs Moodix runs on (GET /api/components), once per opening of the settings, when
+   * The versions of the programs Axolithe runs on (GET /api/components), once per opening of the settings, when
    * Application shows (0.6.661): « Versions », one line an engine (llama.cpp, the one of the
-   * dictation, the generation engine and its libraries, Moodix), and the line « Ordinateur et moteurs ».
+   * dictation, the generation engine and its libraries, Axolithe), and the line « Ordinateur et moteurs ».
    */
   async function checkComponents({ again = false } = {}) {
     if (state.checkingComponents || (!again && state.componentsSession === state.settingsSession)) return;
@@ -259,13 +259,13 @@ export function moteurs(moodix) {
       ligneLlama.redire();
       // The generation engine: Python on its line, its libraries and its environment in its bubble.
       pythonSaid();
-      // Moodix: its version; Node.js in its bubble; its update is at the bottom left.
-      $('moodix-versions').textContent = result.version || '';
-      engineSaid('moodix-said', [
+      // Axolithe: its version; Node.js in its bubble; its update is at the bottom left.
+      $('axolithe-versions').textContent = result.version || '';
+      engineSaid('axolithe-said', [
         [rows.node?.version && 'Node.js ' + rows.node.version, 'mono'],
         [state.updateAvailable && `La version ${state.updateVersion} est disponible : en bas à gauche des Paramètres.`],
       ]);
-      engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'fine');
+      engineWord('axolithe-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'fine');
       void showDictationEngine();
       void ligneLlama.montrer();
     } catch (error) {
@@ -289,7 +289,7 @@ export function moteurs(moodix) {
               [place ? 'En marche ' + place : 'Arrêté : il démarre au clic sur le micro'],
               [said.engine?.error, 'warn'],
             ]
-          : [['Pas encore installé : Paramètres › Moodix AI › La dictée']],
+          : [['Pas encore installé : Paramètres › Axolithe › La dictée']],
       );
       engineWord(
         'dictation-engine-state',

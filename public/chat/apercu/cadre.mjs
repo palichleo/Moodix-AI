@@ -13,7 +13,7 @@
  * `'boucle'` (son script tourne sans fin) ou `'partie'` (elle a voulu ouvrir une autre page). Le navigateur fait tourner toutes
  * les maquettes ensemble, à part de la page : quand l'une boucle, les autres se taisent aussi. Toutes se ferment alors, puis
  * les autres se rouvrent. Si le navigateur ne lâche pas celle qui boucle, `surArret('figees')` : aucune ne s'ouvre plus avant
- * que Moodix soit fermé et rouvert, et aucune n'est notée.
+ * qu'Axolithe soit fermé et rouvert, et aucune n'est notée.
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { estArretee, noterArretee, oublierArretee } from './gardes.mjs';
@@ -105,7 +105,7 @@ function demonter(cadre) {
 /** Un message d'une maquette : cru pour sa provenance seulement. */
 function entendre({ source, data }) {
   const cadre = [...ouvertes].find(ouverte => ouverte.element && ouverte.element.contentWindow === source);
-  if (!cadre || !data || typeof data !== 'object' || data.moodix !== 'apercu') return;
+  if (!cadre || !data || typeof data !== 'object' || data.axolithe !== 'apercu') return;
   cadre.signe = performance.now();
   // Une fois chargée, elle répond : elle ne boucle pas en s'ouvrant.
   if (cadre.prete && data.quoi === 'vie' && !cadre.vecue) {
@@ -180,7 +180,7 @@ export function ouvrirUneMaquette({ hote, adresse, nom, largeur, hauteur, titre 
     // Combien de fois elle a été ouverte sans avoir encore répondu : la première, ou rouverte après une autre.
     relances: 0,
     element: null,
-    envoyer: message => cadre.element?.contentWindow?.postMessage({ moodix: 'apercu', ...message }, '*'),
+    envoyer: message => cadre.element?.contentWindow?.postMessage({ axolithe: 'apercu', ...message }, '*'),
     fermer: () => {
       if (!ouvertes.has(cadre)) return;
       // Fermée avant d'avoir répondu : rien ne dit qu'elle boucle.

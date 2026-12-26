@@ -1,7 +1,7 @@
-# Tous les essais de Moodix sur une machine Windows de GitHub, à chaque envoi de la branche de travail : un raté propre à
-# ces machines se voit avant l'étiquette d'une version, jamais après. « Publier Moodix pour Windows » les rejoue.
+# Tous les essais d'Axolithe sur une machine Windows de GitHub, à chaque envoi de la branche de travail : un raté propre à
+# ces machines se voit avant l'étiquette d'une version, jamais après. « Publier Axolithe pour Windows » les rejoue.
 # Chaque raté est aussi une annotation : elle se lit sans compte, les journaux non.
-name: Essais de Moodix sous Windows
+name: Essais d’Axolithe sous Windows
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      MOODIX_COFFRE: memoire
+      AXOLITHE_COFFRE: memoire
       # Le disque de cette machine n'a que 14 Go, et les essais compilés en prenaient 12 : sans ce qui sert à les recompiler
       # vite ni à les suivre pas à pas, qui ne sert à rien ici.
       CARGO_INCREMENTAL: 0

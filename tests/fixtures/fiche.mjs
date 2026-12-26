@@ -1,5 +1,5 @@
 /**
- * La fiche qu'une création porte dans son fichier, telle que le serveur l'écrit (moodix-media) : de quoi essayer la lecture
+ * La fiche qu'une création porte dans son fichier, telle que le serveur l'écrit (axolithe-media) : de quoi essayer la lecture
  * que la page en fait (public/media-info.mjs).
  */
 import { crc32 } from 'node:zlib';

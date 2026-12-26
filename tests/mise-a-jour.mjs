@@ -1,4 +1,4 @@
-/** La mise à jour de Moodix (public/fenetre/mise-a-jour.mjs) et ce qui revient au retour (public/fenetre/reprise.mjs). */
+/** La mise à jour d'Axolithe (public/fenetre/mise-a-jour.mjs) et ce qui revient au retour (public/fenetre/reprise.mjs). */
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
@@ -7,7 +7,7 @@ import { RESUME, restauration } from '../public/conversations/restaurer.mjs';
 import { commandes } from '../public/page/commandes.mjs';
 import { modelesLocaux } from '../public/parametres/llm/modele.mjs';
 import { moteurs } from '../public/parametres/moteurs.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 
 /** Une page de rien : ce que le module lit et écrit d'un élément. */
 class Faux {
@@ -135,7 +135,7 @@ const finir = async (condition, tours = 4000) => {
 test('une version disponible : son nom, sa date, sa taille, un seul bouton ; rien ailleurs dans la page', async () => {
   const { maj, vu, bloc, barre } = monde();
   await maj.chercher();
-  assert.equal(bloc.mots(), 'Moodix 0.7.1 est disponible 21 décembre · 84 Mo Mettre à jour');
+  assert.equal(bloc.mots(), 'Axolithe 0.7.1 est disponible 21 décembre · 84 Mo Mettre à jour');
   assert.equal(barre().hidden, true);
   assert.equal(document.body.dataset.maj, undefined);
   assert.deepEqual(vu.trouvees, ['0.7.1']);
@@ -143,7 +143,7 @@ test('une version disponible : son nom, sa date, sa taille, un seul bouton ; rie
   assert.equal(ditDeLaVersion({}), '', 'un canal qui ne dit ni l’un ni l’autre');
 });
 
-test('du clic au retour : la barre suit la vraie avancée, la notification a le temps d’être lue, puis Moodix redémarre seul', async () => {
+test('du clic au retour : la barre suit la vraie avancée, la notification a le temps d’être lue, puis Axolithe redémarre seul', async () => {
   const { maj, vu, bloc, barre, avis, geste } = monde({
     etats: [telecharge(0), telecharge(52), INSTALLE, PRETE],
   });
@@ -165,7 +165,7 @@ test('du clic au retour : la barre suit la vraie avancée, la notification a le 
     ['updates/install', 'updates/restart'],
   );
   assert.deepEqual(vu.appels[1][1], { session: { prompt: 'un brouillon' } });
-  // Annoncée dès la fin du téléchargement ; Moodix ne redémarre pas avant qu'elle ait pu être lue.
+  // Annoncée dès la fin du téléchargement ; Axolithe ne redémarre pas avant qu'elle ait pu être lue.
   const [annonceeA] = vu.releves.find(([, , notifiee]) => notifiee),
     [derniere] = vu.releves.at(-1);
   assert.ok(derniere - annonceeA >= LIRE - 1000, `${derniere - annonceeA} ms`);
@@ -174,11 +174,11 @@ test('du clic au retour : la barre suit la vraie avancée, la notification a le 
   assert.equal(vu.couronnes, 2);
   assert.ok(vu.lumieres.some(([fait, lumiere]) => fait > 0 && fait < 1 && lumiere === 1));
   assert.deepEqual(vu.lumieres.at(-1), [null, 'attend']);
-  // Ce qui a été écrit pendant que Moodix redémarrait est donné au suivant.
+  // Ce qui a été écrit pendant qu'Axolithe redémarrait est donné au suivant.
   assert.deepEqual(vu.rendus, [['nouveau', { prompt: 'un brouillon' }]]);
-  assert.equal(barre().mots(), 'Moodix 0.7.1 Moodix redémarre');
+  assert.equal(barre().mots(), 'Axolithe 0.7.1 Axolithe redémarre');
   assert.equal(barre().hidden, false);
-  assert.match(avis().mots(), /^Moodix va redémarrer Ne lancez pas de création\. Tout ce que vous faites est enregistré et revient au retour\.$/);
+  assert.match(avis().mots(), /^Axolithe va redémarrer Ne lancez pas de création\. Tout ce que vous faites est enregistré et revient au retour\.$/);
 });
 
 test('la barre et le bloc disent la même chose, avec les vrais nombres', () => {
@@ -190,7 +190,7 @@ test('la barre et le bloc disent la même chose, avec les vrais nombres', () => 
   assert.equal(dit('attend', { attend: 'creation' }).mot, 'Dès que la création sera finie');
   assert.equal(dit('attend', { attend: 'reponse' }).mot, 'Dès que la réponse sera finie');
   assert.deepEqual(dit('attend', { attend: 'inconnu' }).gestes, ['annuler']);
-  // Moodix redémarre : plus rien à annuler.
+  // Axolithe redémarre : plus rien à annuler.
   assert.deepEqual(dit('redemarrage').gestes, []);
 });
 
@@ -200,10 +200,10 @@ test('une création en cours finit d’abord : la barre le dit, la notification 
   await attente.maj.chercher();
   attente.geste(attente.bloc, 'Mettre à jour').onclick({});
   await finir(() => attente.heure() > RESTE + 3000);
-  assert.equal(attente.barre().mots(), 'Moodix 0.7.1 Dès que la création sera finie Annuler');
+  assert.equal(attente.barre().mots(), 'Axolithe 0.7.1 Dès que la création sera finie Annuler');
   assert.equal(attente.avis().ouvert, false, 'repliée : elle ne reste pas devant pendant toute une création');
   assert.deepEqual(attente.vu.figes, []);
-  // Finie : elle revient, le temps d'être lue, puis Moodix redémarre.
+  // Finie : elle revient, le temps d'être lue, puis Axolithe redémarre.
   occupe = null;
   const libre = attente.heure();
   await finir(() => attente.vu.recharges === 1);
@@ -258,7 +258,7 @@ test('un programme de l’agent tourne : demandé au clic ; refusé, rien n’es
   assert.ok(demandes[1][0] === demandes[2][0] && demandes[0][0] !== demandes[1][0]);
 });
 
-test('un programme parti depuis le clic : refusé au moment de redémarrer, Moodix reste ouvert', async () => {
+test('un programme parti depuis le clic : refusé au moment de redémarrer, Axolithe reste ouvert', async () => {
   const { maj, vu, bloc, barre, avis, geste } = monde({ etats: [PRETE], traits: { permettre: async (_, { seul }) => !seul } });
   await maj.chercher();
   geste(bloc, 'Mettre à jour').onclick({});
@@ -268,13 +268,13 @@ test('un programme parti depuis le clic : refusé au moment de redémarrer, Mood
   assert.match(bloc.mots(), /est disponible/);
 });
 
-test('coupée : la barre dit ce qui s’est passé et que Moodix marche toujours ; « Réessayer », « Plus tard »', async () => {
+test('coupée : la barre dit ce qui s’est passé et qu’Axolithe marche toujours ; « Réessayer », « Plus tard »', async () => {
   const etats = [telecharge(12), { state: 'error', version: '0.7.1', error: 'La connexion a été coupée.' }];
   const { maj, vu, bloc, barre, geste } = monde({ etats });
   await maj.chercher();
   geste(bloc, 'Mettre à jour').onclick({});
   await finir(() => barre().dataset.etat === 'echec');
-  assert.equal(barre().mots(), 'Moodix 0.7.1 Le téléchargement s’est coupé. Moodix 0.7.0 continue de fonctionner. Réessayer Plus tard');
+  assert.equal(barre().mots(), 'Axolithe 0.7.1 Le téléchargement s’est coupé. Axolithe 0.7.0 continue de fonctionner. Réessayer Plus tard');
   assert.equal(barre().de('maj-mot').dataset.tip, 'La connexion a été coupée.');
   assert.deepEqual([vu.recharges, vu.figes, vu.rendus], [0, [], []], 'la page et ses brouillons sont intacts');
   // « Réessayer » la redemande ; « Plus tard » laisse la version proposée.
@@ -284,15 +284,15 @@ test('coupée : la barre dit ce qui s’est passé et que Moodix marche toujours
   geste(bloc, 'Plus tard').onclick({});
   assert.equal(barre().hidden, true);
   assert.match(bloc.mots(), /est disponible/);
-  for (const quoi of ['telechargement', 'installation', 'session', 'retour', '']) assert.match(ditDeLEchec(quoi, '0.7.0'), /Moodix 0\.7\.0 continue de fonctionner\.$/);
+  for (const quoi of ['telechargement', 'installation', 'session', 'retour', '']) assert.match(ditDeLEchec(quoi, '0.7.0'), /Axolithe 0\.7\.0 continue de fonctionner\.$/);
 });
 
-test('la conversation ne peut pas être enregistrée, ou Moodix ne revient pas : dit, et rien n’est perdu', async () => {
+test('la conversation ne peut pas être enregistrée, ou Axolithe ne revient pas : dit, et rien n’est perdu', async () => {
   const pleine = monde({ etats: [PRETE], traits: { enregistrer: async () => false } });
   await pleine.maj.chercher();
   pleine.geste(pleine.bloc, 'Mettre à jour').onclick({});
   await finir(() => pleine.barre().dataset.etat === 'echec');
-  assert.ok(!pleine.vu.appels.some(([route]) => route === 'updates/restart'), 'Moodix n’a pas redémarré');
+  assert.ok(!pleine.vu.appels.some(([route]) => route === 'updates/restart'), 'Axolithe n’a pas redémarré');
   assert.deepEqual(pleine.vu.appels.at(-1)[0], 'updates/cancel');
   assert.match(pleine.barre().mots(), /n’a pas pu être enregistré/);
 
@@ -305,17 +305,17 @@ test('la conversation ne peut pas être enregistrée, ou Moodix ne revient pas :
   bobine.geste(bobine.bloc, 'Mettre à jour').onclick({});
   await finir(() => bobine.barre().dataset.etat === 'echec');
   assert.ok(!bobine.vu.appels.some(([route]) => route === 'updates/restart'));
-  assert.match(bobine.barre().mots(), /Votre travail n’a pas pu être enregistré : Moodix ne redémarre pas/);
+  assert.match(bobine.barre().mots(), /Votre travail n’a pas pu être enregistré : Axolithe ne redémarre pas/);
 
   const muette = monde({ etats: [PRETE], revient: false });
   await muette.maj.chercher();
   muette.geste(muette.bloc, 'Mettre à jour').onclick({});
   await finir(() => muette.barre().dataset.etat === 'echec', 9000);
   assert.equal(muette.vu.recharges, 0);
-  assert.match(muette.barre().mots(), /Moodix n’a pas redémarré\. Fermez-le, puis rouvrez-le\. Fermer$/);
+  assert.match(muette.barre().mots(), /Axolithe n’a pas redémarré\. Fermez-le, puis rouvrez-le\. Fermer$/);
 });
 
-test('la page rechargée au milieu la suit de nouveau ; au retour, « Moodix 0.7.1 est installé », ou la version d’avant est revenue', async () => {
+test('la page rechargée au milieu la suit de nouveau ; au retour, « Axolithe 0.7.1 est installé », ou la version d’avant est revenue', async () => {
   const reprise = monde({ etats: [telecharge(30), telecharge(31), PRETE] });
   void reprise.maj.reprendre();
   await finir(() => reprise.vu.recharges === 1);
@@ -328,10 +328,10 @@ test('la page rechargée au milieu la suit de nouveau ; au retour, « Moodix 0.7
   let montre = '';
   const revenue = monde({ traits: { pause: async () => void (montre ||= document.body.de('maj-retour').hidden ? '' : document.body.de('maj-retour').textContent) } });
   await revenue.maj.installeeDite('0.7.1');
-  assert.equal(montre, 'Moodix 0.7.1 est installé');
+  assert.equal(montre, 'Axolithe 0.7.1 est installé');
   assert.equal(revenue.retour().hidden, true);
   revenue.maj.revenue('elle s’est arrêtée');
-  assert.match(revenue.barre().mots(), /La nouvelle version n’a pas démarré\. Moodix 0\.7\.0 continue de fonctionner\. Fermer$/);
+  assert.match(revenue.barre().mots(), /La nouvelle version n’a pas démarré\. Axolithe 0\.7\.0 continue de fonctionner\. Fermer$/);
 });
 
 test('(0.6.803) le bloc garde sa hauteur dans tous ses états ; une recherche ratée ne dit jamais « À jour »', async () => {
@@ -339,14 +339,14 @@ test('(0.6.803) le bloc garde sa hauteur dans tous ses états ; une recherche ra
   assert.match(css, /\.maj-bloc \{[^}]*\n {2}height: \d+px;/);
   const { maj, bloc, geste } = monde({ offre: { available: false } });
   await maj.chercher();
-  assert.match(bloc.mots(), /^Moodix 0\.7\.0 À jour · vérifié à \d\d:\d\d$/);
-  assert.ok(geste(bloc, 'Chercher une mise à jour de Moodix'));
+  assert.match(bloc.mots(), /^Axolithe 0\.7\.0 À jour · vérifié à \d\d:\d\d$/);
+  assert.ok(geste(bloc, 'Chercher une mise à jour d’Axolithe'));
   for (const [offre, mots] of [
-    [{ available: false, error: 'La source de https://x/canal.json répond 404.' }, 'Moodix 0.7.0 Vérification impossible'],
+    [{ available: false, error: 'La source de https://x/canal.json répond 404.' }, 'Axolithe 0.7.0 Vérification impossible'],
     // La recherche du lancement n'a pas encore répondu : rien n'est dit.
-    [{ available: false, checked: false }, 'Moodix 0.7.0'],
+    [{ available: false, checked: false }, 'Axolithe 0.7.0'],
     // Une version plus ancienne que celle qui tourne n'est jamais proposée.
-    [{ available: true, version: '0.6.999' }, /^Moodix 0\.7\.0 À jour/],
+    [{ available: true, version: '0.6.999' }, /^Axolithe 0\.7\.0 À jour/],
   ]) {
     const autre = monde({ offre });
     await autre.maj.chercher({ encore: true });
@@ -552,7 +552,7 @@ test('download failure keeps configuration, file selection and composer controls
     $: get,
     icon: () => ({}),
     node: () => ({}),
-    moodixMark: () => [],
+    axolitheMark: () => [],
     workflowsUI: { setBusy() {} },
     notice: () => {},
     refreshStatus: async () => context.updateControls(),
@@ -565,7 +565,7 @@ test('download failure keeps configuration, file selection and composer controls
     },
   }, t);
   assembler(context, modelesLocaux, registre, moteurs, commandes);
-  // Ce que fait `figer` (app.js) : tenue le temps de redémarrer, rendue quand Moodix ne redémarre pas.
+  // Ce que fait `figer` (app.js) : tenue le temps de redémarrer, rendue quand Axolithe ne redémarre pas.
   for (const updating of [true, false]) {
     state.updating = updating;
     context.updateControls();

@@ -1,0 +1,76 @@
+[package]
+name = "axolithe-setup"
+description = "Axolithe, l'installeur et les mises à jour : paquets vérifiés, installation par utilisateur, réparation, désinstallation, manifestes signés."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# L'installeur : une fenêtre (la page `interface/installeur.html`), ou le terminal avec `--sans-fenetre`.
+[[bin]]
+name = "installer-axolithe"
+path = "src/bin/installer.rs"
+
+# Le lanceur posé à la racine de l'installation : il lance la version en place, et applique une mise à jour.
+[[bin]]
+name = "axolithe-lanceur"
+path = "src/bin/lanceur.rs"
+
+# Le programme sous son ancien nom, pour les lanceurs d'avant : il lance le vrai, à côté de lui.
+[[bin]]
+name = "axolithe-relais"
+path = "src/bin/relais.rs"
+
+# L'outil de publication : la clé de signature, le paquet d'une version, le manifeste signé d'un canal.
+[[bin]]
+name = "axolithe-publier"
+path = "src/bin/publier.rs"
+
+[features]
+default = ["fenetre"]
+# La fenêtre de l'installeur (wry : WebView2, WebKitGTK, WebKit). Sans elle : le terminal seulement (Linux sans
+# WebKitGTK, les essais dans Docker).
+fenetre = ["dep:wry", "dep:tao"]
+
+[dependencies]
+axolithe-core.workspace = true
+axolithe-distants.workspace = true
+axolithe-engines.workspace = true
+axolithe-machine.workspace = true
+axolithe-media.workspace = true
+axolithe-models.workspace = true
+axolithe-net.workspace = true
+axolithe-store.workspace = true
+
+clap.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip.workspace = true
+tao = { workspace = true, optional = true }
+wry = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource.workspace = true
+tauri-winres.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tempfile.workspace = true
+
+[dev-dependencies]
+axolithe-essais.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

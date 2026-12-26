@@ -1,5 +1,5 @@
 /**
- * The time a take took to make (0.6.93). The server counts it (moodix-create), from the
+ * The time a take took to make (0.6.93). The server counts it (axolithe-create), from the
  * user's go (« Générer », « Confirmer et générer », an image made at once) to its file written by the
  * engine: the same for every page that shows it, one reloaded meanwhile or another tab. Written
  * « 42 s », « 2 min 05 s », « 1 h 02 min » everywhere; never « Durée », which is the length of a clip
@@ -24,7 +24,7 @@ export function generationTime(ms) {
  * model leaving the card) and the engine itself (`engine`: its models loaded, the computation, the
  * file written). Before, the engine's alone (`generation_duration_ms`), never to be passed off as the
  * whole: what came before it was not counted. Null when nothing was (a take of ComfyUI before the
- * engine of Moodix).
+ * engine of Axolithe).
  */
 export function takeTime(record) {
   const parameters = record?.parameters ?? {},

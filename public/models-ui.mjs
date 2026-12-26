@@ -4,14 +4,14 @@
  * - the table of the usages (models-table.mjs): PAR DÉFAUT and AUSSI, a chip a model; a chip dropped on the cell
  *   PAR DÉFAUT of a row makes it the default there (« Prendre par défaut » on its page does the same, at the click and
  *   at the keys); a model that cannot be dropped there has the cell greyed, and why;
- * - the page of a model: « Proposé à Moodix AI » first (its switch, « Quand il le choisit », « Pour quoi »), then its
+ * - the page of a model: « Proposé à Axolithe » first (its switch, « Quand il le choisit », « Pour quoi »), then its
  *   settings on one line (« Modifier » opens those of before, native-workflow-ui.mjs), its files (its version,
  *   « Localiser », its licence); a model to download shows its download there, in three steps when Hugging Face
  *   asks for an account;
  * - « Modèles cloud »: the models of the accounts that create, one click to add one; nothing else is added there;
  * - (0.6.785) the model of the voice of a character (ZONOS3 Mini): its row, its chip, a page of its own.
  * Everything a line of before did keeps a place (its download, its licence to accept, its account, « Proposé à
- * Moodix AI », its versions and « Utiliser », « Rétablir les réglages de Moodix », « Réafficher les modèles
+ * Axolithe », its versions and « Utiliser », « Rétablir les réglages d'Axolithe », « Réafficher les modèles
  * retirés »): the actions themselves are those of native-workflow-ui.mjs, given here (`kit`).
  */
 import {
@@ -168,7 +168,7 @@ export function setupModelsUI(kit) {
     if (table?.usages) capabilities = table;
     followReading();
     licenses = known && typeof known === 'object' ? known : {};
-    // (0.6.785) The model of the voice of a character, its files and its download (moodix-engines/voix.rs).
+    // (0.6.785) The model of the voice of a character, its files and its download (axolithe-engines/voix.rs).
     voice = await kit
       .api('voice', undefined, { signal })
       .then(answer => answer.json())
@@ -210,7 +210,7 @@ export function setupModelsUI(kit) {
       sending = false;
     }
   }
-  /** A model made the default of a usage (dropped on its cell, or « Prendre par défaut »); null: Moodix's again. */
+  /** A model made the default of a usage (dropped on its cell, or « Prendre par défaut »); null: Axolithe's again. */
   async function takeDefault(usage, model) {
     kit.status('');
     if (!(await send('capabilities/default', { usage, model }))) return;
@@ -227,7 +227,7 @@ export function setupModelsUI(kit) {
     control.dataset.state = chip.state;
     // (0.6.786) Its whole name, for « + n » that gathers it (its bubble opens with what it is, not with its name).
     control.dataset.name = chip.name;
-    if (chip.isDefault) control.dataset.default = chip.explicit ? 'chosen' : 'moodix';
+    if (chip.isDefault) control.dataset.default = chip.explicit ? 'chosen' : 'axolithe';
     if (chip.held) control.dataset.held = 'true';
     if (chip.where === 'cloud') {
       control.dataset.where = 'cloud';
@@ -247,7 +247,7 @@ export function setupModelsUI(kit) {
   }
   /**
    * Le chevron d'une ligne « Qui fait quoi » : la liste des modèles qui savent le faire. En choisir un le prend par
-   * défaut ; « Choix de Moodix » rend la main quand c'est vous qui l'aviez choisi.
+   * défaut ; « Choix d'Axolithe » rend la main quand c'est vous qui l'aviez choisi.
    */
   function chooser(row, chips) {
     const open = button('', () => toggle(), 'mx-choose'),
@@ -280,7 +280,7 @@ export function setupModelsUI(kit) {
       list.append(line(chip.name, note, chip.isDefault, refusal, () => takeDefault(row.id, chip.id)));
     }
     if (usageOf(row.id)?.default?.explicit)
-      list.append(line('Choix de Moodix', '', false, '', () => takeDefault(row.id, null)));
+      list.append(line('Choix d’Axolithe', '', false, '', () => takeDefault(row.id, null)));
     function toggle(wanted = list.hidden) {
       open.setAttribute('aria-expanded', String(wanted));
       if (!wanted) return void closePopup(list);
@@ -322,11 +322,11 @@ export function setupModelsUI(kit) {
     help.tabIndex = 0;
     help.setAttribute('role', 'img');
     help.title =
-      'Le modèle que Moodix prend quand vous ne précisez rien, dans le Studio comme dans le Chat. Pour en changer : ' +
+      'Le modèle qu’Axolithe prend quand vous ne précisez rien, dans le Studio comme dans le Chat. Pour en changer : ' +
       'le chevron à côté de son nom, ou sa page.';
     help.setAttribute('aria-label', 'Aide : ' + help.title);
     card.setAttribute('role', 'table');
-    card.setAttribute('aria-label', 'Ce que Moodix sait faire, et ses modèles');
+    card.setAttribute('aria-label', 'Ce qu’Axolithe sait faire, et ses modèles');
     // « Vos modèles » : un modèle par ligne, avec tout ce qu'il sait faire.
     const models = new Map(),
       held = (chip, row, one) => {
@@ -349,7 +349,7 @@ export function setupModelsUI(kit) {
       name.append(icon(row.icon), node('span', '', row.label));
       name.setAttribute('role', 'rowheader');
       first.setAttribute('role', 'cell');
-      if (row.hand) name.title = 'Dans le Studio seulement : Moodix AI ne le fait pas.';
+      if (row.hand) name.title = 'Dans le Studio seulement : Axolithe ne le fait pas.';
       if (row.only) {
         line.dataset.off = 'true';
         name.title = row.only;
@@ -541,9 +541,9 @@ export function setupModelsUI(kit) {
     return row;
   }
 
-  /** Whether a model is offered to Moodix AI: one of this computer, as its settings say it. */
+  /** Whether a model is offered to Axolithe: one of this computer, as its settings say it. */
   const offeredNow = (entry, record) => (record ? kit.offered(record) : entry.offered !== false);
-  /** « Proposé à Moodix AI », its switch (the one of the line of before, kept for each workflow of the model). */
+  /** « Proposé à Axolithe », its switch (the one of the line of before, kept for each workflow of the model). */
   function offerSwitch(entry, record, held) {
     const label = node('label', 'mx-switch'),
       box = node('input');
@@ -551,9 +551,9 @@ export function setupModelsUI(kit) {
     box.id = 'model-offered';
     box.checked = !held && offeredNow(entry, record);
     box.setAttribute('role', 'switch');
-    box.setAttribute('aria-label', `Proposer ${nameOf(entry, kit.get().lines)} à Moodix AI`);
+    box.setAttribute('aria-label', `Proposer ${nameOf(entry, kit.get().lines)} à Axolithe`);
     box.dataset.nativeControl = 'true';
-    label.title = held || (box.checked ? 'Proposé à Moodix AI' : 'Pas proposé à Moodix AI : il reste dans le Studio');
+    label.title = held || (box.checked ? 'Proposé à Axolithe' : 'Pas proposé à Axolithe : il reste dans le Studio');
     if (held) {
       box.disabled = true;
       box.dataset.unavailable = 'true';
@@ -574,18 +574,18 @@ export function setupModelsUI(kit) {
     label.append(box, node('span', 'mx-switch-track'));
     return label;
   }
-  /** Why « Proposé à Moodix AI » cannot be changed for this model, or ''. */
+  /** Why « Proposé à Axolithe » cannot be changed for this model, or ''. */
   function offerHeld(entry, state) {
     const usages = (entry.usages ?? []).map(usageOf).filter(Boolean);
     if (usages.length && usages.every(usage => usage.hand))
       return entry.media === 'object'
-        ? 'Moodix AI ne fait pas d’objet 3D : il se fait dans le Studio.'
-        : 'Moodix AI ne le fait pas : il se fait dans le Studio.';
+        ? 'Axolithe ne fait pas d’objet 3D : il se fait dans le Studio.'
+        : 'Axolithe ne le fait pas : il se fait dans le Studio.';
     if (state.state === 'unavailable') return state.note || 'Indisponible sur cet ordinateur.';
     if (['download', 'downloading'].includes(state.state)) return 'À télécharger d’abord.';
     return '';
   }
-  /** « Quand il le choisit »: the text Moodix AI reads, kept as it is typed; « Rétablir » its words of origin. */
+  /** « Quand il le choisit »: the text Axolithe reads, kept as it is typed; « Rétablir » its words of origin. */
   function whenBlock(entry) {
     const block = node('div', 'mx-when'),
       area = node('textarea', 'mx-zone'),
@@ -598,7 +598,7 @@ export function setupModelsUI(kit) {
     area.value = kept;
     area.rows = 5;
     area.maxLength = 2000;
-    area.setAttribute('aria-label', 'Quand Moodix AI le choisit');
+    area.setAttribute('aria-label', 'Quand Axolithe le choisit');
     area.placeholder = entry.original || '';
     reset.title = 'Reprendre le texte d’origine : ' + (entry.original || '');
     reset.hidden = !entry.words;
@@ -641,13 +641,13 @@ export function setupModelsUI(kit) {
       name.prepend?.(icon(rows_icons.get(purpose.id) ?? 'image'));
       about.append(name);
       if (purpose.isDefault) {
-        const said = node('span', 'mx-sr', purpose.explicit ? 'Choisi par vous' : 'Choix de Moodix'),
+        const said = node('span', 'mx-sr', purpose.explicit ? 'Choisi par vous' : 'Choix d’Axolithe'),
           badge = node('span', 'mx-used', 'Utilisé');
         badge.title = said.textContent;
         row.append(about, said, badge);
         if (purpose.explicit) {
-          const give = button('Rendre à Moodix', () => takeDefault(purpose.id, null), 'mx-btn bouton doux');
-          give.title = 'Moodix reprend son propre choix pour cet usage.';
+          const give = button('Rendre à Axolithe', () => takeDefault(purpose.id, null), 'mx-btn bouton doux');
+          give.title = 'Axolithe reprend son propre choix pour cet usage.';
           row.append(give);
         }
       } else {
@@ -667,14 +667,14 @@ export function setupModelsUI(kit) {
     }
     return rows;
   }
-  /** The great block: « Proposé à Moodix AI », then « Quand il le choisit » and « Pour quoi » side by side. */
+  /** The great block: « Proposé à Axolithe », then « Quand il le choisit » and « Pour quoi » side by side. */
   function aiBlock(entry, record, state) {
     const block = node('div', 'mx-card mx-ai'),
       head = node('div', 'mx-ai-head'),
       words = node('div', 'mx-about'),
       body = node('div', 'mx-ai-body'),
       held = offerHeld(entry, state);
-    const title = node('label', 'mx-ai-title', 'Proposé à Moodix AI');
+    const title = node('label', 'mx-ai-title', 'Proposé à Axolithe');
     title.htmlFor = 'model-offered';
     words.append(title);
     if (held) {
@@ -686,11 +686,11 @@ export function setupModelsUI(kit) {
     block.append(head, body);
     block.dataset.off = String(Boolean(held) || !offeredNow(entry, record));
     const section = node('section', 'mx-group mx-offer');
-    section.append(node('h3', 'mx-group-title', 'Moodix AI'), block);
+    section.append(node('h3', 'mx-group-title', 'Axolithe'), block);
     return section;
   }
 
-  /** « Ses réglages de départ » : réglés dans la page, enregistrés à chaque changement ; « Rétablir » ceux de Moodix. */
+  /** « Ses réglages de départ » : réglés dans la page, enregistrés à chaque changement ; « Rétablir » ceux d'Axolithe. */
   function settingsGroup(entry, record) {
     const name = nameOf(entry, kit.get().lines),
       section = node('section', 'mx-group mx-starting'),
@@ -898,7 +898,7 @@ export function setupModelsUI(kit) {
         '',
         gated
           ? ' · Son fabricant demande un compte Hugging Face (gratuit) pour le télécharger.'
-          : ' · Moodix le télécharge dans votre dossier des modèles.',
+          : ' · Axolithe le télécharge dans votre dossier des modèles.',
       ),
     );
     words.append(sub);
@@ -983,7 +983,7 @@ export function setupModelsUI(kit) {
       else if (part.kind === 'other') {
         const use = kit.useControl(part);
         use.className = 'mx-btn bouton creux model-use';
-        // (0.6.782) « Utiliser » alone: the switch « Proposé à Moodix AI » is the model's, in its page.
+        // (0.6.782) « Utiliser » alone: the switch « Proposé à Axolithe » is the model's, in its page.
         actions.push(use);
       } else if (part.kind === 'convert') actions.push(...convertControls(part, parts));
       else if (part.kind === 'refused') actions.push(node('span', 'mx-badge', 'Non lu'));
@@ -1061,7 +1061,7 @@ export function setupModelsUI(kit) {
       const rows = purposeRows(entry, 'mx-line mx-purpose-line'),
         purposes = rows.length ? group('Il sert à', ...rows) : null,
         lacking = ['download', 'downloading'].includes(state.state) && record,
-        // (Avant le bloc de Moodix AI, dont l'interrupteur est l'un d'eux.)
+        // (Avant le bloc d'Axolithe, dont l'interrupteur est l'un d'eux.)
         settings = record && settingsGroup(entry, record);
       if (purposes) purposes.children[1].className += ' mx-purpose-grid';
       if (lacking) shown.push(downloadBlock(entry, record, state, offer), purposes);
@@ -1144,7 +1144,7 @@ export function setupModelsUI(kit) {
     }
     return better ? [...officialControls(better), start] : [start];
   }
-  // Un GGUF de Q5 ou moins d'un modèle que Moodix livre en INT8 (`version.official`, dit par le serveur) : l'officiel
+  // Un GGUF de Q5 ou moins d'un modèle qu'Axolithe livre en INT8 (`version.official`, dit par le serveur) : l'officiel
   // passe d'abord, à télécharger ou, déjà là, à utiliser ; la conversion reste en second.
   function officialOf(part, parts) {
     const file = String(part.version.official ?? '').toLowerCase();
@@ -1222,11 +1222,11 @@ export function setupModelsUI(kit) {
 
   // ---------------------------------------------------------------------------------- the voice of a character
   /**
-   * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, moodix-engines/voix.rs) was nowhere in
+   * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, axolithe-engines/voix.rs) was nowhere in
    * « Modèles »: it was downloaded from the sheet of a character alone. Its row in the table (« Voix d'un
    * personnage »), its chip (in dashes, its size on it, while it is to download), and its page: what it is for, its
    * download and « Arrêter », its files and the folder they are in (« Localiser »), its licence. It is no model of a
-   * creation: no « Proposé à Moodix AI », no default to choose, no settings.
+   * creation: no « Proposé à Axolithe », no default to choose, no settings.
    */
   const VOICE = 'voice:',
     VOICE_USAGE = 'Voix d’un personnage',
@@ -1256,7 +1256,7 @@ export function setupModelsUI(kit) {
     chip.dataset.model = VOICE + model.id;
     chip.dataset.usage = 'voice';
     chip.dataset.state = state;
-    chip.dataset.default = 'moodix';
+    chip.dataset.default = 'axolithe';
     if (['download', 'downloading'].includes(state)) chip.append(icon('download'));
     chip.append(node('span', '', model.name));
     if (state === 'download') chip.append(node('span', 'mx-chip-size', sizeText(model.left)));
@@ -1328,7 +1328,7 @@ export function setupModelsUI(kit) {
     mark.append(icon('download'));
     sub.append(
       node('span', 'is-mono', sizeText(model.left)),
-      node('span', '', ' · Moodix le télécharge dans le dossier de la voix.'),
+      node('span', '', ' · Axolithe le télécharge dans le dossier de la voix.'),
     );
     words.append(node('div', 'mx-ai-title', `${model.name} n’est pas encore sur cet ordinateur`), sub);
     head.append(mark, words);
@@ -1479,7 +1479,7 @@ export function setupModelsUI(kit) {
 
   /**
    * The catalogue of an account that creates (« CLOUD · PAR VOTRE COMPTE … »): a chip a model, with its price; « + »
-   * adds it to the list in one click (it enters the table and, offered, Moodix AI), one already there opens its page.
+   * adds it to the list in one click (it enters the table and, offered, Axolithe), one already there opens its page.
    * What each makes is under the pointer. (0.6.784) Its chips on as many rows as they take: the page is theirs, and
    * the card of an account scrolls by itself when its catalogue is long.
    */
@@ -1499,7 +1499,7 @@ export function setupModelsUI(kit) {
           chip = button('', () => (added ? openModel(model.id, chip, 'ajouter') : addCloud(model.id)), 'mx-chip');
         chip.dataset.where = 'cloud';
         chip.dataset.model = model.id;
-        if (added) chip.dataset.default = 'moodix';
+        if (added) chip.dataset.default = 'axolithe';
         const words = node('span', 'mx-chip-words');
         words.append(
           node('span', '', model.name),
@@ -1517,9 +1517,9 @@ export function setupModelsUI(kit) {
         chip.setAttribute('aria-label', (added ? 'Ouvrir ' : 'Ajouter ') + model.name + ' · ' + chip.title);
         chips.append(chip);
       }
-      // (0.6.784) A catalogue with nothing Moodix knows how to use: said, where an empty card stood.
+      // (0.6.784) A catalogue with nothing Axolithe knows how to use: said, where an empty card stood.
       if (models.length) card.append(chips);
-      else card.append(line('Aucun modèle', 'Ce compte ne propose rien que Moodix sache utiliser.'));
+      else card.append(line('Aucun modèle', 'Ce compte ne propose rien qu’Axolithe sache utiliser.'));
     }
     block.append(card);
     return block;

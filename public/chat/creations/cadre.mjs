@@ -1,5 +1,5 @@
 /**
- * Le cadre d'une création dans le fil : vide quand Moodix la propose, sous le métal pendant qu'elle se fait, son image
+ * Le cadre d'une création dans le fil : vide quand Axolithe la propose, sous le métal pendant qu'elle se fait, son image
  * ensuite. Du début à la fin c'est le même élément : rien ne saute.
  *
  * Sa forme est celle de ce qui sera fait (`cadre` du serveur : media, largeur, hauteur, secondes) ; sa taille à l'écran
@@ -70,7 +70,7 @@ export function cadreDeCreation(forme = {}) {
       if (nom !== 'vide') ici.dire('');
       if (nom === 'ratee') image.hidden = true;
     },
-    /** Une croix, tant qu'elle peut s'arrêter sans arrêter Moodix ; sans `action`, elle s'en va. */
+    /** Une croix, tant qu'elle peut s'arrêter sans arrêter Axolithe ; sans `action`, elle s'en va. */
     arreter(action = null) {
       croix?.remove();
       croix = action && boutonIcone({ icone: 'x', nom: 'Arrêter', taille: 'petite', classe: 'creation-arret', action });

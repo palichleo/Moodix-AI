@@ -102,7 +102,7 @@ export function champs(studio) {
     track.append(bar, ...marks);
     return { track, value };
   }
-  /** One line « label — thin bar — value » (moodix-design.md 8, 9). */
+  /** One line « label — thin bar — value » (axolithe-design.md 8, 9). */
   function barLine(label, options) {
     const row = node('div', 'studio-bar-line'),
       { track, value } = slider({ label, ...options });

@@ -48,4 +48,4 @@ class DictationSound extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('moodix-dictation', DictationSound);
+registerProcessor('axolithe-dictation', DictationSound);

@@ -9,17 +9,17 @@ import { TAB } from '../page/serveur.mjs';
 import { closedCalls } from '../transcript.mjs';
 import { UNTITLED } from './registre.mjs';
 
-export const RESUME = 'moodix.reprise';
+export const RESUME = 'axolithe.reprise';
 
 /** Les images d'un brouillon sans le fichier donné, qui ne s'écrit pas : leur copie, comme après « Redémarrer ». */
 const sansFichier = images => (images || []).map(({ source, ...image }) => image);
 
-export function restauration(moodix) {
+export function restauration(axolithe) {
   const {
     $, state, api, notice, allAsides, showStudio, showLibrary, openChat, openSettings, renderTranscript, turnActions,
     unsentNote, sansReponse, setConversationTitle, tabLine, renderAttachments, updateControls, renderHistory, scrollToBottom,
     suivreCelleQuiSeFait, offerDetached, loadConversation, noterRevision,
-  } = moodix;
+  } = axolithe;
   /**
    * What the page replacing this one takes back: the draft (its words, its images, its videos), the
    * conversation (its messages when the history does not have them: history off, or not saved yet),
@@ -66,7 +66,7 @@ export function restauration(moodix) {
     const aCote = allAsides(),
       seules = state.saveHistory ? [] : aCote.filter(kept => kept.conversationId && kept.messages?.length),
       revision = state.revisions?.get(state.conversationId),
-      prise = moodix.assetsUI.shownTake();
+      prise = axolithe.assetsUI.shownTake();
     return {
       messages: state.messages,
       archiveSnapshot: state.archiveSnapshot,
@@ -123,13 +123,13 @@ export function restauration(moodix) {
       if (page.prise?.conversation) {
         const { runs = [] } = await (await api('gallery/' + encodeURIComponent(page.prise.conversation))).json(),
           record = runs.find(run => run.id === page.prise.id);
-        if (record) await moodix.assetsUI.viewOutput(record, page.prise.index ?? 0);
+        if (record) await axolithe.assetsUI.viewOutput(record, page.prise.index ?? 0);
       }
       if (page.chat) openChat();
       if (page.reglages) {
         openSettings();
-        moodix.settingsTabs.select(page.reglages.onglet);
-        moodix.settingsPages.open(page.reglages.onglet, page.reglages.page);
+        axolithe.settingsTabs.select(page.reglages.onglet);
+        axolithe.settingsPages.open(page.reglages.onglet, page.reglages.page);
       }
     } catch {
       // La conversation et les brouillons sont déjà là.
@@ -166,7 +166,7 @@ export function restauration(moodix) {
     try {
       const saved = await (await api('updates/session')).json();
       if (!saved) return;
-      // (`aside` : la session gardée par un Moodix d'avant, qui n'en gardait qu'une.)
+      // (`aside` : la session gardée par un Axolithe d'avant, qui n'en gardait qu'une.)
       for (const aside of saved.asides ?? [saved.aside].filter(Boolean)) restoreAside(aside);
       state.draftsLeft = brouillonsDeRetour(saved.brouillons);
       state.endroit = saved.page ?? null;
@@ -217,7 +217,7 @@ export function restauration(moodix) {
     updateControls();
     renderHistory();
     scrollToBottom();
-    moodix.contextMeter.schedule();
+    axolithe.contextMeter.schedule();
     void suivreCelleQuiSeFait(state.conversationId);
     // Takes of it that no message shows any more (0.6.99): said after an update too.
     void offerDetached(state.conversationId);
@@ -255,7 +255,7 @@ export function restauration(moodix) {
   function rendreLaSession(token, session, restarted = false) {
     return fetch('/api/updates/session', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Moodix-Tab': TAB },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Axolithe-Tab': TAB },
       body: JSON.stringify({ session, restarted }),
     });
   }

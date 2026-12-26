@@ -1,4 +1,4 @@
-/* La mise à jour de Moodix (mise-a-jour.mjs). */
+/* La mise à jour d'Axolithe (mise-a-jour.mjs). */
 .maj-titre {
   color: var(--ivoire);
   font-size: var(--t-bouton);
@@ -48,7 +48,8 @@
   flex-direction: column;
   justify-content: flex-end;
   height: 104px;
-  padding: 0 12px 10px;
+  /* « Axolithe 0.7.350 est disponible » tient sur une ligne : rien n'est à sa droite. */
+  padding: 0 0 10px 12px;
 }
 .maj-bloc > .maj-astre {
   position: absolute;

@@ -443,7 +443,7 @@ class Notes:
 
 
 class ValidateTests(unittest.TestCase):
-    wrong = 'n’est pas celle de pi H3 que Moodix sait lire : '
+    wrong = 'n’est pas celle de pi H3 qu’Axolithe sait lire : '
 
     def refused(self, header, said, store=None):
         with self.assertRaisesRegex(ValueError, re.escape(said)):

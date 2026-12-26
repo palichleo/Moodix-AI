@@ -1,4 +1,4 @@
-/** Ce que Moodix fait pendant une réponse et ce qu'il a fait : sa ligne, la frise, la trace, l'étape qui se fait (public/chat/trace/). */
+/** Ce qu'Axolithe fait pendant une réponse et ce qu'il a fait : sa ligne, la frise, la trace, l'étape qui se fait (public/chat/trace/). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
@@ -13,7 +13,7 @@ function reponse(t, outils = {}) {
   const demandes = [],
     dits = [];
   const trace = traceDeReponse({
-    nom: 'Moodix',
+    nom: 'Axolithe',
     outils: { dire: erreur => dits.push(erreur), quandChange: () => {}, ...outils },
     now: () => heure,
     every: faire => {
@@ -109,7 +109,7 @@ test('finie, la réponse ne montre que ses mots : l’Éclipse, le temps, la tra
   assert.deepEqual([vide.trace.tete.disabled, vide.duree(), vide.frise()], [true, '1 s', []]);
 });
 
-test('le temps d’une réponse est celui du serveur ; il s’arrête quand Moodix vous attend, et rien n’est inventé quand il n’est pas connu', t => {
+test('le temps d’une réponse est celui du serveur ; il s’arrête quand Axolithe vous attend, et rien n’est inventé quand il n’est pas connu', t => {
   const r = reponse(t);
   r.trace.commencer();
   r.a(5000);
@@ -311,7 +311,7 @@ test('une étape refusée ne s’ouvre pas ; l’outil inventé est dit raté ; 
   assert.ok(r.trace.bloc.children[0].classList.contains('barree'));
   const s = reponse(t);
   s.trace.commencer();
-  // Sa création se montre déjà dans la réponse ; ce que Moodix attend de vous est posé à côté.
+  // Sa création se montre déjà dans la réponse ; ce qu'Axolithe attend de vous est posé à côté.
   for (const etape of [{ genre: 'genere', ms: 0, resume: 'Krea 2' }, { genre: 'attend', ms: 0, resume: '', reponse: true }]) {
     s.trace.montrer([], etape);
     assert.equal(s.seule(), null, etape.genre);

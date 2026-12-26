@@ -4,7 +4,7 @@
  * loop; under the box, an icon of what it would make, drawn in moving lines, that changes with it (no fade).
  * - It is a layer over the box, never words in it: nothing of it is sent, the pointer goes through it, and
  *   whoever reads the page by voice hears the fixed label of the box (the layer is aria-hidden).
- * - Its caret does not blink: nothing blinks in Moodix.
+ * - Its caret does not blink: nothing blinks in Axolithe.
  * - At the first letter typed, or with words already in the box (a draft given back), the examples stop and go
  *   for this conversation; the icon folds up (chat/accueil.css) and comes back with a new conversation only.
  * - The system asks for less motion: the first example, whole, and its icon, still.
@@ -30,7 +30,7 @@ export const EXAMPLES = Object.freeze([
 // The pace of the maquette: a letter every 42 ms, the whole held 1.9 s, erased two letters at a time.
 export const PACE = Object.freeze({ first: 400, letter: 42, hold: 1900, erase: 14, erased: 2, next: 350 });
 // The words of the box when no example is shown (a conversation, the Studio, the examples stopped).
-export const HINT = 'Écrivez à Moodix…';
+export const HINT = 'Écrivez à Axolithe…';
 
 /** The step after `at` (`{ index, shown, phase }`) and how long to wait before it: pure, for the tests. */
 export function nextStep(at, examples = EXAMPLES, pace = PACE) {
@@ -100,7 +100,7 @@ function drawIcon(kind, page) {
 /**
  * `prompt`: the message box; `layer` and `words`: the layer over it and its text; `icon`: the block under the
  * box; `shown()`: whether the welcome of the Chat is on screen (the examples are its own). (0.6.601) `held()`: the
- * scene of the start of the window of Moodix holds them (desktop/dist/scene.js): the box stays empty, without example
+ * scene of the start of the window of Axolithe holds them (desktop/dist/scene.js): the box stays empty, without example
  * nor icon, and once let go, the first example begins at once, its icon with it.
  */
 export function setupPromptExamples({ prompt, layer, words, icon, shown, held = () => false, view = globalThis }) {

@@ -1,5 +1,5 @@
 /**
- * L'essence : la nappe irisée du fond (fond.css). Un triangle, un dessin, à demi-résolution. Elle coule quand Moodix
+ * L'essence : la nappe irisée du fond (fond.css). Un triangle, un dessin, à demi-résolution. Elle coule quand Axolithe
  * travaille, ralentit quand il vous attend, bouge à peine au repos, et s'éteint dans le Studio et devant une prise.
  *
  * Elle ne calcule que ce qui se voit : 24 images par seconde quand elle coule, beaucoup moins quand elle bouge à peine,
@@ -34,7 +34,7 @@ const VALEURS = ['R', 'T', 'E', 'Z', 'F', 'P'],
   ECHELLE = 1.25 * 1.7;
 
 /**
- * Ce que la nappe doit être, selon l'endroit et ce que Moodix fait : sa vitesse, sa lumière, le creux sombre au milieu
+ * Ce que la nappe doit être, selon l'endroit et ce qu'Axolithe fait : sa vitesse, sa lumière, le creux sombre au milieu
  * (là où l'on lit). `lieu` : chat, archives, reglages, interface, studio, prise ; `etat` : travail, demande, repos.
  */
 export function allure({ lieu = 'chat', etat = 'repos', vide = false } = {}) {
@@ -162,7 +162,7 @@ export function poserEssence(toile, peinte, vue = globalThis) {
       if (mise && dessin) toile.hidden = false;
       reveiller();
     },
-    /** Où l'on est et ce que Moodix fait (allure). */
+    /** Où l'on est et ce qu'Axolithe fait (allure). */
     suivre(ou) {
       but = allure(ou);
       peindre();

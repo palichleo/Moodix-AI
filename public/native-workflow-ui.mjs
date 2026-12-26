@@ -110,7 +110,7 @@ export function setupNativeWorkflows(options) {
     controller = new AbortController();
   let draft = null,
     baseline = '',
-    // What Moodix ships of the open workflow when the user changed nothing of it (baseOf), and the
+    // What Axolithe ships of the open workflow when the user changed nothing of it (baseOf), and the
     // name of its model on the page.
     opened = null,
     shownName = '',
@@ -311,7 +311,7 @@ export function setupNativeWorkflows(options) {
     return {
       // (0.6.664) No longer settings (the server keeps them so): local generation on, no question before a
       // character is replaced.
-      // (21/12) Ce que Moodix AI lance seul n'est plus ici (Paramètres › Moodix AI, Autorisations) : le serveur garde
+      // (21/12) Ce qu'Axolithe lance seul n'est plus ici (Paramètres › Axolithe, Autorisations) : le serveur garde
       // ce qu'il a quand ces deux clés ne viennent pas.
       enabled: true,
       pythonPath: state.generation?.pythonPath || '',
@@ -362,7 +362,7 @@ export function setupNativeWorkflows(options) {
       // (0.6.479) The engine of a new installation comes with it: said where the end of the download is said. (Or
       // with a version of a section downloaded on its own, model-sections.mjs.)
       const offer = downloads.offers?.[record.id] ?? downloads.versions?.[record.id],
-        // (A file the engine converts needs it there: it comes before the files then, moodix-models/telechargements.rs.)
+        // (A file the engine converts needs it there: it comes before the files then, axolithe-models/telechargements.rs.)
         when = engineOnly(offer)
           ? 'maintenant'
           : offer?.convert
@@ -371,7 +371,7 @@ export function setupNativeWorkflows(options) {
       if (downloads.job.engine && offer?.engine?.bytes > 0)
         importStatus(
           (engineSaid =
-            `Le moteur de génération de Moodix s’installe ${when} : ` +
+            `Le moteur de génération d’Axolithe s’installe ${when} : ` +
             `environ ${sizeText(offer.engine.bytes)}, une seule fois pour tous les modèles.`),
         );
       renderList();
@@ -385,7 +385,7 @@ export function setupNativeWorkflows(options) {
   }
   /**
    * « Télécharger · 27,3 Go », in the place of the version (capture 65): what the model lacks, the
-   * version Moodix ships it with. Its licences are under the pointer; one with conditions is shown
+   * version Axolithe ships it with. Its licences are under the pointer; one with conditions is shown
    * at the click, to accept or to refuse (19/11), and nothing is downloaded before.
    */
   function downloadControl(model, record, offer, bytes) {
@@ -482,7 +482,7 @@ export function setupNativeWorkflows(options) {
     }
   }
   /**
-   * « Proposé à Moodix AI » of the model of the page: saved with its settings, in the same record and after what is being
+   * « Proposé à Axolithe » of the model of the page: saved with its settings, in the same record and after what is being
    * saved of them. Apart, each wrote the model whole, and the last one put the other back as it was. False when it failed
    * (said on the page).
    */
@@ -500,10 +500,10 @@ export function setupNativeWorkflows(options) {
     await refresh({ settings: false }).catch(failure => importStatus(failure.message, true));
     return true;
   }
-  /** « Rétablir les réglages de Moodix » of a workflow whose settings the user changed. */
+  /** « Rétablir les réglages d'Axolithe » of a workflow whose settings the user changed. */
   function resetControl(record, name = '') {
     const reset = button(
-      'Rétablir les réglages de Moodix',
+      'Rétablir les réglages d’Axolithe',
       async () => {
         try {
           const result = await run(async signal =>
@@ -518,15 +518,15 @@ export function setupNativeWorkflows(options) {
     );
     // (0.6.481) In a section of several models: which one it sets back, under the pointer and read with it.
     if (name) {
-      reset.title = 'Rétablir les réglages de Moodix pour ' + name;
+      reset.title = 'Rétablir les réglages d’Axolithe pour ' + name;
       reset.setAttribute('aria-label', reset.title);
     }
     reset.dataset.nativeControl = 'true';
     return reset;
   }
   /**
-   * « Utiliser »: the version its model makes with from now on (one at a time), in the Studio as for Moodix AI.
-   * (0.6.782, retour du 05/12) The row of a version has no switch « Proposé à Moodix AI » any more (0.6.508): « Utiliser »
+   * « Utiliser »: the version its model makes with from now on (one at a time), in the Studio as for Axolithe.
+   * (0.6.782, retour du 05/12) The row of a version has no switch « Proposé à Axolithe » any more (0.6.508): « Utiliser »
    * is enough there, the switch is in the page of the model. A version that was not offered the last time it served
    * comes back so (as its settings come back with it): said under the pointer of « Utiliser », never a surprise.
    */
@@ -535,7 +535,7 @@ export function setupNativeWorkflows(options) {
     take.setAttribute('aria-label', 'Utiliser ' + part.name);
     take.title =
       `Prendre ${part.label} : ${part.line.name} n’utilise qu’une version à la fois.` +
-      (part.offered === false ? ' Avec elle, il n’est pas proposé à Moodix AI (réglé ainsi la dernière fois).' : '');
+      (part.offered === false ? ' Avec elle, il n’est pas proposé à Axolithe (réglé ainsi la dernière fois).' : '');
     take.dataset.nativeControl = 'true';
     return take;
   }
@@ -725,9 +725,9 @@ export function setupNativeWorkflows(options) {
     return (await (await api('files/choose', { kind, initialPath }, { signal })).json()).path;
   }
   // ------------------------------------------------------------------ The page of a model (0.6.128)
-  // Maquette v2 du 19/11 : « Proposé à Moodix AI » en tête, puis une ligne par fichier (son nom, le
+  // Maquette v2 du 19/11 : « Proposé à Axolithe » en tête, puis une ligne par fichier (son nom, le
   // fichier, « Localiser », « Détecter », « ? ») et une ligne par réglage (son nom, sa valeur, « ? »).
-  // Un réglage est à l'utilisateur, jamais à Moodix AI (moodix-models/workflows/regles.rs) : plus
+  // Un réglage est à l'utilisateur, jamais à Axolithe (axolithe-models/workflows/regles.rs) : plus
   // de « Fixe / Assistant », plus de bornes. Ce qui fait partie d'une demande (ASKED : le prompt, la
   // taille, la durée…) n'est pas sur cette page, et reste dans le workflow tel qu'il est écrit.
   /** « ? » at the end of a line: its help under the pointer and on the focus (help-tips.mjs). */
@@ -989,7 +989,7 @@ export function setupNativeWorkflows(options) {
   /**
    * A file of the model on its line: its name, the file it is made with, « Localiser », « Détecter »
    * and its « ? ». A component the family can do without has its switch before the « ? ».
-   * (0.6.102) A file is never left to Moodix AI: a workflow saved so shows the file it is made with
+   * (0.6.102) A file is never left to Axolithe: a workflow saved so shows the file it is made with
    * (its default, else the first allowed), and « Enregistrer » keeps that one.
    */
   function fileLine(role, policy, { optional = false, present = true, name = componentLabel(role) } = {}) {
@@ -1036,7 +1036,7 @@ export function setupNativeWorkflows(options) {
   }
   /**
    * The value of a setting at the right of its line: a switch, a list or a field. `base`: the value
-   * Moodix gives it; when the user's differs, « Valeur de base : 9 » stands before it, and takes it
+   * Axolithe gives it; when the user's differs, « Valeur de base : 9 » stands before it, and takes it
    * again at a click. `get` refuses what is no value, `peek` never does.
    */
   function valueControl({
@@ -1124,9 +1124,9 @@ export function setupNativeWorkflows(options) {
       'set-base',
     );
     back.append(icon('undo'), node('span', '', 'Valeur de base : ' + shownValue(base ?? '')));
-    back.title = 'Reprendre la valeur de Moodix';
+    back.title = 'Reprendre la valeur d’Axolithe';
     // Before the value: what it is (« Intensité »), then why it is not the user's to change (the only
-    // one the model takes) or, changed, the value of Moodix to take again.
+    // one the model takes) or, changed, the value of Axolithe to take again.
     if (lead) side.append(node('span', 'set-reason', lead));
     if (held) {
       side.append(node('span', 'set-reason sr-only', held));
@@ -1161,7 +1161,7 @@ export function setupNativeWorkflows(options) {
       },
     };
   }
-  /** What Moodix ships of the open workflow: its own values when the user changed nothing of it. */
+  /** What Axolithe ships of the open workflow: its own values when the user changed nothing of it. */
   const baseOf = () => draft.base ?? (draft.builtin && !draft.customized ? opened : null);
   const baseValue = policy => (policy?.policy === 'fixed' ? policy.value : policy?.default);
   /**
@@ -1297,7 +1297,7 @@ export function setupNativeWorkflows(options) {
           icon('undo'),
           node('span', '', `Valeur de base : ${of(base, stage, 'width')} × ${of(base, stage, 'height')}`),
         );
-        back.title = 'Reprendre la valeur de Moodix';
+        back.title = 'Reprendre la valeur d’Axolithe';
         if (of(base, stage, 'width') !== undefined) side.append(back);
         side.append(controls[0].control, node('span', 'set-times', '×'), controls[1].control);
         for (const control of controls)
@@ -1395,9 +1395,9 @@ export function setupNativeWorkflows(options) {
     $('native-lora-note').hidden = !$('native-lora-note').textContent;
   }
   /**
-   * The LoRA the subject references of the model depend on (moodix-models/workflows/travail.rs):
-   * the first one left to Moodix AI, in a model that takes such references. It is on exactly when
-   * one of them is given, seen by neither the user nor Moodix AI: a file of the model, on a line
+   * The LoRA the subject references of the model depend on (axolithe-models/workflows/travail.rs):
+   * the first one left to Axolithe, in a model that takes such references. It is on exactly when
+   * one of them is given, seen by neither the user nor Axolithe: a file of the model, on a line
    * among its files.
    */
   function boundLora(loras) {
@@ -1413,8 +1413,8 @@ export function setupNativeWorkflows(options) {
     loraCount();
   }
   /**
-   * A LoRA on its line: its file, its strength, when it is on, and what removes it. « Au choix de
-   * Moodix AI » : il l'active quand la demande s'y prête, d'après ce qu'on lui en dit (la ligne du
+   * A LoRA on its line: its file, its strength, when it is on, and what removes it. « Au choix 
+   * d'Axolithe » : il l'active quand la demande s'y prête, d'après ce qu'on lui en dit (la ligne du
    * dessous). Its strength is a setting: the user's alone.
    */
   function addLora(lora, bound = false) {
@@ -1445,7 +1445,7 @@ export function setupNativeWorkflows(options) {
         'native-lora-enabled-' + lora.id,
         [
           ['fixed', 'Toujours actif'],
-          ['model', 'Au choix de Moodix AI'],
+          ['model', 'Au choix d’Axolithe'],
           ['off', 'Désactivé'],
         ],
         was,
@@ -1476,7 +1476,7 @@ export function setupNativeWorkflows(options) {
                   ? { policy: 'off' }
                   : enabled.value === 'fixed'
                     ? { policy: 'fixed', value: true }
-                    : // Off until Moodix AI turns it on for a request it fits.
+                    : // Off until Axolithe turns it on for a request it fits.
                       { policy: 'model', default: false },
             strength:
               lora.strength.policy === 'fixed' && lora.strength.value === value
@@ -1496,7 +1496,7 @@ export function setupNativeWorkflows(options) {
         'icon-button set-remove',
       );
     enabled.setAttribute('aria-label', 'Activation du LoRA');
-    description.placeholder = 'Ce qu’il apporte (style, effet) : Moodix AI s’en sert pour savoir quand l’activer';
+    description.placeholder = 'Ce qu’il apporte (style, effet) : Axolithe s’en sert pour savoir quand l’activer';
     description.maxLength = 1000;
     description.setAttribute('aria-label', 'Ce que le LoRA apporte');
     remove.append(icon('close'));
@@ -1505,7 +1505,7 @@ export function setupNativeWorkflows(options) {
     line.append(picker.field, picker.browse, strength.side, enabled, remove, picker.control, picker.list);
     told.append(description);
     const sync = () => {
-      // What it brings is said to Moodix AI only: asked for when the choice is its own.
+      // What it brings is said to Axolithe only: asked for when the choice is its own.
       told.hidden = enabled.value !== 'model';
       unavailable(strength.control, enabled.value === 'off');
     };
@@ -1531,7 +1531,7 @@ export function setupNativeWorkflows(options) {
     for (const [name, control] of Object.entries(parameterControls))
       control.setWarning(settingWarning(manifest, state, name));
   }
-  /** « Remettre les valeurs de base »: greyed while every value is the one Moodix gives. */
+  /** « Remettre les valeurs de base »: greyed while every value is the one Axolithe gives. */
   function syncReset() {
     const reset = $('native-workflow-reset');
     if (!reset || rendering) return;
@@ -1539,9 +1539,9 @@ export function setupNativeWorkflows(options) {
     reset.hidden = !baseOf();
     reset.dataset.unavailable = String(!any);
     reset.disabled = busy || working || !any;
-    reset.title = any ? 'Chaque réglage reprend la valeur de Moodix.' : 'Chaque réglage est à sa valeur de base.';
+    reset.title = any ? 'Chaque réglage reprend la valeur d’Axolithe.' : 'Chaque réglage est à sa valeur de base.';
   }
-  /** What the model is offered for, in the sentence under « Proposé à Moodix AI ». */
+  /** What the model is offered for, in the sentence under « Proposé à Axolithe ». */
   function offerText() {
     const tasks = familyOf(draft.pipeline)?.tasks ?? [],
       video = draft.mediaType === 'video',
@@ -1552,19 +1552,19 @@ export function setupNativeWorkflows(options) {
           : tasks.includes('upscale')
             ? `d’agrandir ${video ? 'une vidéo' : 'une image'}`
             : ({ video: 'une vidéo', audio: 'un son' }[draft.mediaType] ?? 'une image');
-    return `Moodix AI peut choisir ${shownName || 'ce modèle'} quand vous lui demandez ${asked}.`;
+    return `Axolithe peut choisir ${shownName || 'ce modèle'} quand vous lui demandez ${asked}.`;
   }
   /**
-   * What Moodix AI then chooses of a request, as the workflow leaves it to it (what is part of a
+   * What Axolithe then chooses of a request, as the workflow leaves it to it (what is part of a
    * request, ASKED, with the policy « model »): « Il écrit le prompt et choisit la taille et le
    * débruitage ; les réglages plus bas restent les vôtres. » (19/11: « le débruitage, la résolution,
-   * le temps doivent encore être choisis par Moodix ».) '' when it chooses nothing of it.
+   * le temps doivent encore être choisis par Axolithe ».) '' when it chooses nothing of it.
    */
   function chosenText() {
     const left = name => draft.parameters[name]?.policy === 'model',
       creates = (familyOf(draft.pipeline)?.tasks ?? []).includes('create_video'),
       chosen = [
-        // The size of an image is its own; of a video, Moodix AI chooses the format.
+        // The size of an image is its own; of a video, Axolithe chooses the format.
         left('width') && left('height') ? 'la taille' : draft.mediaType === 'video' && creates ? 'le format' : '',
         left('frames') || left('seconds') ? 'la durée' : '',
         left('stage') ? 'la version (brouillon ou finale)' : '',
@@ -1639,7 +1639,7 @@ export function setupNativeWorkflows(options) {
     for (const [name, policy] of Object.entries(draft.parameters)) {
       const spec = manifest?.parameters?.[name] ?? {},
         kept = () => readParameters.push([name, () => policy]);
-      // Written at each creation, by Moodix AI or in the Studio: a fixed prompt was refused at each
+      // Written at each creation, by Axolithe or in the Studio: a fixed prompt was refused at each
       // one, and leaves with the first change saved (commit).
       if (name === 'prompt') {
         readParameters.push([name, () => (policy.policy === 'model' ? policy : { policy: 'model', type: 'string' })]);
@@ -1939,7 +1939,7 @@ export function setupNativeWorkflows(options) {
       if (text === baseline && draft.parameters.prompt?.policy === 'fixed')
         record.parameters.prompt = structuredClone(draft.parameters.prompt);
       if (!record.description)
-        throw Error('Dites en une phrase pour quoi Moodix AI choisit ce modèle (« Il le choisit pour »).');
+        throw Error('Dites en une phrase pour quoi Axolithe choisit ce modèle (« Il le choisit pour »).');
       for (const [role, policy] of Object.entries(record.components))
         if (!policy.asset)
           throw Error(
@@ -2138,8 +2138,8 @@ export function setupNativeWorkflows(options) {
         importStatus(failure.message, true);
       }
     };
-  // « Rétablir » (« Remettre les valeurs de base » until 0.6.783): every line takes the value of Moodix again, saved
-  // at once like any change (saved so, a model the user changed nothing else of is Moodix's again, and follows its
+  // « Rétablir » (« Remettre les valeurs de base » until 0.6.783): every line takes the value of Axolithe again, saved
+  // at once like any change (saved so, a model the user changed nothing else of is Axolithe's again, and follows its
   // updates: NativeWorkflowCatalog.save).
   $('native-workflow-reset').onclick = () => {
     for (const line of valueLines) line.toBase();

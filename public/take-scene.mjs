@@ -29,7 +29,7 @@ const AROUND = STACK.above + STACK.fil + STACK.toBox + STACK.toBar + STACK.bar +
 const LEAST = 0.35;
 
 /**
- * Where everything is for a room of `width` × `height` (the window of Moodix under its bar), in pixels of that room.
+ * Where everything is for a room of `width` × `height` (the window of Axolithe under its bar), in pixels of that room.
  * The box keeps its ratio and its place; it is never larger than in the maquette, and smaller when the room is: in
  * height, what remains once the fil, the bar and the opinion have theirs; in width, the box and the panel beside it
  * (the panel keeps its 368 px), with 16 px at each edge. The neighbours are cut by the edges of the window. The texts

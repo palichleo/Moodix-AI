@@ -1,0 +1,42 @@
+[package]
+name = "axolithe-create"
+description = "Axolithe, la création : réglages, propositions, séries, reprises, créations cloud."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axolithe-core.workspace = true
+# Le catalogue des outils (le workflow d'un appel), la table des modèles et le directeur.
+axolithe-agent.workspace = true
+axolithe-engines.workspace = true
+# L’ordinateur retenu éveillé pendant une création.
+axolithe-machine.workspace = true
+axolithe-media.workspace = true
+axolithe-models.workspace = true
+axolithe-net.workspace = true
+axolithe-store.workspace = true
+
+base64.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+jiff.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# La création : ses minuteurs, sa progression lue en route, l'identifiant de chaque proposition et de chaque prise.
+tokio.workspace = true
+tracing.workspace = true
+# Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo, l'identifiant d'un modèle cloud).
+unicode-normalization.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axolithe-essais.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

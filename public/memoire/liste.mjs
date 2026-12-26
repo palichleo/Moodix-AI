@@ -1,5 +1,5 @@
 /**
- * La page « Moodix AI / Mémoire » : « Partout », puis chaque projet ; sous chaque souvenir, sa conversation et sa date ;
+ * La page « Axolithe / Mémoire » : « Partout », puis chaque projet ; sous chaque souvenir, sa conversation et sa date ;
  * « … » le corrige, le déplace ou l'oublie ; en bas, « Tout oublier ». Un souvenir oublié ici reste barré, avec
  * « Remettre », tant que la page est ouverte.
  */

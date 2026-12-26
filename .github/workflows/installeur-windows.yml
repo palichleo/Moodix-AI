@@ -1,8 +1,8 @@
-# Une balise v0.7.N essaie Moodix et fabrique l'installeur en même temps, sur deux machines, essaie l'installeur comme chez
+# Une balise v0.7.N essaie Axolithe et fabrique l'installeur en même temps, sur deux machines, essaie l'installeur comme chez
 # quelqu'un, et publie la version : elle devient la principale.
 # Si une étape échoue, rien n'est publié. Les copies installées, elles, attendent la signature (rust/outils/CLES.md).
 # « Run workflow », à la main : la répétition. Tout se fabrique et s'essaie de la même façon, rien n'est publié.
-name: Publier Moodix pour Windows
+name: Publier Axolithe pour Windows
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
   fabriquer:
     runs-on: windows-latest
     env:
-      MOODIX_COFFRE: memoire
+      AXOLITHE_COFFRE: memoire
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -41,7 +41,7 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: node rust/outils/fabriquer.mjs --version $env:VERSION
       - name: Essayer l'installeur fini
-        run: node rust/outils/verifier-installeur.mjs rust/target/paquet/Installer-Moodix-$env:VERSION-windows-x86_64.exe $env:VERSION
+        run: node rust/outils/verifier-installeur.mjs rust/target/paquet/Installer-Axolithe-$env:VERSION-windows-x86_64.exe $env:VERSION
       - name: Écrire la page de la version
         run: node rust/outils/publier.mjs notes "$VERSION" > rust/target/paquet/notes.md
         shell: bash
@@ -50,8 +50,8 @@ jobs:
           name: installeur
           # L'installeur pour les gens ; le paquet pour les copies installées, qui se mettent à jour avec lui.
           path: |
-            rust/target/paquet/Installer-Moodix-${{ env.VERSION }}-windows-x86_64.exe
-            rust/target/paquet/moodix-${{ env.VERSION }}-windows-x86_64.zip
+            rust/target/paquet/Installer-Axolithe-${{ env.VERSION }}-windows-x86_64.exe
+            rust/target/paquet/axolithe-${{ env.VERSION }}-windows-x86_64.zip
             rust/target/paquet/notes.md
           if-no-files-found: error
 
@@ -70,6 +70,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --latest --title "Moodix ${GITHUB_REF_NAME#v}" --notes-file notes.md \
-            "Installer-Moodix-${GITHUB_REF_NAME#v}-windows-x86_64.exe" \
-            "moodix-${GITHUB_REF_NAME#v}-windows-x86_64.zip"
+            --latest --title "Axolithe ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            "Installer-Axolithe-${GITHUB_REF_NAME#v}-windows-x86_64.exe" \
+            "axolithe-${GITHUB_REF_NAME#v}-windows-x86_64.zip"

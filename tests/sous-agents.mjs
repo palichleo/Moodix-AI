@@ -1,5 +1,5 @@
 /**
- * Les sous-agents de Moodix : leur ligne dans la réponse puis dans sa trace (public/chat/sous-agents.mjs), leur
+ * Les sous-agents d'Axolithe : leur ligne dans la réponse puis dans sa trace (public/chat/sous-agents.mjs), leur
  * conversation dans l'onglet de la principale (public/chat/vue-sous-agent.mjs), le fil qui les annonce (public/tours.mjs).
  */
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ import { reprendreLeTour } from '../public/tours.mjs';
 import { attendre, poserPage } from './fixtures/page.mjs';
 
 const element = (balise, classe = '', texte = '') => Object.assign(document.createElement(balise), { className: classe, textContent: texte });
-/** Une réponse de Moodix comme app.js la donne : `placer` pose une ligne là où elle en est. */
+/** Une réponse d'Axolithe comme app.js la donne : `placer` pose une ligne là où elle en est. */
 function reponse() {
   const article = element('article', 'message assistant'),
     delegues = [];
@@ -226,7 +226,7 @@ test('ce qu’un sous-agent écrit en route se lit sous sa ligne ; la réponse f
   annonce(registre, vue, 'a2', 'c2', 'Suite');
   const premier = ecrit('Grille', 'c1', 'Je la virtualise.'),
     second = ecrit('Grille', 'c1', 'C’est fait.');
-  assert.equal(premier.getAttribute('aria-label'), 'Grille, à Moodix');
+  assert.equal(premier.getAttribute('aria-label'), 'Grille, à Axolithe');
   assert.equal(premier.querySelector('.texte').textContent, 'Je la virtualise.');
   // Sous la sienne, dans l'ordre, pas sous celle d'un autre.
   assert.deepEqual(vue.article.children, [lignes(vue.article)[0], premier, second, lignes(vue.article)[1]]);
@@ -314,7 +314,7 @@ function laVue(t, { messages = [], vivant = null, api = async () => ({ json: asy
   panneau.append(zone);
   zone.append(principal, racine);
   const saisie = { prompt: element('textarea'), modele: element('button'), joindre: element('button'), arret: element('button'), envoi: element('button'), vides: [], vider: texte => saisie.vides.push(texte) };
-  saisie.prompt.placeholder = 'Écrivez à Moodix…';
+  saisie.prompt.placeholder = 'Écrivez à Axolithe…';
   saisie.joindre.dataset.tip = 'Joindre une image';
   const dits = [],
     suivis = [],
@@ -373,9 +373,9 @@ test('sa conversation s’ouvre à la place de la principale, sous une barre qui
   assert.deepEqual([v.saisie.joindre.disabled, v.saisie.joindre.dataset.tip], [true, TEXTE_SEUL]);
   await attendre();
   await attendre();
-  // Ce que Moodix lui a demandé, sa réponse à son nom avec sa trace, votre message ; puis son tour, suivi en direct.
+  // Ce qu'Axolithe lui a demandé, sa réponse à son nom avec sa trace, votre message ; puis son tour, suivi en direct.
   const [consigne, sienne, votre] = fil.children;
-  assert.deepEqual([consigne.querySelector('.consigne-de').textContent, consigne.querySelector('.texte').textContent], ['Moodix lui a demandé', 'Vérifie les exports.']);
+  assert.deepEqual([consigne.querySelector('.consigne-de').textContent, consigne.querySelector('.texte').textContent], ['Axolithe lui a demandé', 'Vérifie les exports.']);
   assert.deepEqual([sienne.className, sienne.textContent, votre.textContent], ['message assistant', 'Je lance les tests.', 'Ajoute aussi AVIF.']);
   assert.deepEqual(v.traces.map(garde => garde.etapes.length), [1]);
   // Votre message est le dernier : la suite commence une réponse neuve.
@@ -386,7 +386,7 @@ test('sa conversation s’ouvre à la place de la principale, sous une barre qui
   assert.deepEqual([empeche, v.vue.ouverte(), v.racine.hidden, barre.hidden, v.principal.hidden, v.zone.scrollTop], [true, false, true, true, false, 840]);
   // Le suivi cesse sans l'arrêter ; la saisie est rendue telle qu'elle était.
   assert.deepEqual([v.panneau.dataset.vue, v.suivis[0].quitter.aborted], [undefined, true]);
-  assert.deepEqual([v.saisie.prompt.placeholder, v.saisie.joindre.dataset.tip], ['Écrivez à Moodix…', 'Joindre une image']);
+  assert.deepEqual([v.saisie.prompt.placeholder, v.saisie.joindre.dataset.tip], ['Écrivez à Axolithe…', 'Joindre une image']);
   assert.equal(v.vue.touche({ key: 'Escape', preventDefault() {} }), false, 'fermée : Échap ne la concerne plus');
 });
 
@@ -426,7 +426,7 @@ test('écrire à un sous-agent : il travaille, le message attend ; il a fini, la
   assert.deepEqual([v.saisie.vides, v.enAttente.map(arrivee => arrivee.id)], [['Ajoute AVIF.'], ['m1']]);
   fini = true;
   assert.equal(await v.vue.envoyer('Et WebP ?'), true);
-  assert.deepEqual(v.dits, ['Ce sous-agent a fini. Écrivez à la conversation principale : Moodix AI peut le reprendre.']);
+  assert.deepEqual(v.dits, ['Ce sous-agent a fini. Écrivez à la conversation principale : Axolithe peut le reprendre.']);
   assert.deepEqual(v.saisie.vides, ['Ajoute AVIF.']);
 });
 

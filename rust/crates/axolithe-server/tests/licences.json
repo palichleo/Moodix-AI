@@ -1,0 +1,248 @@
+{
+  "2c7e9a41-5b3d-4f8a-a1c6-7d0e3b9f2a58": [
+    {
+      "name": "BSD-3-Clause",
+      "url": "https://spdx.org/licenses/BSD-3-Clause.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "VAE FLUX.2 de Black Forest Labs, publié sous Apache-2.0 ; ce fichier, reconditionné par Comfy-Org, ne porte pas d’étiquette de licence propre.",
+      "restricted": false
+    }
+  ],
+  "5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85": [
+    {
+      "name": "BSD-3-Clause",
+      "url": "https://spdx.org/licenses/BSD-3-Clause.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "84390db5-e4b9-413c-9352-bbac225fe79c": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "8a2e5baf-0c02-4077-b36c-482b4e54bb13": [
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "9f3c6a2e-4d1b-4e8f-8c7a-3b5d0e2f6a19": [
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "a7601a5d-e43b-4f4e-8871-2d9dc7138bd9": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "ae5dafa6-568a-4524-9e00-0d44cc0e38ca": [
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "c4a7d2e9-3f61-4b8a-9e25-7d1c0f6b3a94": [
+    {
+      "name": "SAM License",
+      "url": "https://huggingface.co/Comfy-Org/sam3.1/blob/main/LICENSE",
+      "limits": "Licence de Meta. Redistribution sous la même licence, avec sa copie. Aucun usage militaire, nucléaire ou pour des armes.",
+      "restricted": true
+    },
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "Kijai/WanVideo_comfy ne déclare pas de licence propre ; ses fichiers sont des conversions de fichiers sous Apache-2.0.",
+      "restricted": false
+    },
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "Licence d’openai/CLIP ; la page du modèle de ce tokenizer ne déclare pas de licence.",
+      "restricted": false
+    }
+  ],
+  "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f": [
+    {
+      "name": "MiniMax H3 Community License Agreement",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
+      "limits": "Non licencié dans l’Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis, pour le modèle comme pour ses sorties. Ailleurs : autorisation à demander à partir de 20 millions de dollars de chiffre d’affaires annuel, « MiniMax H3 » affiché dans un produit commercial, fichier NOTICE joint à toute copie.",
+      "restricted": true
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "e33b1ff7-519a-4678-83ff-db6ae4b0459e": [
+    {
+      "name": "LTX-2.x Community License Agreement",
+      "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x",
+      "limits": "Licence payante à partir de 10 millions de dollars de chiffre d’affaires annuel, sociétés liées comprises. Pas dans un produit ou un service en concurrence directe avec ceux de Lightricks, ou fait pour les remplacer, sans une licence à part. Les sorties publiées doivent être signalées comme créées par une machine ; le filigrane et les marques de provenance ne se retirent pas, sous peine de retrait de la licence.",
+      "restricted": true
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://huggingface.co/Cseti/LTX2.3-22B_IC-LoRA-CrossView-Warp_v2/blob/17a34a4664586131340d68f73c4aa3152ed27efc/ATTRIBUTION.md",
+      "limits": "IC-LoRA de Cseti (Apache-2.0, son attribution est à garder avec lui). Il ne sert qu’avec le modèle LTX 2.5, sous sa propre licence.",
+      "restricted": false
+    },
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "MoGe-2 de Microsoft (MIT), reconditionné par Comfy-Org ; son encodeur, DINOv2 de Meta, est sous Apache-2.0.",
+      "restricted": false
+    }
+  ],
+  "eaec4e2f-0649-4e56-9bd9-809dc9390452": [
+    {
+      "name": "LTX-2.x Community License Agreement",
+      "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x",
+      "limits": "Licence payante à partir de 10 millions de dollars de chiffre d’affaires annuel, sociétés liées comprises. Pas dans un produit ou un service en concurrence directe avec ceux de Lightricks, ou fait pour les remplacer, sans une licence à part. Les sorties publiées doivent être signalées comme créées par une machine ; le filigrane et les marques de provenance ne se retirent pas, sous peine de retrait de la licence.",
+      "restricted": true
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "LoRA des sujets (Multiple Subject Reference V1) de LiconStudio. Il ne sert qu’avec le modèle LTX 2.5, sous sa propre licence.",
+      "restricted": false
+    }
+  ],
+  "ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94": [
+    {
+      "name": "MiniMax H3 Community License Agreement",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
+      "limits": "Non licencié dans l’Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis, pour le modèle comme pour ses sorties. Ailleurs : autorisation à demander à partir de 20 millions de dollars de chiffre d’affaires annuel, « MiniMax H3 » affiché dans un produit commercial, fichier NOTICE joint à toute copie.",
+      "restricted": true
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "f70c4029-0bb2-4eee-98f4-305204229fe1": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "obsxrver/ComfyUI-Native-INT8_ConvRot ne déclare pas de licence propre ; ses fichiers sont des conversions de Wan 2.2 (Wan-AI/Wan2.2-I2V-A14B, Apache-2.0).",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "Kijai/WanVideo_comfy ne déclare pas de licence propre ; ses fichiers sont des conversions de fichiers sous Apache-2.0.",
+      "restricted": false
+    }
+  ],
+  "f9daa76d-243b-4f8e-bb78-18dbc02bf8e2": [
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "Fichier de Comfy-Org (Apache-2.0), repaquetage de Wan 2.2 Fun Camera (alibaba-pai/Wan2.2-Fun-A14B-Control-Camera, Apache-2.0) ; il est converti sur cet ordinateur dans le format du moteur d’Axolithe.",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "Kijai/WanVideo_comfy ne déclare pas de licence propre ; ses fichiers sont des conversions de fichiers sous Apache-2.0.",
+      "restricted": false
+    }
+  ],
+  "feb5b46b-f723-48e0-9aaa-9f1873922afc": [
+    {
+      "name": "DINOv3 License",
+      "url": "https://ai.meta.com/resources/models-and-libraries/dinov3-license/",
+      "limits": "Usage commercial permis. Interdit pour un usage militaire, de guerre ou d’armement, et en violation des contrôles à l’exportation ou des sanctions. Une copie de la licence accompagne le modèle s’il est redistribué.",
+      "restricted": true
+    },
+    {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html",
+      "limits": "",
+      "restricted": false
+    }
+  ],
+  "fefb88eb-8311-4409-b636-6efbb42e952c": [
+    {
+      "name": "Krea 2 Community License Agreement v.1",
+      "url": "https://huggingface.co/Comfy-Org/Krea-2/blob/main/LICENSE.pdf",
+      "limits": "Usage commercial du modèle et de ses sorties seulement sous 1 million de dollars de chiffre d’affaires annuel total. Filtres de contenu exigés. Krea peut mettre fin à la licence avec 30 jours de préavis.",
+      "restricted": true
+    },
+    {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html",
+      "limits": "",
+      "restricted": false
+    }
+  ]
+}

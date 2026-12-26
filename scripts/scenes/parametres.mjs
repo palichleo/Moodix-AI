@@ -8,7 +8,7 @@ const ouvrir = async (a, onglet) => {
 };
 
 export default {
-  'p-moodix': a => ouvrir(a, 'ai'),
+  'p-axolithe': a => ouvrir(a, 'ai'),
   'p-creation': a => ouvrir(a, 'workflows'),
   'p-cloud': a => ouvrir(a, 'cloud'),
   'p-interface': a => ouvrir(a, 'interface'),

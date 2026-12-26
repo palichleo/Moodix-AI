@@ -368,7 +368,7 @@ def config(header):
         raise ValueError('Modèle MOSS Image de forme inattendue.')
     if shape('video_embedder.weight') != [dim, channels]:
         # An adapter of control (colour, depth) widens the entry of the model: not read here.
-        raise ValueError('Ce modèle MOSS Image attend des cartes de contrôle, que Moodix ne lit pas.')
+        raise ValueError('Ce modèle MOSS Image attend des cartes de contrôle, qu'Axolithe ne lit pas.')
     return (
         dict(
             dim=dim,

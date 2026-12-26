@@ -1,13 +1,13 @@
 /*
- * La base de ce qui est refait. « .neuf » sur la racine d'un endroit : tout ce qu'il contient oublie moodix.css d'un
+ * La base de ce qui est refait. « .neuf » sur la racine d'un endroit : tout ce qu'il contient oublie axolithe.css d'un
  * coup, et repart de zéro (le navigateur nu, puis les règles ci-dessous, puis les composants, puis le lieu).
  * « .ancien » sur un bloc, dans un endroit neuf : lui et ce qu'il contient n'oublient rien (la fiche d'un personnage).
  */
 @scope (.neuf) to (.ancien) {
   /* (Tout en « :where », et « button:scope » à côté de « button » : une pièce est elle-même « .neuf », dans un endroit
      « .neuf ». Sans le nommer, la racine d'un « @scope » n'est pas prise par ses règles.) */
-  /* Seulement ce que moodix.css ou un attribut habille : posé sur chaque élément, « all: revert » prenait la moitié du temps
-     de style de toute la page. Une règle de plus sur un élément nu dans moodix.css : son nom vient ici. */
+  /* Seulement ce qu'axolithe.css ou un attribut habille : posé sur chaque élément, « all: revert » prenait la moitié du temps
+     de style de toute la page. Une règle de plus sur un élément nu dans axolithe.css : son nom vient ici. */
   :where(button),
   :where(button:scope),
   :where(input),

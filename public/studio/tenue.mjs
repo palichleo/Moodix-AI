@@ -22,7 +22,7 @@ export function tenue(studio) {
   /**
    * (0.6.175) Why a take of the Bobine cannot be created now, in the user's words; '' when it can. What
    * `generate` refuses: a creation under way here (the Studio's own, a take of the Chat it follows) or
-   * just over, a work it holds in another conversation, what the page says (`blocked`: Moodix
+   * just over, a work it holds in another conversation, what the page says (`blocked`: Axolithe
    * answering, an operation), and what greys « Générer » (`elsewhere`). Never the Bobine's own take
    * being made: it says that one itself.
    */
@@ -49,7 +49,7 @@ export function tenue(studio) {
     etat.heldIn = null;
     if (left) studio.conversationChanged();
   }
-  // A proposal of Moodix AI is answered from its own mode: the others still work by hand.
+  // A proposal of Axolithe is answered from its own mode: the others still work by hand.
   const answering = () => Boolean(etat.proposal && etat.proposal.mode === etat.mode && !etat.working);
   /** (Merged with 0.6.480) Why a request is not made, its model not on this computer (any more): its tile says it. */
   // (0.6.503) Its files all here, the engine of a new installation alone to fetch (engineOnly): what it lacks, as

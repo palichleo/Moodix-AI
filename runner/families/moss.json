@@ -112,7 +112,7 @@
       "type": "string",
       "choices": ["pytorch", "comfy_kitchen"],
       "note": "Attention dense : comfy_kitchen calcule en INT8 (plus rapide, à peine différent), pytorch exactement.",
-      "unused": "Sans effet : le moteur de Moodix prend l’attention que le fichier du modèle demande (ce réglage servait à ComfyUI)."
+      "unused": "Sans effet : le moteur d’Axolithe prend l’attention que le fichier du modèle demande (ce réglage servait à ComfyUI)."
     }
   },
   "requiredParameters": ["prompt", "seed", "width", "height", "steps", "cfg"],

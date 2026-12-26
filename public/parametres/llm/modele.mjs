@@ -15,10 +15,10 @@ export const sameMemory = (one, other) => {
   return whole(one) === whole(other);
 };
 
-export function modelesLocaux(moodix) {
-  const { $, state, node, api } = moodix;
+export function modelesLocaux(axolithe) {
+  const { $, state, node, api } = axolithe;
   /**
-   * (0.6.657) The page of a LLM (Paramètres › Moodix AI › ⚙ of its line): its name and its files (`modelDraft`, what is
+   * (0.6.657) The page of a LLM (Paramètres › Axolithe › ⚙ of its line): its name and its files (`modelDraft`, what is
    * in hand of them), its memory and its computing (its own, `state.llmDrafts`). The round of a line chooses the LLM of
    * the chat (the hidden select keeps the choice): opening the page of another changes nothing of it. (0.6.800) All of
    * it keeps itself (the parts « llm » and « llm-memory » of the settings): a round at once, a field once it is left.
@@ -122,9 +122,9 @@ export function modelesLocaux(moodix) {
       $('llm-home-open').setAttribute('aria-disabled', String(!there));
       $('llm-home-open').title = there
         ? 'Ouvrir le dossier des LLM : ' + home
-        : 'Le dossier des LLM n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
+        : 'Le dossier des LLM n’existe pas encore : il se crée au premier LLM qu’Axolithe télécharge.';
     }
-    moodix.renderLLMList();
+    axolithe.renderLLMList();
   }
   /** The round of « Vos LLM » is on another LLM than the one config.json runs. */
   function llmChoiceChanged() {

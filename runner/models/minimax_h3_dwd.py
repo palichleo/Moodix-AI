@@ -140,18 +140,18 @@ def validate(header, store=None):
     ours = [key for key in header if key.startswith(HEAD)]
     if any(key.startswith(LINEAR_HEAD) for key in header):
         raise ValueError(
-            'La tête DWD de cet adaptateur est une tête linéaire (« dwd_linear_head ») : Moodix ne lit que celle '
+            'La tête DWD de cet adaptateur est une tête linéaire (« dwd_linear_head ») : Axolithe ne lit que celle '
             'de pi H3, « dwd_pixel_refiner ».'
         )
     if not ours:
         raise ValueError(
-            'Cet adaptateur pi H3 n’a pas de tête DWD : Moodix ne lit que les adaptateurs qui en ont une '
+            'Cet adaptateur pi H3 n’a pas de tête DWD : Axolithe ne lit que les adaptateurs qui en ont une '
             '(« pi_h3_4step_dwd_adapter… »), pas ceux qui laissent l’image au décodeur vidéo '
             '(« pi_h3_4step_adapter… »).'
         )
 
     def wrong(why):
-        return ValueError('La tête DWD de cet adaptateur n’est pas celle de pi H3 que Moodix sait lire : ' + why + '.')
+        return ValueError('La tête DWD de cet adaptateur n’est pas celle de pi H3 qu’Axolithe sait lire : ' + why + '.')
 
     wanted = expected()
     extra = sorted(set(ours) - set(wanted))

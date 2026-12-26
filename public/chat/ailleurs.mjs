@@ -1,14 +1,14 @@
 /**
- * Moodix AI ailleurs que dans le Chat : la boule et le petit chat, sur le Studio, les Archives, une prise ou les Paramètres ; et ce
+ * Axolithe ailleurs que dans le Chat : la boule et le petit chat, sur le Studio, les Archives, une prise ou les Paramètres ; et ce
  * que l'utilisateur regarde, dont la saisie parle.
  */
 import { pinChat } from './fil/ecrire.mjs';
 import { icone } from '../composants/noeud.mjs';
 import { DONE_MS, lookedBubble, lookedOnScreen, lookedSent, lookedWords, markTakes, numeroIci, pillView, sameLook, takeMark } from '../conversation-corner.mjs';
 
-export function moodixAilleurs(moodix) {
-  const { $, state, mediaDialog, node, icon, busyHere, turnOf, updateControls } = moodix;
-  /** Ce qui couvre la page, Chat compris : une prise ouverte, les Paramètres. Moodix AI est alors dans la boule. */
+export function axolitheAilleurs(axolithe) {
+  const { $, state, mediaDialog, node, icon, busyHere, turnOf, updateControls } = axolithe;
+  /** Ce qui couvre la page, Chat compris : une prise ouverte, les Paramètres. Axolithe est alors dans la boule. */
   const couverte = () => $('original-dialog').open || $('settings').open;
   /** Le petit chat s'ouvre sur le Studio, les Archives, une prise ou les Paramètres, sur ses dernières lignes. */
   function openChat() {
@@ -23,13 +23,13 @@ export function moodixAilleurs(moodix) {
     if (document.body.dataset.chat !== 'open') return Promise.resolve();
     delete document.body.dataset.chat;
     state.corner?.opened(false);
-    if (refocus) moodix.petit.boule.focus({ preventScroll: true });
+    if (refocus) axolithe.petit.boule.focus({ preventScroll: true });
     return Promise.resolve();
   }
   let done = null,
     seenFailure = '';
   /** Sa tête : « Projet / Conversation » de l'onglet ouvert. */
-  const sayHead = () => moodix.petit.titre($('thread-project-name').textContent, $('conversation-title').textContent);
+  const sayHead = () => axolithe.petit.titre($('thread-project-name').textContent, $('conversation-title').textContent);
   /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
   function sayPill() {
     // (0.6.811) The page changed, perhaps: what was looked at is on the screen or no longer, in the Chat too.
@@ -40,12 +40,12 @@ export function moodixAilleurs(moodix) {
     if (invite() !== invited) sayInput();
     // Dans le Chat, seulement par-dessus lui (une prise, les Paramètres).
     if (state.view === 'chat' && !couverte()) return;
-    moodix.petit.dire(
+    axolithe.petit.dire(
       pillView({
         title: $('conversation-title')?.textContent || '',
         // (21/12) Celle de cette conversation (busyHere), pas la réponse d'une autre.
         answering: busyHere(),
-        step: turnOf(state.conversationId)?.waitingForModel ? 'Le modèle se charge…' : 'Moodix AI répond',
+        step: turnOf(state.conversationId)?.waitingForModel ? 'Le modèle se charge…' : 'Axolithe répond',
         asks: state.demandes?.enCours()?.bloc.nom ?? '',
         activity: state.studio?.activity?.() ?? {},
         done,
@@ -53,7 +53,7 @@ export function moodixAilleurs(moodix) {
       }),
     );
     // While it works, or for its second of colours: said again a few times a second, until it rests.
-    if (['working', 'done'].includes(moodix.petit.boule.dataset.state) && !pillTimer)
+    if (['working', 'done'].includes(axolithe.petit.boule.dataset.state) && !pillTimer)
       pillTimer = setTimeout(() => {
         pillTimer = null;
         sayPill();
@@ -75,7 +75,7 @@ export function moodixAilleurs(moodix) {
   let looked = null,
     lookedShown = false;
   // (0.6.841) The window of a media shows it: on the screen wherever it was opened (the Studio, the Chat).
-  const windowShows = look => !look.todo && Boolean(look.id) && moodix.assetsUI.shownTake()?.record?.id === look.id;
+  const windowShows = look => !look.todo && Boolean(look.id) && axolithe.assetsUI.shownTake()?.record?.id === look.id;
   const lookedOn = () =>
     lookedOnScreen(looked, state.view, look => state.studio?.showsLook?.(look), windowShows);
   /**
@@ -144,10 +144,10 @@ export function moodixAilleurs(moodix) {
     return frame;
   }
   const inputLook = node('span', 'conv-look');
-  /** (22/12, maquette) Moodix attend une réponse de l'utilisateur : la saisie dit qu'elle en est une autre. */
+  /** (22/12, maquette) Axolithe attend une réponse de l'utilisateur : la saisie dit qu'elle en est une autre. */
   const asksYou = () => {
     const demande = state.demandes?.enCours()?.demande;
-    // (Un agent en fond ne retient rien : la saisie reste celle de Moodix.)
+    // (Un agent en fond ne retient rien : la saisie reste celle d'Axolithe.)
     return (!demande?.fond && ![undefined, 'carte', 'remise'].includes(demande?.kind)) || Boolean(state.studio?.proposing?.());
   };
   /** Ce qu'elle dit alors ; '' : rien n'attend. */
@@ -206,8 +206,8 @@ export function moodixAilleurs(moodix) {
   }
   /**
    * (0.6.911, « voir une prise », étape 1) A take open: its window under the bar, the page behind it and the bar dimmed
-   * and out of reach (inert, moodix.css `body[data-take]`), but Moodix AI at the top right, its small window over the
-   * take. From the Chat too, where Moodix AI is not otherwise: the conversation of the page is that small window while
+   * and out of reach (inert, axolithe.css `body[data-take]`), but Axolithe at the top right, its small window over the
+   * take. From the Chat too, where Axolithe is not otherwise: the conversation of the page is that small window while
    * the take is open, and goes back into the page as it closes. Heard by the attribute `open` of the window, in the same
    * turn: no picture is ever drawn without it.
    */
@@ -222,7 +222,7 @@ export function moodixAilleurs(moodix) {
   /** (0.6.602) The small window opened (or folded): its head, its « + », its words, its failure seen. */
   function windowOpened(open) {
     hostChat();
-    moodix.petit.ouvrir(open);
+    axolithe.petit.ouvrir(open);
     // (Its box changes of place and of padding: its height measured again, not the one it had in the page.)
     updateControls();
     if (open) {
@@ -237,7 +237,7 @@ export function moodixAilleurs(moodix) {
     looked: lookedNow,
     removed: lookedGone,
     // (0.6.811) What a message says of it (`screen`, `before`); the page or the screen of the Studio changed.
-    sent: studioScreen => ({ ...lookedSent(looked, lookedOn(), studioScreen), ...moodix.assetsUI.maquetteALEcran() }),
+    sent: studioScreen => ({ ...lookedSent(looked, lookedOn(), studioScreen), ...axolithe.assetsUI.maquetteALEcran() }),
     screen: sayLook,
     mark: body => markTakes(body, node, icon),
     opened: windowOpened,

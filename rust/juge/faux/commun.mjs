@@ -32,7 +32,7 @@ export function script(corps) {
   const rang = messages.findLastIndex(message => message?.role === 'user' && !/^(Copie|Planche|Référence)/.test(mots(message)));
   const dit = rang >= 0 ? mots(messages[rang]) : '';
   const puis = messages.map(mots).join('\n').match(/\{\{puis:([a-z_]+):([^{}]*)\}\}/),
-    note = rang === messages.length - 1 && dit.startsWith('<moodix_interface>');
+    note = rang === messages.length - 1 && dit.startsWith('<axolithe_interface>');
   // La note cite la demande, marques comprises : elles ont déjà servi.
   if (note) return puis && offerts().includes(puis[1]) ? { appel: { nom: puis[1], arguments: JSON.stringify({ prompt: puis[2] }) } } : {};
   const marque = /\{\{appel(?:x(\d+))?:([a-z_]+):(\{.*\})\}\}/s.exec(dit);

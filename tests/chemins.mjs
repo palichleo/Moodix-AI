@@ -5,15 +5,15 @@ import { markdownToHtml } from '../public/markdown.mjs';
 
 test('a path of the computer is told from an address, a type and a fraction', () => {
   for (const chemin of [
-    'F:/Moodix/Conversations/resources/8915231d-.../source.png',
-    'F:\\Moodix\\a b',
+    'F:/Axolithe/Conversations/resources/8915231d-.../source.png',
+    'F:\\Axolithe\\a b',
     'C:/x.txt:12:5',
     'css/style.css',
     'src\\lib.rs#L12',
     'public/chat/',
     './a.md',
     'projet-0.7.258/x.js',
-    '/f/Moodix/x',
+    '/f/Axolithe/x',
   ])
     assert.ok(estUnChemin(chemin), chemin);
   for (const texte of [
@@ -84,7 +84,7 @@ test('le même chemin, redessiné sous le pointeur, n’est demandé qu’une fo
 
 test('un chemin entier écrit dans la phrase, sans accents graves, se clique aussi ; sa ponctuation reste dehors', () => {
   const marque = texte => [...markdownToHtml(texte).matchAll(/<span class="chemin" role="link" tabindex="0">([^<]*)<\/span>/g)].map(([, chemin]) => chemin);
-  assert.deepEqual(marque('L’image est dans F:/Moodix/a_b/c_d.png, et **F:\\Moodix\\_essai** (C:/x/y.txt).'), ['F:/Moodix/a_b/c_d.png', 'F:\\Moodix\\_essai', 'C:/x/y.txt']);
+  assert.deepEqual(marque('L’image est dans F:/Axolithe/a_b/c_d.png, et **F:\\Axolithe\\_essai** (C:/x/y.txt).'), ['F:/Axolithe/a_b/c_d.png', 'F:\\Axolithe\\_essai', 'C:/x/y.txt']);
   assert.deepEqual(marque('https://exemple.fr/c:/x, http://a/b, note:/x, C: et rien, 12:/5'), []);
 });
 

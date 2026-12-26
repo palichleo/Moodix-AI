@@ -1,5 +1,5 @@
 /**
- * Une rangée d'onglets reliée au bloc qui la suit, avec la découpe de la barre de Moodix (decoupe-forme.mjs) : l'onglet
+ * Une rangée d'onglets reliée au bloc qui la suit, avec la découpe de la barre d'Axolithe (decoupe-forme.mjs) : l'onglet
  * ouvert (« aria-selected ») remonte du bloc, le bord se soulève un peu sous la souris. Au repos, rien ne tourne.
  */
 import { dessiner } from './decoupe-dessin.mjs';

@@ -1,5 +1,5 @@
 /**
- * Le texte de Moodix mis en forme (markdown.mjs, texte.css), ses formules dessinées (composants/formule.mjs). Une réponse qui s'écrit
+ * Le texte d'Axolithe mis en forme (markdown.mjs, texte.css), ses formules dessinées (composants/formule.mjs). Une réponse qui s'écrit
  * se remet en forme à chaque mot : ce qui n'a pas changé reste dans la page, seul le bloc où elle en est se refait. Une longue
  * réponse à formules remettait tout en page à chaque fois, et la page se figeait.
  */

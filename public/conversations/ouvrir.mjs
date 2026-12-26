@@ -8,13 +8,13 @@ import { leftKey } from './brouillons.mjs';
 import { LAST_CONVERSATION } from './enregistrer.mjs';
 import { UNTITLED } from './registre.mjs';
 
-export function ouverture(moodix) {
+export function ouverture(axolithe) {
   const {
     $, state, api, notice, demander, tourVivant, unsentNote, scrollToBottom, updateControls, saveBeforeLeaving, pruneAsides,
     asideOf, workIn, asideMayGo, lostAsides, setAside, keepDraft, takeBackAside, rerender, turnActions, renderAttachments,
     answering, draftLeft, rememberConversation, noterGardee, renderTranscript, sansReponse, setConversationTitle,
     suivreCelleQuiSeFait, offerDetached, followServerTurn, remettreDansLaSaisie, noterRevision,
-  } = moodix;
+  } = axolithe;
   /**
    * At launch, the welcome (direction-artistique.md), in the project used last: that of the
    * conversation open last; « Reprendre » opens it again. After « Redémarrer » or an update, the
@@ -30,7 +30,7 @@ export function ouverture(moodix) {
     }
     const project = state.historyItems.find(item => item.id === id)?.projectId;
     if (project && state.projects?.some(item => item.id === project)) state.projectId = project;
-    moodix.projectUI.render();
+    axolithe.projectUI.render();
   }
   /**
    * The Chat in place of the Pellicule, for a conversation opened or begun from there (the Studio on
@@ -39,7 +39,7 @@ export function ouverture(moodix) {
   function leaveLibrary() {
     if (state.view === 'studio') return;
     state.view = 'chat';
-    moodix.tabLine();
+    axolithe.tabLine();
   }
   async function loadConversation(id, { behind = false } = {}) {
     // (0.6.907, Léo le 13/12 : « il faut pas que ça nous change… dans les archives ») `behind`: asked from the window of
@@ -48,7 +48,7 @@ export function ouverture(moodix) {
     // Any conversation opens while a work goes on (0.6.81): the one it goes on in is set aside, alive.
     if (!state.projectWorking && !state.preparing && !state.loadingHistory && id === state.conversationId) {
       leave();
-      moodix.projectUI.render();
+      axolithe.projectUI.render();
       // Chosen in the fil while it is open (0.6.103): its last lines, and the line of a message that waits
       // in the box drawn again, seen. It did nothing a user could see: « my conversation is gone ».
       unsentNote({ called: true });
@@ -92,7 +92,7 @@ export function ouverture(moodix) {
         leave();
         // Drawn again for the Chat, as the one shown is (0.6.335): drawn last while the Archives were the view
         // (takeBackAside, its title), the screen stayed on them, the line of the tabs under « Chat ».
-        moodix.projectUI.render();
+        axolithe.projectUI.render();
         turnActions();
         $('settings').close();
         renderAttachments();
@@ -137,7 +137,7 @@ export function ouverture(moodix) {
       $('prompt').value = draft.text;
       $('messages').replaceChildren();
       // A take deleted since (in the Pellicule, in the Studio) is not drawn from what was read before.
-      moodix.citedTakes.forget();
+      axolithe.citedTakes.forget();
       // Its last message put back in the box: the answer before it is whole, never « partielle » (0.6.329).
       const cut = record.incomplete && !asked && !live,
         views = renderTranscript(messages, cut, { live });
@@ -175,7 +175,7 @@ export function ouverture(moodix) {
       // L'autre montrée : enregistrée plus tôt, celle qu'on quitte passait encore pour la conversation montrée, et restait.
       void aLacher?.then(() => pruneAsides());
       updateControls();
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
       // (Not from a panel opened meanwhile: the projects.)
       if (!document.activeElement?.closest?.('.panneau')) $('prompt').focus();
     }
@@ -254,7 +254,7 @@ export function ouverture(moodix) {
     } finally {
       state.loadingHistory = false;
       updateControls();
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
       // (Not from a panel opened meanwhile: the projects.)
       if (!document.activeElement?.closest?.('.panneau')) $('prompt').focus();
     }

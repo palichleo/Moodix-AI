@@ -76,8 +76,8 @@ export function setupProjectNavigation({
   let working = false;
   /**
    * Going from page to page, from a conversation or a project to another (0.6.81): never held by a
-   * work of Moodix or of the Studio (its conversation keeps it, the miniature shows it); only by what
-   * changes the page itself, and by the few seconds Moodix AI sets the Studio on screen.
+   * work of Axolithe or of the Studio (its conversation keeps it, the miniature shows it); only by what
+   * changes the page itself, and by the few seconds Axolithe sets the Studio on screen.
    */
   const moving = () =>
     working ||
@@ -88,7 +88,7 @@ export function setupProjectNavigation({
     Boolean(state.studio?.settingUp?.());
   // Moving a conversation to another project, deleting one or a project: not while a work goes on
   // (its take would be written in a conversation gone, or numbered in the project it left; the
-  // server refuses while a generation runs or Moodix answers).
+  // server refuses while a generation runs or Axolithe answers).
   const busy = () => moving() || state.savingHistory || state.generating || !!state.status.toolJob || Boolean(state.work);
   const HELD = 'Pendant une génération, une conversation ou un projet ne peut être ni déplacé ni supprimé : attendez sa fin.';
   const projects = () => (state.projects?.length ? state.projects : [{ id: 'inbox', name: 'Conversations' }]);
@@ -443,7 +443,7 @@ export function setupProjectNavigation({
     sync();
   }
   /**
-   * The bar greyed: never by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason said; as the page
+   * The bar greyed: never by a work (0.6.81); for the 2 to 3 s Axolithe sets the Studio, the reason said; as the page
    * ends (an update, « Fermer »). (0.6.942) Never by what holds the page for an instant (the conversation kept as the
    * Archives open or as another one does, a message leaving, a project being saved): its tabs and its pastille went
    * out to 46 % and came back, at each of them. What is pressed in it meanwhile waits for its end (fenetre/vues.mjs, goTo).
@@ -455,7 +455,7 @@ export function setupProjectNavigation({
       control.disabled = held;
       if (!control.dataset) continue;
       if (setting) control.dataset.heldTip ??= control.dataset.tip ?? '';
-      if (setting) control.dataset.tip = 'Moodix AI règle le Studio…';
+      if (setting) control.dataset.tip = 'Axolithe règle le Studio…';
       else if (control.dataset.heldTip !== undefined) {
         if (control.dataset.heldTip) control.dataset.tip = control.dataset.heldTip;
         else delete control.dataset.tip;

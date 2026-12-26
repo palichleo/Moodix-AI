@@ -11,8 +11,8 @@ export function dessiner(studio) {
   let sketched = false; // the blocks were drawn empty while the tools were read: what comes fades in
   /**
    * A work of the page began or ended (0.6.86): the Studio is drawn again when what greys « Générer »
-   * changes. Drawn last while its own creation, or a turn of Moodix, still counted as a work of this
-   * conversation, it said « Moodix répond » and kept « Générer » greyed until it was drawn again.
+   * changes. Drawn last while its own creation, or a turn of Axolithe, still counted as a work of this
+   * conversation, it said « Axolithe répond » and kept « Générer » greyed until it was drawn again.
    */
   function busyChanged() {
     // (0.6.175) The Bobine greys « Créer » by the same works: it is told too, wherever the Studio is.
@@ -56,7 +56,7 @@ export function dessiner(studio) {
     return known ? '.' + known : null;
   }
   /**
-   * (0.6.466) A field of the Studio being written in, found again once drawn again: by its id, else by what Moodix AI
+   * (0.6.466) A field of the Studio being written in, found again once drawn again: by its id, else by what Axolithe
    * names it (`data-ai`), with its caret and how far it was scrolled.
    */
   function fieldOf(element) {
@@ -136,7 +136,7 @@ export function dessiner(studio) {
     body.replaceChildren(desk);
     studio.keepKinds(body);
     lightUp();
-    // (0.6.600) A field of the window of the Réglages set by Moodix AI: its icon wears the light while the window is
+    // (0.6.600) A field of the window of the Réglages set by Axolithe: its icon wears the light while the window is
     // shut.
     const settingsPick = desk.querySelector?.('.studio-settings-pick'),
       settingsPane = desk.querySelector?.('.studio-settings-window');
@@ -154,7 +154,7 @@ export function dessiner(studio) {
     if (etat.table && etat.tableFocus) etat.table.element.viser?.();
     else if (etat.table && onTable?.isConnected) onTable.focus({ preventScroll: true });
     etat.tableFocus = false;
-    // (0.6.540) What Moodix AI understood, its words whole in its bubble when they are cut, as long as it is shown.
+    // (0.6.540) What Axolithe understood, its words whole in its bubble when they are cut, as long as it is shown.
     if (etat.explaining && etat.explaining.element.isConnected !== false) etat.explaining.measure();
     SCROLLED.forEach(scrollAgain);
     moreBelow(document.querySelector?.(INPUTS));
@@ -189,7 +189,7 @@ export function dessiner(studio) {
           ? `La génération de ${name} occupe le Studio jusqu’à sa fin.`
           : etat.checking
             ? `L’image d’un personnage attend votre avis dans le Studio de ${name}.`
-            : `Une proposition de Moodix AI attend votre accord dans le Studio de ${name}.`,
+            : `Une proposition d’Axolithe attend votre accord dans le Studio de ${name}.`,
       ),
       // (21/12) Plus de miniature : l'onglet de la conversation y ramène.
       node('p', 'studio-away-hint', `L’onglet de ${name} vous y ramène.`),

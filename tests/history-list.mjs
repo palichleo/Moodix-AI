@@ -8,7 +8,7 @@ import { RESUME, restauration } from '../public/conversations/restaurer.mjs';
 import { vues } from '../public/fenetre/vues.mjs';
 import { demarrage } from '../public/page/demarrage.mjs';
 import { versLeServeur } from '../public/page/serveur.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 
 function fixture(t, patch = {}) {
@@ -860,7 +860,7 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   const { ui, state, $, calls, open, talks, menu, press, shown } = fixture(t, {
     generating: true,
     status: { toolJob: { id: 'job', state: 'generating' } },
-    // (21/12) Moodix AI answers in it: its turn in the registry of turns (no work of the page any more).
+    // (21/12) Axolithe answers in it: its turn in the registry of turns (no work of the page any more).
     turns: new Map([['current', {}]]),
   });
   // (0.6.600) No tab « Bobine » any more: the bobine is under the Studio.
@@ -869,7 +869,7 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   globalThis.document.querySelectorAll = selector =>
     selector === '#thread-pill,#chat-open,#studio-open,#library-open,#bar-tabs button' ? places : [];
   ui.sync();
-  // Until 0.6.80 they were greyed, without a word, as long as Moodix worked.
+  // Until 0.6.80 they were greyed, without a word, as long as Axolithe worked.
   assert.deepEqual(places.map(place => place.disabled), [false, false, false, false]);
   // The panel opens; a conversation pressed opens it.
   const past = () => (shown() || open(), talks().find(line => line.name === 'Past'));
@@ -886,11 +886,11 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   }
   assert.deepEqual(calls.at(-1), ['open', 'past'], 'pressed, it does nothing');
   await press(past().more);
-  // While Moodix AI sets the Studio on screen (2 to 3 s, 0.6.19), the places wait for it, and say why.
+  // While Axolithe sets the Studio on screen (2 to 3 s, 0.6.19), the places wait for it, and say why.
   state.studio = { settingUp: () => true };
   ui.sync();
   assert.deepEqual(places.map(place => place.disabled), [true, true, true, true]);
-  assert.equal($('studio-open').dataset.tip, 'Moodix AI règle le Studio…');
+  assert.equal($('studio-open').dataset.tip, 'Axolithe règle le Studio…');
   state.studio = { settingUp: () => false };
   ui.sync();
   assert.ok(places.every(place => !place.disabled));

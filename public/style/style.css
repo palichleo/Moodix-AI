@@ -1,7 +1,7 @@
 /*
- * Le style de Moodix. Le seul fichier que la page appelle : il dit l'ordre des couches, puis va chercher le reste.
+ * Le style d'Axolithe. Le seul fichier que la page appelle : il dit l'ordre des couches, puis va chercher le reste.
  * Une couche plus bas dans cette liste gagne toujours sur celles du dessus, quel que soit le poids des sélecteurs.
- *   ancien      la page elle-même et ce qui n'est pas « .neuf » (moodix.css). On n'y ajoute rien.
+ *   ancien      la page elle-même et ce qui n'est pas « .neuf » (axolithe.css). On n'y ajoute rien.
  *   valeurs     les couleurs, les tailles, les arrondis, les courbes.
  *   base        la remise à zéro de ce qui est refait (« .neuf »).
  *   composants  un composant, un fichier.
@@ -50,7 +50,7 @@
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
-@import url('../parametres/moodix-ai.css') layer(lieux);
+@import url('../parametres/axolithe.css') layer(lieux);
 @import url('../parametres/creation.css') layer(lieux);
 @import url('../parametres/localiser.css') layer(lieux);
 @import url('../parametres/interface.css') layer(lieux);

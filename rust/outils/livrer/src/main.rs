@@ -1,4 +1,4 @@
-//! Le programme livré : `cargo run -p moodix-livrer --release` (dans `rust/`), sous Windows, Linux ou Mac, pour le
+//! Le programme livré : `cargo run -p axolithe-livrer --release` (dans `rust/`), sous Windows, Linux ou Mac, pour le
 //! système où il tourne. Ce qu'il garantit, et refuse d'écrire sinon (ce que faisait desktop/release.mjs) :
 //! - rien du poste qui l'a compilé ne reste dans le programme : les dossiers de cargo, de rustup, de la compilation
 //!   et du dépôt sont renommés dans ce que le compilateur écrit (`--remap-path-prefix`), et le résultat est relu
@@ -6,12 +6,12 @@
 //! - les bibliothèques compilées dedans sont listées avec leur licence (`BIBLIOTHEQUES.txt`, livrée à côté du
 //!   programme, et gardée dans le dépôt pour Windows), et aucune n'est sous une licence GPL seule ;
 //! - rien de la mise au point n'y est : ni les routes du contrôle d'interface (`/api/essai`), ni le faux
-//!   fournisseur des essais (`MOODIX_FOURNISSEURS`), qu'une compilation `--release` laisse de côté ;
+//!   fournisseur des essais (`AXOLITHE_FOURNISSEURS`), qu'une compilation `--release` laisse de côté ;
 //! - sa taille est dite.
 //!
 //! La compilation va dans `livraison/` du dossier de compilation (`rust/target/`, ou `CARGO_TARGET_DIR`), à part de
 //! celle de travail : d'autres options du compilateur la referaient en entier à chaque fois. Le programme et sa
-//! liste vont dans son sous-dossier `moodix/`. `--compilation <dossier>` le donne : `fabriquer.mjs` sait ainsi où les lire, et
+//! liste vont dans son sous-dossier `axolithe/`. `--compilation <dossier>` le donne : `fabriquer.mjs` sait ainsi où les lire, et
 //! n'y met jamais deux copies du dépôt.
 
 use std::ffi::OsString;
@@ -43,7 +43,7 @@ fn traces(octets: &[u8], mots: &[String]) -> Vec<String> {
 }
 
 /// Ce que seule une compilation de mise au point contient (rust/ARCHITECTURE.md § 10).
-const MISE_AU_POINT: [&str; 2] = ["/api/essai", "MOODIX_FOURNISSEURS"];
+const MISE_AU_POINT: [&str; 2] = ["/api/essai", "AXOLITHE_FOURNISSEURS"];
 
 /// Ce que `octets` garde de la mise au point.
 fn mise_au_point(octets: &[u8]) -> Vec<&'static str> {
@@ -54,7 +54,7 @@ fn mise_au_point(octets: &[u8]) -> Vec<&'static str> {
 }
 
 /// Les bibliothèques liées au programme, comme `cargo tree --format "{p}|{l}"` les nomme, chacune une fois et
-/// triées : « nom version — licence ». Laissés de côté : les parties de Moodix (nommées avec leur dossier) et les
+/// triées : « nom version — licence ». Laissés de côté : les parties d'Axolithe (nommées avec leur dossier) et les
 /// macros, qui n'écrivent que du code pendant la compilation.
 fn bibliotheques(arbre: &str) -> Vec<String> {
     let mut lignes: Vec<String> = arbre
@@ -123,7 +123,7 @@ fn compilation(espace: &Path, arguments: &[OsString], cible_dir: Option<OsString
             .map_or_else(|| espace.join("target"), |dossier| espace.join(dossier))
             .join("livraison"),
         [option, dossier] if option == "--compilation" && !dossier.is_empty() => espace.join(dossier),
-        _ => return Err("Usage : moodix-livrer [--compilation <dossier>]".into()),
+        _ => return Err("Usage : axolithe-livrer [--compilation <dossier>]".into()),
     };
     // Écrit en entier : c'est sous ce nom que le compilateur le verra, et qu'il est effacé du programme.
     std::path::absolute(&choisi).map_err(|erreur| format!("{} : {erreur}", choisi.display()))
@@ -150,7 +150,7 @@ fn livrer() -> Result<String, String> {
         (&cargo_maison, "cargo"),
         (&rustup_maison, "rustup"),
         (&compilation, "target"),
-        (&depot, "moodix"),
+        (&depot, "axolithe"),
     ]
     .iter()
     .map(|(de, vers)| format!("--remap-path-prefix={}={vers}", de.display()))
@@ -167,7 +167,7 @@ fn livrer() -> Result<String, String> {
             "--release",
             "--locked",
             "-p",
-            "moodix",
+            "axolithe",
             "--features",
             "livraison",
             "--target",
@@ -181,7 +181,7 @@ fn livrer() -> Result<String, String> {
     if !fait.success() {
         return Err("la compilation a échoué.".into());
     }
-    let nom = if cfg!(windows) { "moodix.exe" } else { "moodix" };
+    let nom = if cfg!(windows) { "axolithe.exe" } else { "axolithe" };
     let programme = compilation.join(cible).join("release").join(nom);
     let octets = std::fs::read(&programme).map_err(|erreur| format!("{} : {erreur}", programme.display()))?;
     let utilisateur = maison
@@ -211,7 +211,7 @@ fn livrer() -> Result<String, String> {
             "tree",
             "--locked",
             "-p",
-            "moodix",
+            "axolithe",
             "--features",
             "livraison",
             "--target",
@@ -237,17 +237,17 @@ fn livrer() -> Result<String, String> {
         ));
     }
     let texte = format!(
-        "Libraries compiled into the program of Moodix ({cible}), with the licence each declares.\n\
+        "Libraries compiled into the program of Axolithe ({cible}), with the licence each declares.\n\
          Written by rust/outils/livrer each time the program is made; their sources are on https://crates.io.\n\
          Those under MPL-2.0 are used unmodified: their sources are at https://crates.io/crates/<name>/<version>.\n\n{}\n",
         liste.join("\n")
     );
-    let sortie = compilation.join("moodix");
+    let sortie = compilation.join("axolithe");
     std::fs::create_dir_all(&sortie).map_err(|erreur| erreur.to_string())?;
     std::fs::copy(&programme, sortie.join(nom)).map_err(|erreur| erreur.to_string())?;
     std::fs::write(sortie.join("BIBLIOTHEQUES.txt"), &texte).map_err(|erreur| erreur.to_string())?;
     if cible == "x86_64-pc-windows-msvc" {
-        let gardee = espace.join("crates").join("moodix").join("BIBLIOTHEQUES.txt");
+        let gardee = espace.join("crates").join("axolithe").join("BIBLIOTHEQUES.txt");
         std::fs::write(&gardee, &texte).map_err(|erreur| erreur.to_string())?;
     }
     Ok(format!(
@@ -324,16 +324,16 @@ mod essais {
 
     #[test]
     fn un_programme_qui_garde_la_mise_au_point_est_trouve() {
-        assert_eq!(mise_au_point(b"GET /api/status\0MOODIX_PORT"), Vec::<&str>::new());
+        assert_eq!(mise_au_point(b"GET /api/status\0AXOLITHE_PORT"), Vec::<&str>::new());
         assert_eq!(
-            mise_au_point(b"x/api/essai/reprendre\0MOODIX_FOURNISSEURS="),
-            ["/api/essai", "MOODIX_FOURNISSEURS"]
+            mise_au_point(b"x/api/essai/reprendre\0AXOLITHE_FOURNISSEURS="),
+            ["/api/essai", "AXOLITHE_FOURNISSEURS"]
         );
     }
 
     #[test]
-    fn la_liste_des_bibliotheques_sans_moodix_ni_macros_et_les_gpl_seules_refusees() {
-        let arbre = "moodix v0.7.0 (F:\\x)|\nserde v1.0.1|MIT OR Apache-2.0\nserde_derive v1.0.1 (proc-macro)|MIT\n\
+    fn la_liste_des_bibliotheques_sans_axolithe_ni_macros_et_les_gpl_seules_refusees() {
+        let arbre = "axolithe v0.7.0 (F:\\x)|\nserde v1.0.1|MIT OR Apache-2.0\nserde_derive v1.0.1 (proc-macro)|MIT\n\
                      serde v1.0.1 (*)|MIT OR Apache-2.0\nmauvaise v1.0.0|GPL-3.0\nchoix v1.0.0|LGPL-2.1 OR MIT\n\
                      vide v0.1.0|\ncssparser v0.38.0|MPL-2.0\n";
         let liste = bibliotheques(arbre);

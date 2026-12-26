@@ -138,7 +138,7 @@ def preflight(job, config):
 
     if not Path(job['components']['tokenizer']).is_dir():
         raise ValueError(
-            'Le moteur de Moodix a besoin du tokenizer de Qwen2.5 (dossier qwen25_tokenizer) : '
+            'Le moteur d'Axolithe a besoin du tokenizer de Qwen2.5 (dossier qwen25_tokenizer) : '
             'choisissez-le dans le workflow.'
         )
     if not qwen_image.fusable():
@@ -581,7 +581,7 @@ def _generate(job, config, report, key, loras, holder):
         parameters=dict(p, width=width, height=height),
         seconds=round(time.perf_counter() - start, 2),
         peak_vram_gib=round(torch.cuda.max_memory_allocated() / GiB, 3),
-        backend='moodix-qwen-image-edit',
+        backend='axolithe-qwen-image-edit',
         kernel_library='comfy_kitchen',
         attention='int8' if int8 else 'cudnn',
         kept_model=again,

@@ -2,7 +2,7 @@
 # {sparse_structure_flow,structured_latent_flow}.py, trellis2/models/sc_vaes/{sparse_unet_vae,fdg_vae}.py,
 # trellis2/models/__init__.py (from_pretrained) and trellis2/modules/utils.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis2/LICENSE.
-# Changed for Moodix (2/12/2026): the networks of the image-to-3D pipeline alone (no encoders, no « elastic »
+# Changed for Axolithe (2/12/2026): the networks of the image-to-3D pipeline alone (no encoders, no « elastic »
 # training variant, no checkpointing, no weight initialisation: the weights are read from the files), with the
 # rotary embedding they are published with (no absolute one), and the blocks of decoders the published decoders
 # use (ConvNeXt, channels to space); `load` builds a network without memory, then lays the tensors of its file on

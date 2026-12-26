@@ -28,7 +28,7 @@ test('a line says the version its model uses; what is in its way decides the res
   assert.deepEqual(lineOf(model({ id: 'a' }, { id: 'gone' }), [record('a')], idle).records.length, 1);
   assert.deepEqual([lineOf(model(), [], idle).state, lineOf({ name: 'x' }, undefined, undefined).state], ['ready', 'ready']);
 
-  // To download: every workflow of the model that lacks files Moodix can fetch, their sizes together.
+  // To download: every workflow of the model that lacks files Axolithe can fetch, their sizes together.
   const lacking = [record('a', { ready: false }), record('b', { ready: false }), record('c')],
     two = model({ id: 'a' }, { id: 'b' }, { id: 'c' }),
     wanted = lineOf(two, lacking, { offers: { a: offer(3 * GIB, { left: GIB }), b: offer(2 * GIB), c: offer(GIB) }, job: { state: 'idle' } });
@@ -51,18 +51,18 @@ test('a line says the version its model uses; what is in its way decides the res
     assert.deepEqual([why({ unavailableReason: reason }).state, why({ unavailableReason: reason }).note], ['problem', reason]);
   const hardware = why({ unavailableReason: 'Carte NVIDIA requise.', unavailableKind: 'hardware' }, { offers: {}, job: {} });
   assert.deepEqual([hardware.state, hardware.note, hardware.label], ['unavailable', 'Carte NVIDIA requise.', ['XL']]);
-  // Not offered to the assistant (« Proposé à Moodix AI » off): said, the version still named.
+  // Not offered to the assistant (« Proposé à Axolithe » off): said, the version still named.
   const off = lineOf(model({ id: 'a', version: 'XL' }), [record('a', { enabled: false })], idle);
-  assert.deepEqual([off.state, off.note, off.label], ['off', 'Pas proposé à Moodix AI : il reste dans le Studio.', ['XL']]);
-  assert.equal(why({ enabled: false, unavailableReason: 'Moteur arrêté.' }).note, 'Pas proposé à Moodix AI. Moteur arrêté.');
-  assert.equal(why({ enabled: false }).note, 'Pas proposé à Moodix AI. Indisponible.');
+  assert.deepEqual([off.state, off.note, off.label], ['off', 'Pas proposé à Axolithe : il reste dans le Studio.', ['XL']]);
+  assert.equal(why({ enabled: false, unavailableReason: 'Moteur arrêté.' }).note, 'Pas proposé à Axolithe. Moteur arrêté.');
+  assert.equal(why({ enabled: false }).note, 'Pas proposé à Axolithe. Indisponible.');
   assert.equal(lineOf(model({ id: 'a' }), [record('a', { enabled: false })], { offers: {}, job: { state: 'running', workflowId: 'a' } }).state, 'downloading');
   // (0.6.270) Not offered and its files to fetch: « Télécharger » all the same, the switch says it is off.
   // Qwen-Image-Edit and Wan 2.2 Caméra are shipped off: said « off » first, they could never be downloaded.
   const fetched = lineOf(model({ id: 'a' }), [record('a', { enabled: false, ready: false, unavailableReason: 'Fichier introuvable pour « Modèle ».' })], { offers: { a: offer(31 * GIB) }, job: { state: 'idle' } });
   assert.deepEqual([fetched.state, fetched.offer?.[0].id, fetched.bytes], ['download', 'a', 31 * GIB]);
   // Off, its files missing and nowhere to fetch them from: said why, as before.
-  assert.equal(why({ enabled: false, unavailableReason: 'Fichier introuvable pour « Modèle ».' }).note, 'Pas proposé à Moodix AI. Fichier introuvable pour « Modèle ».');
+  assert.equal(why({ enabled: false, unavailableReason: 'Fichier introuvable pour « Modèle ».' }).note, 'Pas proposé à Axolithe. Fichier introuvable pour « Modèle ».');
 });
 
 test('(0.6.479) on a new installation, the engine its click prepares is in its size once, and said meanwhile', () => {

@@ -1,7 +1,7 @@
 /**
  * Les agents en fond : vous avez parlé pendant qu'ils travaillaient, plus aucune réponse ne les attend. Leur ligne dans la bande
  * au-dessus de la saisie (public/chat/bande.mjs), avec les programmes ; leurs questions ; leur rapport arrivé plus tard dans la
- * conversation (public/chat/sous-agents.mjs) ; la question avant que Moodix se ferme (public/chat/programmes.mjs).
+ * conversation (public/chat/sous-agents.mjs) ; la question avant qu'Axolithe se ferme (public/chat/programmes.mjs).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -61,7 +61,7 @@ function monde(t, { reponses = () => ({}) } = {}) {
     question: () => corps.querySelector('.question'),
   };
 }
-/** Une réponse de Moodix où un agent vient de partir. */
+/** Une réponse d'Axolithe où un agent vient de partir. */
 function partis(agents, noms) {
   const article = document.createElement('article'),
     view = { article, trace: { delegue() {} }, placer: bloc => article.append(bloc) };
@@ -130,11 +130,11 @@ test('un clic sur sa ligne ouvre sa conversation ; le carré l’arrête, sans l
 });
 
 test('son arrêt refusé se dit, et le carré sert encore', async t => {
-  const { etat, carre, dits } = monde(t, { reponses: () => { throw new Error('Moodix ne répond pas.'); } });
+  const { etat, carre, dits } = monde(t, { reponses: () => { throw new Error('Axolithe ne répond pas.'); } });
   etat(1, tour(1, 'Devis Martin'));
   carre(0).click();
   await attendre();
-  assert.deepEqual([dits, carre(0).getAttribute('aria-disabled')], [['Moodix ne répond pas.'], null]);
+  assert.deepEqual([dits, carre(0).getAttribute('aria-disabled')], [['Axolithe ne répond pas.'], null]);
 });
 
 test('sa question se pose dans la conversation principale, à son nom, et s’en va avec lui', t => {
@@ -154,9 +154,9 @@ test('sa question se pose dans la conversation principale, à son nom, et s’en
   assert.equal(accords.length, combien);
 });
 
-test('« Continuer ? » : à son nom, avec son compte ; celui d’un agent coupé avec Moodix garde ses mots', () => {
-  assert.equal(phraseDe({ kind: 'continuer', id: 'd', reponses: 400, qui: 'Devis Martin' }), 'Demandé par « Devis Martin ». Moodix a déjà répondu 400 fois dans ce message.');
-  assert.equal(phraseDe({ kind: 'continuer', id: 'd', qui: 'Devis Martin' }), 'Le sous-agent « Devis Martin » attendait votre accord quand Moodix s’est fermé.');
+test('« Continuer ? » : à son nom, avec son compte ; celui d’un agent coupé avec Axolithe garde ses mots', () => {
+  assert.equal(phraseDe({ kind: 'continuer', id: 'd', reponses: 400, qui: 'Devis Martin' }), 'Demandé par « Devis Martin ». Axolithe a déjà répondu 400 fois dans ce message.');
+  assert.equal(phraseDe({ kind: 'continuer', id: 'd', qui: 'Devis Martin' }), 'Le sous-agent « Devis Martin » attendait votre accord quand Axolithe s’est fermé.');
 });
 
 test('la page rechargée, ou rouverte : ceux en fond reviennent, où qu’ils soient, avec leurs questions', async t => {
@@ -239,13 +239,13 @@ test('son rapport se retrouve dans le message où il est arrivé, avec ceux des 
   assert.equal(resultatDe(messages.slice(0, 2), taches[0]), null);
 });
 
-test('le message d’un rapport ouvre une réponse à part quand il a rappelé Moodix, pas quand il est lu en pleine réponse', () => {
+test('le message d’un rapport ouvre une réponse à part quand il a rappelé Axolithe, pas quand il est lu en pleine réponse', () => {
   const lu = avis(FINI('c1', 'Lu.'));
   assert.deepEqual([ouvreUnTour({ ...lu, suite: true }), ouvreUnTour(lu), ouvreUnTour({ role: 'user', content: 'Alors ?' })], [true, false, true]);
 });
 
-test('les trois avis de Moodix se reconnaissent, et ne cachent pas le message qui attend dans la saisie', () => {
-  for (const dit of ['<moodix_program>\nx', '<moodix_reading number="1">\nx', FINI('c1', 'Lu.')]) {
+test('les trois avis d’Axolithe se reconnaissent, et ne cachent pas le message qui attend dans la saisie', () => {
+  for (const dit of ['<axolithe_program>\nx', '<axolithe_reading number="1">\nx', FINI('c1', 'Lu.')]) {
     assert.ok(estUnAvis(avis(dit)), dit);
     assert.ok(!estUnAvis({ role: 'user', content: dit }) && !estUnAvis({ role: 'tool', content: dit }), dit);
     const vous = { role: 'user', content: 'Encore' },
@@ -273,7 +273,7 @@ test('avant de fermer : le serveur dit ceux qui travaillent encore ; une mise à
   });
   const fermer = programmes.laisserPartir();
   await attendre();
-  assert.equal(question().textContent, 'Fermer Moodix ?L’agent « Devis Martin » travaille encore : il s’arrêtera aussi.AnnulerFermer');
+  assert.equal(question().textContent, 'Fermer Axolithe ?L’agent « Devis Martin » travaille encore : il s’arrêtera aussi.AnnulerFermer');
   leBouton(question(), 'Annuler').click();
   assert.equal(await fermer, false);
   assert.equal(await programmes.laisserPartir({ redemarrer: true, acceptes: new Set() }), true);

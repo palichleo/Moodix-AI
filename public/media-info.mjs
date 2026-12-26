@@ -1,18 +1,26 @@
 /**
- * What Moodix knows of a creation, kept inside its own file (16/11): its model, its prompt, its
+ * What Axolithe knows of a creation, kept inside its own file (16/11): its model, its prompt, its
  * settings, its seed… travel with the image, the clip or the sound, whatever its name becomes and
  * wherever it is copied. No file beside it is needed to read them back.
- * - PNG: an `iTXt` chunk named « moodix », before the pixels.
- * - MP4: a `uuid` box of Moodix's own, after everything else (players skip a box they do not know).
- * - WAV: a `MDIX` chunk, after the sound.
- * - GLB (0.6.527, an object in 3D): `extras.moodix` of its JSON, the field glTF keeps for what an application adds.
- * Each holds the same JSON (`{ moodix: 1, … }`), written by the server (moodix-media). This module only reads it.
+ * - PNG: an `iTXt` chunk named « axolithe », before the pixels.
+ * - MP4: a `uuid` box of Axolithe's own, after everything else (players skip a box they do not know).
+ * - WAV: an `AXLT` chunk, after the sound.
+ * - GLB (0.6.527, an object in 3D): `extras.axolithe` of its JSON, the field glTF keeps for what an application adds.
+ * Each holds the same JSON (`{ axolithe: 1, … }`), written by the server (axolithe-media). This module only reads it, and
+ * reads as well what was made under the former name (ancien-nom.mjs).
  */
-export const KEYWORD = 'moodix';
-export const CHUNK = 'MDIX';
-// The extended type of the box: « moodix.creation! » in ASCII, so that it is recognised by eye too.
-export const BOX = Uint8Array.from('moodix.creation!', letter => letter.charCodeAt(0));
-/** No sheet is longer than this: what is larger is not Moodix's. */
+import { BOITE, MORCEAU, MOT } from './ancien-nom.mjs';
+
+export const KEYWORD = 'axolithe';
+export const CHUNK = 'AXLT';
+const letters = text => Uint8Array.from(text, letter => letter.charCodeAt(0));
+// The extended type of the box: « axolithe.recette » in ASCII, so that it is recognised by eye too.
+export const BOX = letters('axolithe.recette');
+const KEYWORDS = [KEYWORD, MOT],
+  BOXES = [BOX, letters(BOITE)];
+/** The sheet is ours. */
+const ours = info => Boolean(info && typeof info === 'object' && KEYWORDS.some(word => info[word] === 1));
+/** No sheet is longer than this: what is larger is not Axolithe's. */
 export const MAX_INFO = 256 * 1024;
 
 const decoder = new TextDecoder();
@@ -31,14 +39,14 @@ export function kindOf(head) {
   return null;
 }
 
-/** (0.6.527) No GLB of Moodix has a longer JSON (ours: a few hundred bytes); one longer is not read. */
+/** (0.6.527) No GLB of Axolithe has a longer JSON (ours: a few hundred bytes); one longer is not read. */
 export const MAX_GLB_JSON = 4 * 1024 * 1024;
 const GLB_JSON = 0x4e4f534a;
 
 function parse(bytes) {
   try {
     const info = JSON.parse(decoder.decode(bytes));
-    return info && typeof info === 'object' && info.moodix === 1 ? info : null;
+    return ours(info) ? info : null;
   } catch {
     return null;
   }
@@ -47,7 +55,7 @@ function parse(bytes) {
 /**
  * Where the pieces of a file are: `{ kind, parts, info }`. `parts` are the chunks of a PNG, the boxes
  * of an MP4 or the chunks of a WAV, each `{ type, at, size, mine }` (`mine`: it holds the sheet of
- * Moodix; `at` and `size` cover its whole, header included); null when the file is none of the three
+ * Axolithe; `at` and `size` cover its whole, header included); null when the file is none of the three
  * or is not well formed. `source`: `{ size, read(offset, length) }`, which gives bytes.
  */
 export async function layout(source) {
@@ -70,8 +78,9 @@ export async function layout(source) {
       let mine = false,
         engine = false;
       if (type === 'iTXt' || type === 'tEXt' || type === 'zTXt') {
-        const start = await source.read(at + 8, Math.min(length, 8));
-        mine = type === 'iTXt' && ascii(start, 0, KEYWORD.length) === KEYWORD && start[KEYWORD.length] === 0;
+        const start = await source.read(at + 8, Math.min(length, 16)),
+          word = KEYWORDS.find(word => type === 'iTXt' && ascii(start, 0, word.length) === word && start[word.length] === 0);
+        mine = Boolean(word);
         // What the engine wrote of its own (the paths of its files among it): replaced by the sheet.
         // Whatever the chunk and its length: Pillow writes « tEXt » only when the text is Latin-1, and
         // « iTXt » as soon as the prompt holds « ’ », « — », « œ » or an emoji (kept as « tEXt » alone,
@@ -80,9 +89,9 @@ export async function layout(source) {
         if (mine && length <= MAX_INFO) {
           const data = await source.read(at + 8, length);
           // keyword, 0, compression flag, compression method, language, 0, translated keyword, 0, text
-          let text = KEYWORD.length + 3;
+          let text = word.length + 3;
           for (let zeros = 0; zeros < 2 && text < data.length; text++) if (data[text] === 0) zeros++;
-          if (data[KEYWORD.length + 1] === 0) info = parse(data.subarray(text)) ?? info;
+          if (data[word.length + 1] === 0) info = parse(data.subarray(text)) ?? info;
         }
       }
       parts.push({ type, at, size, mine, engine });
@@ -102,7 +111,8 @@ export async function layout(source) {
       if (size < own || at + size > source.size) return null;
       let mine = false;
       if (type === 'uuid' && size >= own + BOX.length) {
-        mine = same(await source.read(at + own, BOX.length), 0, [...BOX]);
+        const box = await source.read(at + own, BOX.length);
+        mine = BOXES.some(one => same(box, 0, [...one]));
         if (mine && size - own - BOX.length <= MAX_INFO)
           info = parse(await source.read(at + own + BOX.length, size - own - BOX.length)) ?? info;
       }
@@ -115,13 +125,13 @@ export async function layout(source) {
         length = le32(header, 4),
         size = Math.min(8 + length + (length % 2), source.size - at);
       if (at + 8 + length > source.size) return null;
-      const mine = type === CHUNK;
+      const mine = type === CHUNK || type === MORCEAU;
       if (mine && length <= MAX_INFO) info = parse(await source.read(at + 8, length)) ?? info;
       parts.push({ type, at, size, mine });
       at += size;
     }
   }
-  // Not read to its end (more pieces than any file Moodix makes): not a file to write in.
+  // Not read to its end (more pieces than any file Axolithe makes): not a file to write in.
   if (count >= 8192 && at < source.size) return null;
   return { kind, parts, info };
 }
@@ -129,7 +139,7 @@ export async function layout(source) {
 /**
  * (0.6.527) The pieces of a GLB: its JSON chunk first (`gltf`, read; `mine` when it holds a sheet), then the others
  * (its binary chunk). Null when it is not formed as glTF says (its length, its first chunk, a JSON that cannot be
- * read or is too long to be Moodix's).
+ * read or is too long to be Axolithe's).
  */
 async function glbLayout(source, head) {
   if (le32(head, 8) !== source.size || source.size < 20) return null;
@@ -152,9 +162,9 @@ async function glbLayout(source, head) {
         return null;
       }
       if (!gltf || typeof gltf !== 'object' || Array.isArray(gltf)) return null;
-      const kept = gltf.extras?.moodix;
+      const kept = KEYWORDS.map(word => gltf.extras?.[word]).find(Boolean);
       mine = Boolean(kept && typeof kept === 'object');
-      if (kept?.moodix === 1 && JSON.stringify(kept).length <= MAX_INFO) info = kept;
+      if (ours(kept) && JSON.stringify(kept).length <= MAX_INFO) info = kept;
     }
     parts.push({ type: count === 0 ? 'JSON' : ascii(header, 4, 4), at, size, mine });
     at += size;

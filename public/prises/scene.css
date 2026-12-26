@@ -2,7 +2,7 @@
  * Une prise ouverte (media-window.mjs) : la fenêtre, la scène et ses cartes. Le fil au-dessus : fil.css ; la prise dans sa
  * carte : cadre.css ; la carte à plat et la bande du bas : vue.css, qui l'emporte (couche « lieux.dessous », style.css).
  *
- * La fenêtre est sous la barre de Moodix (z-index 8) et au-dessus de la page. Elle est coupée net (clip), jamais défilée :
+ * La fenêtre est sous la barre d'Axolithe (z-index 8) et au-dessus de la page. Elle est coupée net (clip), jamais défilée :
  * ses voisines débordent loin, et un élément qui prend la main faisait défiler une fenêtre « hidden ».
  */
 #original-dialog {

@@ -1,5 +1,5 @@
 """Attention through `torch.nn.functional.scaled_dot_product_attention`, in place of xformers and flash-attn
-(written for Moodix, 30/11/2026): TRELLIS calls one of them, and neither is part of the engine.
+(written for Axolithe, 30/11/2026): TRELLIS calls one of them, and neither is part of the engine.
 
 Tensors are laid out as xformers lays them, [B, N, H, C]. Sparse tensors put the voxels of every object, or of
 every window, end to end ([T, H, C]); each segment then attends to itself only (what xformers' BlockDiagonalMask

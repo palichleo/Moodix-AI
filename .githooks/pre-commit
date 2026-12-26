@@ -4,4 +4,4 @@ if git diff --cached --name-only | grep -qE '^(rust/crates/|rust/Cargo\.(toml|lo
   node scripts/check-ui-passed.mjs || node scripts/check-ui.mjs || exit 1
 fi
 # Le paquet Rust et la signature des mises à jour sont vérifiés par les essais de l’installeur.
-MOODIX_COFFRE=memoire cargo test --locked --manifest-path rust/Cargo.toml -q -p moodix-setup --lib || exit 1
+AXOLITHE_COFFRE=memoire cargo test --locked --manifest-path rust/Cargo.toml -q -p axolithe-setup --lib || exit 1

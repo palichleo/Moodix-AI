@@ -1,11 +1,11 @@
 /**
- * Ce que Moodix a rangé (`move`) : une étape d'écriture dont la ligne dit un départ et une arrivée, et combien d'autres. Le
+ * Ce qu'Axolithe a rangé (`move`) : une étape d'écriture dont la ligne dit un départ et une arrivée, et combien d'autres. Le
  * serveur l'écrit « départ → arrivée (+213) ».
  */
 import { argumentsLus } from './appels.mjs';
 
 const FLECHE = ' → ';
-/** Le serveur coupe là ce qu'une étape vise (moodix-store, `etapes::RESUME_MAX`) : le nombre des autres a pu partir avec la fin. */
+/** Le serveur coupe là ce qu'une étape vise (axolithe-store, `etapes::RESUME_MAX`) : le nombre des autres a pu partir avec la fin. */
 const COUPE = 160;
 /** Pourquoi un déplacement ne s'est pas fait, d'après ce que l'outil en a dit au modèle. */
 const SAUTES = { 'destination already exists': 'son nom est déjà pris', 'source not found': 'n’existe pas' };

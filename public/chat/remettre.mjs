@@ -1,9 +1,10 @@
 /**
- * Remettre les fichiers comme avant une réponse de Moodix, et les rétablir : l'icône sous chaque réponse qui en a changé, la
+ * Remettre les fichiers comme avant une réponse d'Axolithe, et les rétablir : l'icône sous chaque réponse qui en a changé, la
  * question à la place de la saisie, et ce qui se fait. Régénérer ou modifier emporterait cette icône : la question est posée avant, et
  * des fichiers alors remis, une ligne du fil le dit. Le serveur garde ce que l'agent change (`/api/changements`) ; une réponse s'y
  * retrouve par ses appels d'outil, que sa trace connaît.
  */
+import { commencePar } from '../ancien-nom.mjs';
 import { boutonIcone } from '../composants/bouton.mjs';
 import { eteindre, icone, noeud } from '../composants/noeud.mjs';
 import { AGENT_TOOLS, estUnAvis } from '../transcript.mjs';
@@ -13,15 +14,15 @@ import { blocDeRemise, blocDuDepart, ecartDit, iconeDite, motsDe, remisDits, rie
 const FAIT_MS = 1600;
 /** Sa question, dans la file de ce qui vous attend. */
 const CLE = 'remise';
-/** Le début de la note que le serveur ajoute à la conversation, pour le modèle (moodix-boucle, `changements/note.rs`). */
-const NOTE = 'Note from Moodix, not written by the user:';
-export const estUneNote = message => message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith(NOTE);
-/** Ce que Moodix a noté pour le modèle, sans le montrer : une remise, ou un avis. */
-const deMoodix = message => estUneNote(message) || estUnAvis(message);
+/** Le début de la note que le serveur ajoute à la conversation, pour le modèle (axolithe-boucle, `changements/note.rs`). */
+const NOTE = 'Note from Axolithe, not written by the user:';
+export const estUneNote = message => message?.role === 'user' && message.internal === true && typeof message.content === 'string' && commencePar(message.content, NOTE);
+/** Ce qu'Axolithe a noté pour le modèle, sans le montrer : une remise, ou un avis. */
+const dAxolithe = message => estUneNote(message) || estUnAvis(message);
 /** Le dernier message de la conversation gardée (`archive`), quand il attend dans la saisie : il n'est pas dans le fil (`messages`), que ces notes peuvent finir. Sinon null. */
 export function pasParti(archive, messages) {
   const dernier = archive?.incomplete ? archive.messages?.at(-1) : null;
-  return dernier?.role === 'user' && !dernier.internal && messages.findLast(message => !deMoodix(message))?.role !== 'user' ? dernier : null;
+  return dernier?.role === 'user' && !dernier.internal && messages.findLast(message => !dAxolithe(message))?.role !== 'user' ? dernier : null;
 }
 
 const appelsDe = messages => messages.flatMap(message => message?.tool_calls ?? []);

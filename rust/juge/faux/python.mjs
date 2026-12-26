@@ -3,7 +3,7 @@
 // il parle le protocole de runner/protocol.py : `ready` (protocole 1, les familles de runner/families prêtes), puis
 // une demande par ligne, une réponse par ligne, dans l'ordre. `generate` écrit une vraie petite image PNG dans le
 // dossier des sorties et répond comme runner/media.py `save_image`. Chaque demande reçue est gardée
-// (`MOODIX_FAUX_JOURNAL/python/NNNN.json`).
+// (`AXOLITHE_FAUX_JOURNAL/python/NNNN.json`).
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ if (args.includes('--version') || args.includes('-V')) {
 surveillerParent();
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const configuration = args.includes('--config') ? JSON.parse(readFileSync(args[args.indexOf('--config') + 1], 'utf8')) : {};
-const journal = process.env.MOODIX_FAUX_JOURNAL ? join(process.env.MOODIX_FAUX_JOURNAL, 'python') : null;
+const journal = process.env.AXOLITHE_FAUX_JOURNAL ? join(process.env.AXOLITHE_FAUX_JOURNAL, 'python') : null;
 if (journal) mkdirSync(journal, { recursive: true });
 // Relancé sur le même journal (un serveur tué puis relancé) : la suite des numéros, jamais un fichier écrasé.
 let recues = journal ? readdirSync(journal).length : 0;

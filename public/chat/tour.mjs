@@ -16,7 +16,7 @@ import { savedUser } from './fil/relire.mjs';
  */
 export function archiveMessages(messages) {
   // The copies of a take the model looked at (« analyser les images ») are for their turn too (0.6.341): the disk
-  // never keeps them (moodix-store/conversations.rs), and kept here they went to the model again at every message of the page.
+  // never keeps them (axolithe-store/conversations.rs), and kept here they went to the model again at every message of the page.
   const copy = part => part?.type === 'image_url' && !part.file,
     copied = message => message.internal && Array.isArray(message.content) && message.content.some(copy),
     words = message => ({ ...message, content: message.content.filter(part => !copy(part)) });
@@ -39,13 +39,13 @@ export const CREATION_VERBS = [
   'create_object',
 ];
 
-export function tourDuServeur(moodix) {
+export function tourDuServeur(axolithe) {
   const {
     state, node, api, notice, conversationGardee, reprendreLeTour, llmServerId, activeModel, shownHere, asideOf, messagesOf,
     userMessage, assistantMessage, scrollToBottom, backHere, missingFile, renderText, holderOf, beginTurn, titleOf,
     syncGenerating, turnActions, updateControls, endTurn, worksOver, rendreLesMessages, remettreDansLaSaisie, bloquer,
     rerender, suivreLaSuite, persistConversation, nameHere, reponseDuSousAgent, noterRevision,
-  } = moodix;
+  } = axolithe;
   /** La ligne « Le modèle se charge » d'une réponse (chat/chargement.mjs) ; `attente` : ce qu'elle dit en attendant. */
   const modelLoading = (view, attente) =>
     chargementDuModele({ view, attente, etat: () => state.status, accepter: accepterLeContexte });
@@ -56,7 +56,7 @@ export function tourDuServeur(moodix) {
       const { config } = await (await api('llm/context', { contextSize: contexte })).json();
       state.config = config;
       state.llmValues = { ...(state.llmValues || {}), [id]: memoryOf(config) };
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
       return true;
     } catch (error) {
       notice(error.message);
@@ -108,7 +108,7 @@ export function tourDuServeur(moodix) {
     plan: ({ tourId, talkId, taches }) =>
       taches?.length ? state.plan?.montrer({ tourId, talkId, taches }) : state.plan?.retirer(tourId),
     // (21/12) Des messages en attente partis au modèle pendant la réponse : leur pastille s'en va, et ils rejoignent la
-    // conversation au-dessus de ce que Moodix écrit ensuite (`coupe` : un bloc neuf, rendu).
+    // conversation au-dessus de ce qu'Axolithe écrit ensuite (`coupe` : un bloc neuf, rendu).
     livres: ({ view, talkId, arrivees, coupe }) => {
       state.arrivees?.partis(arrivees.map(arrivee => arrivee.id));
       // (21/12) Dans la page de sa conversation, montrée ou mise de côté ; ni l'une ni l'autre : relue à son retour.
@@ -127,7 +127,7 @@ export function tourDuServeur(moodix) {
       state.sousAgents?.annonce({ view, talkId, evenement });
       if (shownHere(talkId)) scrollToBottom();
     },
-    // (21/12) Un sous-agent écrit à Moodix AI pendant son travail : son message, aussitôt, sous ses blocs.
+    // (21/12) Un sous-agent écrit à Axolithe pendant son travail : son message, aussitôt, sous ses blocs.
     messageDuSousAgent: ({ view, talkId, evenement }) => {
       state.sousAgents?.message({ view, evenement });
       if (shownHere(talkId)) scrollToBottom();
@@ -142,7 +142,7 @@ export function tourDuServeur(moodix) {
     missingFile: (view, request, history, talkId) => missingFile(view, request, history, talkId),
     quietEnd: view => {
       view.silent = true;
-      view.body.replaceChildren(node('div', 'message-step', 'Moodix répondra à votre prochain message.'));
+      view.body.replaceChildren(node('div', 'message-step', 'Axolithe répondra à votre prochain message.'));
       if (view.article?.dataset) view.article.dataset.regenerate = 'no';
     },
     // (21/12) Un nouveau bloc va dans la page de sa conversation `talkId` (montrée ou mise de côté) ; la suite d'un bloc,
@@ -155,7 +155,7 @@ export function tourDuServeur(moodix) {
     notice: message => notice(message),
     node: (...args) => node(...args),
     removedNotice: removed => removedNotice(removed),
-    referencesChanged: () => void moodix.assetsUI.refresh().catch(() => {}),
+    referencesChanged: () => void axolithe.assetsUI.refresh().catch(() => {}),
     /** Une question sur vos prises ; répondue, sa ligne dit la réponse, comme la conversation relue la dira. */
     async askTakes({ view, request, ...args }) {
       const said = await state.demandes.demander({ request, ...args });
@@ -166,10 +166,10 @@ export function tourDuServeur(moodix) {
       return said;
     },
     get citedTakes() {
-      return moodix.citedTakes;
+      return axolithe.citedTakes;
     },
     get contextMeter() {
-      return moodix.contextMeter;
+      return axolithe.contextMeter;
     },
     // Un film : chaque plan dès que le serveur l'a écrit, puis sa demande ; demandé du Studio, il va sur la bobine ouverte.
     planDuFilm: args => state.films.plan(args),
@@ -243,7 +243,7 @@ export function tourDuServeur(moodix) {
             return;
           }
           const views = rerender(conversationId);
-          // Stopped here: said under what Moodix had written, as on the page that sent it.
+          // Stopped here: said under what Axolithe had written, as on the page that sent it.
           const said = views && [...views.values()].at(-1);
           if (arrete && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
         },

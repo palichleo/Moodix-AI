@@ -1,4 +1,4 @@
-"""A mesh coloured by vertex as a GLB file (glTF 2.0, binary), and read back (written for Moodix, 30/11/2026).
+"""A mesh coloured by vertex as a GLB file (glTF 2.0, binary), and read back (written for Axolithe, 30/11/2026).
 
 One mesh of triangles: POSITION and NORMAL (32-bit floats), COLOR_0 (RGBA, bytes normalised), indices of 32 bits.
 What any viewer of 3D (a page, Windows, Blender, game engines) opens without a texture. Y is up, as glTF says.
@@ -68,7 +68,7 @@ def encode(v, f, c, uv=None, image=None):
     third_name = 'TEXCOORD_0' if textured else 'COLOR_0'
     primitive = dict(attributes={'POSITION': 0, 'NORMAL': 1, third_name: 2}, indices=3, mode=4)
     gltf = dict(
-        asset=dict(version='2.0', generator='Moodix'),
+        asset=dict(version='2.0', generator='Axolithe'),
         scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0)],
         meshes=[dict(primitives=[primitive])],
         buffers=[dict(byteLength=offset)], bufferViews=views, accessors=accessors,

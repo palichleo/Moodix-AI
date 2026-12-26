@@ -1,10 +1,10 @@
-# Moodix
+# Axolithe
 
 Une application Windows qui crée des images, des vidéos, des sons, des objets 3D et des films sur votre ordinateur, avec un modèle de chat qui conduit et un agent qui travaille sur vos fichiers.
 
-## Ce que Moodix fait
+## Ce qu'Axolithe fait
 
-**Le Chat crée.** Vous demandez en français. L'assistant, Moodix AI, propose la création avec son modèle, son format, sa taille et sa durée. Vous pouvez les changer avant de lancer. Une création refusée ou ratée garde ses réglages.
+**Le Chat crée.** Vous demandez en français. Axolithe propose la création avec son modèle, son format, sa taille et sa durée. Vous pouvez les changer avant de lancer. Une création refusée ou ratée garde ses réglages.
 
 **Le Studio, pour créer à la main.** Vidéo, image, son ou objet 3D. Vous écrivez le prompt, donnez les images de départ, réglez le modèle. Les créations attendent leur tour dans une file. Une prise peut être modifiée, animée, agrandie, et une vidéo rendue plus fluide.
 
@@ -14,24 +14,24 @@ Une application Windows qui crée des images, des vidéos, des sons, des objets 
 
 **Les Archives.** Toutes vos prises, avec des filtres et une recherche par prompt, numéro, modèle, conversation ou bobine.
 
-**Un agent sur vos fichiers.** Moodix AI peut lire, chercher, écrire et modifier des fichiers, lancer des commandes, chercher sur le web et confier une partie du travail à des sous-agents, pendant que vous continuez à lui parler. Il lit aussi Word, Excel, PowerPoint et PDF, un document ou tout un dossier. Dans le dossier d'un projet, il suit son fichier `AGENTS.md`, ou `CLAUDE.md`. Chaque étape se relit : ce qui a été demandé et ce qui a été reçu. Un clic remet vos fichiers comme avant sa réponse.
+**Un agent sur vos fichiers.** Axolithe peut lire, chercher, écrire et modifier des fichiers, lancer des commandes, chercher sur le web et confier une partie du travail à des sous-agents, pendant que vous continuez à lui parler. Il lit aussi Word, Excel, PowerPoint et PDF, un document ou tout un dossier. Dans le dossier d'un projet, il suit son fichier `AGENTS.md`, ou `CLAUDE.md`. Chaque étape se relit : ce qui a été demandé et ce qui a été reçu. Un clic remet vos fichiers comme avant sa réponse.
 
-**Des maquettes.** Demandez une page ou un écran : Moodix AI l'écrit en HTML et la montre dans la conversation. Un clic l'ouvre en grand, vivante. Chaque version est gardée.
+**Des maquettes.** Demandez une page ou un écran : Axolithe l'écrit en HTML et la montre dans la conversation. Un clic l'ouvre en grand, vivante. Chaque version est gardée.
 
-**La mémoire.** Moodix AI retient seul ce que vous dites de durable, et retrouve vos anciennes conversations. Dans les Paramètres, vous voyez ce qu'il a retenu, vous le corrigez, l'oubliez, ou coupez le tout.
+**La mémoire.** Axolithe retient seul ce que vous dites de durable, et retrouve vos anciennes conversations. Dans les Paramètres, vous voyez ce qu'il a retenu, vous le corrigez, l'oubliez, ou coupez le tout.
 
-**La dictée.** Parlez au lieu d'écrire. Le modèle, 2,6 Go, se télécharge d'un clic, et le son reste sur votre ordinateur. Moodix la place seul : sur une carte graphique qui a de la place, où vos mots s'affichent pendant que vous parlez, sinon sur le processeur.
+**La dictée.** Parlez au lieu d'écrire. Le modèle, 2,6 Go, se télécharge d'un clic, et le son reste sur votre ordinateur. Axolithe la place seul : sur une carte graphique qui a de la place, où vos mots s'affichent pendant que vous parlez, sinon sur le processeur.
 
 ## Installer
 
-1. Téléchargez `Installer-Moodix-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 50 Mo.
+1. Téléchargez `Installer-Axolithe-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 50 Mo.
 2. Lancez-le. Il propose un dossier, installe, et télécharge les moteurs utiles à votre ordinateur (plusieurs Go avec une carte NVIDIA). Coupé, il reprend où il en était.
 3. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas signé par un certificat Windows. Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
 
 Pour vérifier le fichier avant de le lancer, dans PowerShell :
 
 ```powershell
-Get-FileHash .\Installer-Moodix-<version>-windows-x86_64.exe -Algorithm SHA256
+Get-FileHash .\Installer-Axolithe-<version>-windows-x86_64.exe -Algorithm SHA256
 ```
 
 Comparez le résultat (sans tenir compte des majuscules) avec l'empreinte donnée sur la page de la version, sous « Vérifier le fichier ».
@@ -47,11 +47,11 @@ Comparez le résultat (sans tenir compte des majuscules) avec l'empreinte donné
 
 ### Mettre à jour
 
-Les mises à jour se font dans l'application : « Mettre à jour », en bas à gauche des Paramètres. Une barre montre l'avancée. Moodix attend la fin d'une création, redémarre et revient où vous étiez. Il n'accepte qu'une version signée. Une version qui ne sait pas encore se mettre à jour seule le dit sur sa page : la suivante s'installe avec son installeur, par-dessus, sans rien perdre.
+Les mises à jour se font dans l'application : « Mettre à jour », en bas à gauche des Paramètres. Une barre montre l'avancée. Axolithe attend la fin d'une création, redémarre et revient où vous étiez. Il n'accepte qu'une version signée. Une version qui ne sait pas encore se mettre à jour seule le dit sur sa page : la suivante s'installe avec son installeur, par-dessus, sans rien perdre.
 
 ## Les modèles
 
-Aucun modèle n'est fourni. À l'installation, Moodix propose un modèle de chat adapté à votre carte. Pour un modèle de création que Moodix connaît, il propose de télécharger les fichiers manquants chez leur éditeur. Rien ne part sans votre clic, et une licence qui pose des conditions est montrée avant.
+Aucun modèle n'est fourni. À l'installation, Axolithe propose un modèle de chat adapté à votre carte. Pour un modèle de création qu'Axolithe connaît, il propose de télécharger les fichiers manquants chez leur éditeur. Rien ne part sans votre clic, et une licence qui pose des conditions est montrée avant.
 
 | Sorte | Modèles pris en charge |
 | --- | --- |
@@ -66,9 +66,9 @@ Chaque modèle garde sa licence. Certaines limitent l'usage commercial ou les pa
 
 ## Vos données
 
-**Sur l'ordinateur :** les créations, les conversations, les souvenirs et les réglages. Avec un modèle de chat local et des créations locales, vos demandes sont traitées sur place. Le serveur de Moodix n'écoute que sur `127.0.0.1`.
+**Sur l'ordinateur :** les créations, les conversations, les souvenirs et les réglages. Avec un modèle de chat local et des créations locales, vos demandes sont traitées sur place. Le serveur d'Axolithe n'écoute que sur `127.0.0.1`.
 
-**Ce que Moodix va chercher en ligne :** ses mises à jour, les moteurs et bibliothèques à installer, et les modèles que vous demandez à télécharger.
+**Ce qu'Axolithe va chercher en ligne :** ses mises à jour, les moteurs et bibliothèques à installer, et les modèles que vous demandez à télécharger.
 
 **Ce qui peut partir, selon vos choix :**
 
@@ -89,7 +89,7 @@ Pour les créations locales, rien ne part sans votre clic (« Créer », « Auto
 
 ## Venir de l'ancienne version
 
-L'ancienne version, écrite en Node, ne passe pas toute seule à celle-ci. Lancez l'installeur. Il cherche l'ancien dossier par le raccourci « Moodix » et montre ce qu'il contient. S'il ne le trouve pas : « Modifier », puis « Localiser » à la ligne « Ancien Moodix ».
+L'ancienne version, écrite en Node, ne passe pas toute seule à celle-ci. Lancez l'installeur. Il cherche l'ancien dossier par son raccourci et montre ce qu'il contient. S'il ne le trouve pas : « Modifier », puis « Localiser » à la ligne « Ancienne version ».
 
 Un dossier mis à jour par `git pull` n'a plus l'ancien programme. Vos conversations, créations et modèles y sont toujours : l'installeur les reprend. Pour garder l'ancien, dans ce dossier : `git fetch --tags`, puis `git checkout v0.6.947`.
 
@@ -100,7 +100,7 @@ Il reprend les conversations, les prises, les références, les bobines, les ré
 Il faut Rust stable (1.89 au moins), Node.js 22 et les outils de compilation C++ de Visual Studio. Depuis la racine du dépôt :
 
 ```sh
-cargo run --manifest-path rust/Cargo.toml -p moodix
+cargo run --manifest-path rust/Cargo.toml -p axolithe
 cargo test --manifest-path rust/Cargo.toml --workspace
 node --test tests/*.mjs
 node rust/outils/fabriquer.mjs
@@ -110,6 +110,6 @@ La dernière commande fabrique l'installeur dans `rust/target/paquet/`. Les choi
 
 ## Licence et crédits
 
-Moodix est publié sous [PolyForm Noncommercial 1.0.0](LICENSE) : usage, modification et partage libres pour tout usage non commercial. Un usage commercial demande une autorisation. Ce n'est pas une licence « open source » au sens de l'OSI.
+Axolithe est publié sous [PolyForm Noncommercial 1.0.0](LICENSE) : usage, modification et partage libres pour tout usage non commercial. Un usage commercial demande une autorisation. Ce n'est pas une licence « open source » au sens de l'OSI.
 
 Les moteurs, bibliothèques, polices et modèles gardent leurs licences : voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Le chat local utilise [llama.cpp](https://github.com/ggml-org/llama.cpp).

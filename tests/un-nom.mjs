@@ -30,9 +30,9 @@ const lues = texte =>
 test('aucune variante de « en ligne » dans un texte que l’utilisateur lit', () => {
   const regardes = [
     ...fichiers('public', nom => /\.(html|mjs|js)$/.test(nom) && !nom.includes('/vendor/')),
-    ...fichiers('rust/crates/moodix-setup/interface', nom => /\.(html|mjs)$/.test(nom)),
+    ...fichiers('rust/crates/axolithe-setup/interface', nom => /\.(html|mjs)$/.test(nom)),
     ...fichiers('rust/crates', nom => /^rust\/crates\/[^/]+\/src\/.*\.rs$/.test(nom) && !/essais/.test(nom)),
-    'rust/crates/moodix-core/textes/fr.toml',
+    'rust/crates/axolithe-core/textes/fr.toml',
     'rust/outils/notes-de-version.md',
     'README.md',
     'DISTRIBUTION.md',

@@ -24,7 +24,7 @@ const composants = async a => {
       rang(bouton({ mot: 'Enregistrer', sorte: 'oui' }), bouton({ mot: 'Annuler', sorte: 'creux' }), bouton({ mot: 'Modifier', sorte: 'clair', icone: 'ecrit' }), bouton({ mot: 'Plus tard', sorte: 'doux' }), bouton({ mot: 'Générer', sorte: 'oui', eteint: 'Aucun modèle' })),
       rang(...['roue', 'dossier', 'grille', 'mic', 'haut', 'copie', 'corb'].map(nom => boutonIcone({ icone: nom, nom })), boutonIcone({ icone: 'haut', nom: 'Envoyer', eteint: 'Rien à envoyer' })),
       rang(...['en-cours', 'a-vous', 'a-venir', 'fait', 'non-vu', 'rate', 'arrete', 'refuse'].map(signe)),
-      champ({ nom: 'Dossier des images', valeur: 'D:\\\\Images\\\\Moodix', mono: true, bout: { mot: 'Localiser' } }), champ({ invite: 'Chercher un réglage', icone: 'cherche' }),
+      champ({ nom: 'Dossier des images', valeur: 'D:\\\\Images\\\\Axolithe', mono: true, bout: { mot: 'Localiser' } }), champ({ invite: 'Chercher un réglage', icone: 'cherche' }),
       rang(glissiere({ nom: 'Dose', pas: 5, valeur: 70, dit: v => v + ' %' }), interrupteur({ nom: 'Mis', mis: true }), interrupteur({ nom: 'Non' }), interrupteur({ nom: 'Éteint', eteint: 'Aucune carte' })));
     document.body.append(noeud('div', { id: 'planche', style: 'position:fixed;inset:60px 0 0;z-index:50;display:grid;grid-template-columns:660px 660px;gap:24px;place-content:start center;background:#0c0c0c' },
       planche(''), planche(' conversation'),

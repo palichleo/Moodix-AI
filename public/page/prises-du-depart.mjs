@@ -4,7 +4,7 @@
  */
 
 /**
- * Les prises d'un projet parmi celles de tous, comme `project-gallery` les rend (moodix-server/routes/donnees.rs) : celles de ses
+ * Les prises d'un projet parmi celles de tous, comme `project-gallery` les rend (axolithe-server/routes/donnees.rs) : celles de ses
  * conversations et de celle qui est ouverte, `gone` à part. null : elles ne peuvent pas en être tirées à l'identique.
  */
 export function prisesDuProjet(toutes, projet, conversation = '') {

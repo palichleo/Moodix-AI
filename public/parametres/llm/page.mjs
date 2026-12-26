@@ -4,8 +4,8 @@
 import { computeNames } from '../../llm-lines.mjs';
 import { memoryOf, sameMemory } from './modele.mjs';
 
-export function pageDUnLLM(moodix) {
-  const { $, state, llmServerId, llmValues, updateControls, loadModelDraft, estCeluiDuChat } = moodix;
+export function pageDUnLLM(axolithe) {
+  const { $, state, llmServerId, llmValues, updateControls, loadModelDraft, estCeluiDuChat } = axolithe;
   /** What the page of a LLM shows: its name, its files, its memory and its computing, what can be done there. */
   function paintLLMPage() {
     const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
@@ -14,17 +14,17 @@ export function pageDUnLLM(moodix) {
     const values = llmValues(item);
     try {
       // Its scale of context ends at what this model takes (its facts).
-      moodix.tokenControls.setValues({ ...values, contextMax: facts?.contextMax });
-      moodix.computeControls.setValues(values);
-      moodix.temperatureControl.setValues({ temperature: values.temperature, automatic: facts?.temperature });
+      axolithe.tokenControls.setValues({ ...values, contextMax: facts?.contextMax });
+      axolithe.computeControls.setValues(values);
+      axolithe.temperatureControl.setValues({ temperature: values.temperature, automatic: facts?.temperature });
       paintAdvanced(values, item);
     } catch {
       // Values the page cannot show (written by hand): those of the configuration.
-      moodix.tokenControls.setValues(state.config);
-      moodix.computeControls.setValues(state.config);
-      moodix.temperatureControl.setValues({ temperature: state.config.temperature, automatic: facts?.temperature });
+      axolithe.tokenControls.setValues(state.config);
+      axolithe.computeControls.setValues(state.config);
+      axolithe.temperatureControl.setValues({ temperature: state.config.temperature, automatic: facts?.temperature });
     }
-    // (0.6.657) A model Moodix places itself (Qwen4): « Carte graphique (automatique) », not « tout ».
+    // (0.6.657) A model Axolithe places itself (Qwen4): « Carte graphique (automatique) », not « tout ».
     const names = computeNames(Boolean(facts?.automatic));
     for (const choice of $('compute-segments')?.children ?? [])
       if (names[choice.dataset.value]) choice.textContent = names[choice.dataset.value];
@@ -39,7 +39,7 @@ export function pageDUnLLM(moodix) {
     if (state.llmPageId !== id) loadModelDraft(item);
     paintLLMPage();
     $('model-paths').open = true;
-    moodix.settingsPages?.open?.('ai', 'llm', { focus: true });
+    axolithe.settingsPages?.open?.('ai', 'llm', { focus: true });
     showPathEnds();
     return true;
   }
@@ -95,7 +95,7 @@ export function pageDUnLLM(moodix) {
   function rememberLLMValues() {
     let values;
     try {
-      values = { ...moodix.tokenControls.values(), ...moodix.computeControls.values(), ...advancedValues(), ...moodix.temperatureControl.values() };
+      values = { ...axolithe.tokenControls.values(), ...axolithe.computeControls.values(), ...advancedValues(), ...axolithe.temperatureControl.values() };
     } catch (error) {
       // Said once the field is left (a number of layers that is none).
       return error;
@@ -116,11 +116,11 @@ export function pageDUnLLM(moodix) {
     const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
     if (item) loadModelDraft(item);
     if (!$('settings').open) return;
-    if (moodix.settingsPages?.page?.('ai') === 'llm') {
+    if (axolithe.settingsPages?.page?.('ai') === 'llm') {
       paintLLMPage();
       showPathEnds();
     } else updateControls();
-    moodix.renderLLMList();
+    axolithe.renderLLMList();
   }
   /**
    * (0.6.800) The memory and the computing set in the page of a LLM, kept (the part « llm-memory »): a slider let go, a
@@ -129,14 +129,14 @@ export function pageDUnLLM(moodix) {
    */
   function keepLLMMemory() {
     const invalid = rememberLLMValues();
-    if (!invalid) return void moodix.keepSetting('llm-memory');
+    if (!invalid) return void axolithe.keepSetting('llm-memory');
     paintLLMPage();
-    moodix.settingsRefused(invalid);
+    axolithe.settingsRefused(invalid);
   }
   async function saveLLMMemory() {
     const llms = { ...(state.llmDrafts || {}) };
     // Those of the LLM in use go to its engine as well (the server puts them in config.json).
-    await moodix.keepSettings({ llms });
+    await axolithe.keepSettings({ llms });
     state.llmValues = { ...(state.llmValues || {}), ...llms };
     // What changed again while it was being kept stays in hand.
     for (const id of Object.keys(llms)) if (sameMemory(state.llmDrafts?.[id], llms[id])) delete state.llmDrafts[id];
@@ -144,12 +144,12 @@ export function pageDUnLLM(moodix) {
   /** The memory refused: what each LLM keeps, on its page again. */
   function showKeptLLMMemory() {
     state.llmDrafts = {};
-    if ($('settings').open && moodix.settingsPages?.page?.('ai') === 'llm') paintLLMPage();
+    if ($('settings').open && axolithe.settingsPages?.page?.('ai') === 'llm') paintLLMPage();
   }
   /** The same for a LLM, in its page when it is the one shown. */
   function llmRefused(error) {
-    if (!$('settings').open || moodix.settingsPages?.page?.('ai') !== 'llm' || $('settings').dataset.tab !== 'ai')
-      return moodix.settingsRefused(error);
+    if (!$('settings').open || axolithe.settingsPages?.page?.('ai') !== 'llm' || $('settings').dataset.tab !== 'ai')
+      return axolithe.settingsRefused(error);
     $('llm-error').textContent = error?.message || String(error);
     $('llm-error').hidden = false;
   }

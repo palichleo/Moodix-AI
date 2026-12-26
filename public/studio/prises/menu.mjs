@@ -133,7 +133,7 @@ export function menuDesPrises(studio) {
    */
   function castMenu(member, anchor) {
     glassMenu(anchor, anchor, 'Actions · ' + member.name, [
-      { label: 'Ouvrir sa fiche', title: 'Son nom, ce que Moodix ajoute, ses images', run: () => distribution.openSheet(member.id, { anchor }) },
+      { label: 'Ouvrir sa fiche', title: 'Son nom, ce qu’Axolithe ajoute, ses images', run: () => distribution.openSheet(member.id, { anchor }) },
       { label: 'Supprimer', title: 'Le retirer de la distribution du projet', danger: true, run: () => distribution.remove(member) },
     ]);
   }

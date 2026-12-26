@@ -1,14 +1,14 @@
 {
-  "name": "moodix",
+  "name": "axolithe",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
-  "description": "Outils de vérification et de fabrication de Moodix.",
+  "description": "Outils de vérification et de fabrication d’Axolithe.",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "start": "cargo run --manifest-path rust/Cargo.toml -p moodix",
+    "start": "cargo run --manifest-path rust/Cargo.toml -p axolithe",
     "test": "node --test --test-timeout=600000 tests/*.mjs",
     "check:ui": "node scripts/check-ui.mjs",
     "check:fluidity": "node scripts/check-ui.mjs --fluidity=window"

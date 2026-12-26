@@ -1,16 +1,16 @@
 /**
- * Moodix s'arrête ou redémarre : ce qui n'est pas gardé l'est d'abord ; refusé, il reste ouvert et le dit.
+ * Axolithe s'arrête ou redémarre : ce qui n'est pas gardé l'est d'abord ; refusé, il reste ouvert et le dit.
  */
 import { creationFinie } from '../conversations/registre.mjs';
 import { serveurEnPlace } from '../page/serveur.mjs';
 import { compactSession } from './reprise.mjs';
 
-export function arret(moodix) {
+export function arret(axolithe) {
   const {
     $, state, api, notice, demander, settingsKept, updateControls, persistConversation, historiqueEcrit, settingsRefused,
     sessionOfPage, rendreLaSession, rechargerApres,
-  } = moodix;
-  /** Ce que la bobine n'a pas encore gardé l'est avant que Moodix s'arrête : refusé, il reste ouvert et le dit. */
+  } = axolithe;
+  /** Ce que la bobine n'a pas encore gardé l'est avant qu'Axolithe s'arrête : refusé, il reste ouvert et le dit. */
   async function bobineGardee() {
     if ((await state.studio?.bobine?.().garder?.()) === false)
       throw Error('La bobine n’a pas été enregistrée. L’application reste ouverte.');
@@ -39,8 +39,8 @@ export function arret(moodix) {
       await api('shutdown', {});
       state.connected = false;
       $('settings').close();
-      // (0.6.592) Dans la fenêtre de Moodix, elle se ferme aussi (desktop/src/main.rs, WATCH et CLOSED).
-      if (typeof globalThis.moodixFermer === 'function') globalThis.moodixFermer();
+      // (0.6.592) Dans la fenêtre d'Axolithe, elle se ferme aussi (desktop/src/main.rs, WATCH et CLOSED).
+      if (typeof globalThis.axolitheFermer === 'function') globalThis.axolitheFermer();
       else notice('Application arrêtée. Vous pouvez fermer cet onglet.');
     } catch (error) {
       state.closingApp = false;
@@ -96,7 +96,7 @@ export function arret(moodix) {
       // next loading of the page took back an older conversation and its draft, « Application redémarrée.
       // Conversation restaurée. », for a restart that never was.
       if (same) await api('updates/session/clear', {}).catch(() => {});
-      throw Error('Moodix n’a pas redémarré. Fermez-le, puis rouvrez-le.');
+      throw Error('Axolithe n’a pas redémarré. Fermez-le, puis rouvrez-le.');
     } catch (error) {
       state.closingApp = false;
       state.miseAJour.redemarre(false);
@@ -105,7 +105,7 @@ export function arret(moodix) {
       updateControls();
     }
   }
-  // (0.6.588) Asked by the window of Moodix when it is closed (desktop/src/main.rs, making): whether a creation is being
+  // (0.6.588) Asked by the window of Axolithe when it is closed (desktop/src/main.rs, making): whether a creation is being
   // made or waits for its turn in this page, to go by itself. Closed then, the window stays near the clock until its end,
   // and closes after it; otherwise it closes at once. A take being made (the server says it too), the queue of the
   // Studio, a series of the Bobine, its film being exported. Not an answer of the chat, nor what waits for the user (a
@@ -128,7 +128,7 @@ export function arret(moodix) {
     try {
       return (
         (await bobine.garder()) ||
-        (await demander('Fermer Moodix ?', { mots: 'La bobine n’a pas été enregistrée.', oui: 'Fermer' }))
+        (await demander('Fermer Axolithe ?', { mots: 'La bobine n’a pas été enregistrée.', oui: 'Fermer' }))
       );
     } finally {
       bobineDemandee = false;

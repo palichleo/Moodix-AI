@@ -51,13 +51,13 @@ export function cases(studio) {
           ' : la bibliothèque est occupée ou le fichier est illisible.',
       );
     // Its copy took a moment (a clip): another conversation or another mode is shown by now, or
-    // Moodix AI proposes there. The slot of that name on the page is no longer the one it was given
+    // Axolithe proposes there. The slot of that name on the page is no longer the one it was given
     // to (a clip dropped on « Vidéo à suivre » became the image to modify of Image): not placed.
     if (avant !== tenu() || answering())
       return notice(
         (media === 'video' ? 'Vidéo gardée' : 'Image gardée') +
           ' dans les références du projet, mais pas placée : ' +
-          (avant === tenu() ? 'Moodix AI propose une création ici.' : partie(avant) + ' Déposez-la de nouveau dans sa case.'),
+          (avant === tenu() ? 'Axolithe propose une création ici.' : partie(avant) + ' Déposez-la de nouveau dans sa case.'),
       );
     const [resource] = imported;
     (drafts[etat.mode].inputs[role] ??= [])[index] = {
@@ -150,7 +150,7 @@ export function cases(studio) {
     render();
   }
   /**
-   * One piece of the plateau (moodix-design.md 13; 0.6.201, capture 93): its case, dashed while empty, with
+   * One piece of the plateau (axolithe-design.md 13; 0.6.201, capture 93): its case, dashed while empty, with
    * its picto (« @ » for a subject); given, its picture, the picto kept small in a badge (« @1 »); and under
    * it its word (`word`: « Début », « Sujet »), the whole name in its tooltip and for screen readers. A click
    * picks a file; a file dropped on it, or the image of another case (that changes its role); × takes it back.
@@ -165,13 +165,13 @@ export function cases(studio) {
       // it is no case of this model, so nothing is dropped on it.
       clash = exclusiveWith(workflow, role),
       refused = clash.length ? `Ne se combine pas avec : ${clash.map(other => ROLES[other]).join(', ')}` : '',
-      // The inputs of a proposal are those Moodix AI chose: they change role, not image.
+      // The inputs of a proposal are those Axolithe chose: they change role, not image.
       tile = node(
         'div',
         'studio-slot' + (value ? ' is-filled' : '') + (refused ? ' is-blocked' : '') + (off ? ' is-off' : ''),
       );
     tile.dataset.slot = role + '-' + index;
-    // (0.6.539) The case of an image Moodix AI put there wears its light (lightUp).
+    // (0.6.539) The case of an image Axolithe put there wears its light (lightUp).
     if (value) etat.aimed.push([tile, `slot:${role}-${index}`]);
     const pick = button('studio-slot-pick', '', () => {
       // (0.6.202) Kept for a model that takes it: a click says so, as its tooltip does.

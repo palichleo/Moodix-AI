@@ -5,7 +5,7 @@ const STUDIO_ID = '57ad1000-0000-4000-8000-000000000001';
 import { setupCitedTakes } from '../public/cited-takes.mjs';
 import { node } from '../public/page/dessins.mjs';
 import { creationsALaMain } from '../public/studio/creer.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
 const ENGINE = 2_300_676_470;
@@ -190,7 +190,7 @@ test('a character replaced in a video: its model among the videos, a video and a
     assert.deepEqual([first.textContent, first.tabIndex, first.attributes.role, first.dataset.tipSide], ['?', 0, 'img', 'right']);
     assert.match(first.dataset.help, /« penguin ».*\n.*« girl, handkerchief »/s);
     assert.equal(first.attributes['aria-label'], 'Aide : ' + first.dataset.help);
-    // The name and its « ? », nothing else (0.6.92: no mark « Moodix AI peut régler ce paramètre »).
+    // The name and its « ? », nothing else (0.6.92: no mark « Axolithe peut régler ce paramètre »).
     assert.equal(who()[0].children[0].children.length, 1);
     // The character: its own window, « Qui dessiner »; that of the video is closed.
     cases()[1].onclick();
@@ -495,7 +495,7 @@ test('the format frame keeps the ratio and fits its box, wide or tall', async ()
   }
 });
 
-test('a proposal of Moodix AI read in the Studio’s terms, with what the assistant may change', async () => {
+test('a proposal of Axolithe read in the Studio’s terms, with what the assistant may change', async () => {
   const { proposedValues } = await import('../public/studio/valeurs.mjs');
   const offered = [
     { id: 'ltx', name: 'LTX 2.5', settings: [] },
@@ -710,7 +710,7 @@ const formatsGreyed = body =>
   (body.find('studio-bar-format')[0]?.children ?? []).filter(option => option.disabled).map(option => [option.value, option.title]);
 
 /** A page that remembers what each element is, with the Studio set up in it; `routes` answers its requests. */
-// The view of the Studio a test set up last: locked (`inert`) while Moodix AI lays a proposal out (settle).
+// The view of the Studio a test set up last: locked (`inert`) while Axolithe lays a proposal out (settle).
 let lastView = null;
 /** Une création qui se fait, telle que l'essai la voit : sa couche dans son cadre, et ce qu'on lui a dit (`vu`). */
 const enCoursVu = node => ({ depart = '', petit = false } = {}) => {
@@ -763,7 +763,7 @@ async function studioPage(tools, routes = {}, options = {}) {
     add(option) {
       this.children.push(option);
     }
-    /** (0.6.600) As a page does it: the question of Moodix AI goes under the prompt this way. */
+    /** (0.6.600) As a page does it: the question of Axolithe goes under the prompt this way. */
     remove() {
       if (!this.parentNode) return;
       this.parentNode.children = this.parentNode.children.filter(child => child !== this);
@@ -853,7 +853,7 @@ async function studioPage(tools, routes = {}, options = {}) {
   const globals = {
     document: {
       getElementById: id => page[id] ?? null,
-      // A setting Moodix AI sets (options.targets): somewhere on the page. (options.querySelector:
+      // A setting Axolithe sets (options.targets): somewhere on the page. (options.querySelector:
       // the page a test lays out itself, 0.6.102.)
       querySelector: options.querySelector
         ? options.querySelector
@@ -1026,7 +1026,7 @@ async function studioPage(tools, routes = {}, options = {}) {
 }
 const sizes = { width: { min: 256, max: 2048, multipleOf: 32 }, height: { min: 256, max: 2048, multipleOf: 32 } };
 /**
- * What the page had begun is done: 15 ms, then (0.6.415) as long as Moodix AI lays a proposal out, the Studio
+ * What the page had begun is done: 15 ms, then (0.6.415) as long as Axolithe lays a proposal out, the Studio
  * locked meanwhile (`inert`), up to a second more. The 15 ms alone did not always suffice on a busy computer:
  * the proposal not laid yet, its model was not the one expected, and a « Générer » clicked on the locked Studio
  * answered nothing, the test waiting for good (and the tests after it in the file given up with it).
@@ -1286,7 +1286,7 @@ test('la scène prend le format de la prise montrée, son numéro dessus ; penda
     const [label] = body.find('studio-frame-label');
     assert.equal(label.textContent, 'PRISE 4');
     assert.equal(label.className, 'studio-frame-label is-take');
-    // The same take is what Moodix AI is told the user has on their screen (app.js, `screen`).
+    // The same take is what Axolithe is told the user has on their screen (app.js, `screen`).
     assert.deepEqual(studio.screenTake(), { take: 4, media: 'video' });
     // The readout says the format chosen, which the screen has.
     assert.match(body.find('studio-readout')[0].textContent, /^16:9/);
@@ -1382,7 +1382,7 @@ test('the creations of the former Studio are no longer shown, nothing chooses th
   const page = await studioPage({ create_image: [image] }, {}, { legacy: [old] });
   const { body, restore } = page;
   try {
-    // moodix-design.md 7 bis 7: no « Cette conversation / Ancien Studio »; their files stay in output.
+    // axolithe-design.md 7 bis 7: no « Cette conversation / Ancien Studio »; their files stay in output.
     assert.deepEqual(body.find('studio-source-pick'), []);
     // (0.6.600) What the Prises of the page will hold (the Sortie of before), in words alone.
     assert.deepEqual(prises(page), []);
@@ -2259,7 +2259,7 @@ test('(0.6.477) a take made with boxes comes back in the Studio with them', asyn
       outputs: [{ originalUrl: '/poster.png', take: 6, width: 1024, height: 1024 }],
     },
     opened = [];
-  // A proposal of Moodix AI made with boxes: its caption in the prompt, its boxes on their piece.
+  // A proposal of Axolithe made with boxes: its caption in the prompt, its boxes on their piece.
   const plan = { prompt, parameters: { width: 1024, height: 1024 } },
     proposed = proposedValues({ tool: 'create_image', plan }, [moss]);
   assert.deepEqual(
@@ -2339,7 +2339,7 @@ test('(0.6.477) a take made with boxes comes back in the Studio with them', asyn
   }
 });
 
-test('(0.6.204) the window of a piece closes at a press beside it, at Échap, with its piece, for the list « Ajouter »; under a proposal its images are those of Moodix AI', async () => {
+test('(0.6.204) the window of a piece closes at a press beside it, at Échap, with its piece, for the list « Ajouter »; under a proposal its images are those of Axolithe', async () => {
   const image = { count: 1, media: ['image'] },
     shape = { limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true, lengths: { seconds: [121 / 24], standard: 121 / 24 } },
     ltx = { ...shape, id: 'l', name: 'LTX 2.5', roles: { start_image: image, end_image: image, reference: { count: 3, media: ['image'] } } },
@@ -2441,7 +2441,7 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
   } finally {
     page.restore();
   }
-  // Under a proposal of Moodix AI: the window of its image opens, « Changer… » greyed with why, no « Retirer ».
+  // Under a proposal of Axolithe: the window of its image opens, « Changer… » greyed with why, no « Retirer ».
   const { clip, request } = proposalOf();
   request.plan.references = [{ role: 'start_image', roleLabel: 'Image de début', preview: '/debut.jpg' }];
   page = await studioPage({ create_video: [clip] }, {});
@@ -2971,7 +2971,7 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
       ['Photos, illustrations, retouche d’une image. ', [['studio-absent-size', 'Pas sur cet ordinateur · 17,7 Go']]],
     );
     // « Télécharger · 17,7 Go » in the glass of « Générer », its licence in its bubble; « × n » gone. (0.6.600)
-    // Moodix AI at the top left of the page.
+    // Axolithe at the top left of the page.
     const [get] = body.find('studio-get');
     assert.deepEqual(
       [labelOf(get), get.title, get.disabled, get.children[0].glyph],
@@ -3515,7 +3515,7 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
     account.restore();
   }
   // The engine that starts: the line there, empty, between the screen and its bar. (0.6.600) The page as it will be
-  // once ready, its two blocks (shell), « Créer » waiting at the foot of the prompt, Moodix AI at the top left.
+  // once ready, its two blocks (shell), « Créer » waiting at the foot of the prompt, Axolithe at the top left.
   const starting = await studioPage({}, {}, { engine: () => ({ state: 'starting' }) });
   try {
     assert.equal(starting.body.find('studio-engine-go').length, 1);
@@ -3565,7 +3565,7 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
     const { body } = page,
       line = () => body.find('studio-absent-line').map(said => said.textContent),
       alone =
-        'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
+        'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
         'installé une seule fois pour tous les modèles.';
     // Its files and the engine its click prepares: counted in its button, said in its bubble.
     const [get] = body.find('studio-get');
@@ -3573,7 +3573,7 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
       [labelOf(get), get.title],
       [
         'Télécharger · 19,8 Go',
-        'Licence : Apache-2.0. En téléchargeant, vous l’acceptez. Le moteur de génération de Moodix se télécharge ' +
+        'Licence : Apache-2.0. En téléchargeant, vous l’acceptez. Le moteur de génération d’Axolithe se télécharge ' +
           'avec : environ 2,1 Go, une seule fois pour tous les modèles.',
       ],
     );
@@ -3708,7 +3708,7 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
   const rail = name => body.find('studio-bar-acts')[0]?.find('output-action-' + name)[0],
     lines = () => body.find('studio-absent-line').map(line => line.textContent),
     alone =
-      'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
+      'Les fichiers sont là : il manque le moteur de génération d’Axolithe, environ 2,1 Go, ' +
       'installé une seule fois pour tous les modèles.';
   try {
     await settle();
@@ -3780,8 +3780,8 @@ test('(0.6.479) why a download failed stays with its model, never said on anothe
   }
 });
 
-test('a proposal of Moodix AI is never set with a model said not on this computer: the tools are read again (0.6.480)', async () => {
-  // The tools were read before the download of Clip ended: not on this computer, they said. Moodix AI proposes it.
+test('a proposal of Axolithe is never set with a model said not on this computer: the tools are read again (0.6.480)', async () => {
+  // The tools were read before the download of Clip ended: not on this computer, they said. Axolithe proposes it.
   const { clip, request } = proposalOf(),
     other = absentModel('h3', 'MiniMax H3 Omni'),
     absent = { ...clip, unavailable: 'Fichier introuvable pour « Modèle » : v.safetensors.' },
@@ -3988,7 +3988,7 @@ test('typing does not light « Générer » greyed while the page is held a mome
   }
 });
 
-test('« Générer » is not greyed for an input a proposal of Moodix AI puts itself, a character being checked, the clip of a continuation; typing leaves « Libérer le GPU » alone (0.6.188)', async () => {
+test('« Générer » is not greyed for an input a proposal of Axolithe puts itself, a character being checked, the clip of a continuation; typing leaves « Libérer le GPU » alone (0.6.188)', async () => {
   // A proposal puts its images itself, as it writes its prompt (55): its « Générer » is the answer. Refused, the
   // Studio is the user's again, and so is the rule.
   const { clip, request } = proposalOf();
@@ -4003,7 +4003,7 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
     assert.equal(/is-filled/.test(page.body.find('studio-slot')[0].className), false);
     const go = page.body.find('studio-go')[0];
     assert.equal(go.disabled, false);
-    assert.match(go.title, /^Créer la proposition de Moodix AI \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(go.title, /^Créer la proposition d’Axolithe \((Ctrl|⌘)\+Entrée\)$/);
     page.studio.decline();
     assert.equal(await answer, 'deny');
     assert.equal(page.prompt().value, 'mon texte');
@@ -4183,7 +4183,7 @@ test('Ctrl + Entrée generates from anywhere in the Studio, and the button says 
   }
 });
 
-test('« Moodix AI » (« Agent » before), at the top left of the page, opens the chat as the band at the foot did', async () => {
+test('« Axolithe » (« Agent » before), at the top left of the page, opens the chat as the band at the foot did', async () => {
   const image = {
     id: 'w',
     name: 'Image',
@@ -4198,7 +4198,7 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
   try {
     const group = body.find('studio-go-group')[0],
       go = body.find('studio-go')[0];
-    // (0.6.888) The Studio makes no button of its own for Moodix AI (its pill is in the bar): [« − 1 + » | « Créer »]
+    // (0.6.888) The Studio makes no button of its own for Axolithe (its pill is in the bar): [« − 1 + » | « Créer »]
     // at the foot of the prompt.
     const [glass] = body.find('studio-go-glass'),
       [tries] = body.find('studio-tries');
@@ -4211,7 +4211,7 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
       ['Une version de moins', 'studio-tries-count', 'Une version de plus'],
     );
     // No colour along a foot any more; (0.6.600) no Sortie.
-    assert.deepEqual([body.find('moodix-rule').length, body.find('is-output').length], [0, 0]);
+    assert.deepEqual([body.find('axolithe-rule').length, body.find('is-output').length], [0, 0]);
   } finally {
     restore();
   }
@@ -4848,7 +4848,7 @@ test('(0.6.254) « 3 »: three takes one after the other, the same settings and 
   }
 });
 
-test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one take (the page Agrandir, a proposal of Moodix AI), and back to one whatever changes the page', async () => {
+test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one take (the page Agrandir, a proposal of Axolithe), and back to one whatever changes the page', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     seedvr = { id: 'sv', name: 'Upscale SeedVR2', media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish: { key: 'scale', choices: [2, 4], standard: 2 } };
   const clip = { id: 'c', conversationId: 'c1', mediaType: 'video', workflowId: 'wan', prompt: 'la mer', outputs: [{ originalUrl: '/c.mp4', take: 2, width: 832, height: 480 }] };
@@ -4894,7 +4894,7 @@ test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one 
   } finally {
     restore();
   }
-  // Under a proposal of Moodix AI: at one, greyed; made, still one.
+  // Under a proposal of Axolithe: at one, greyed; made, still one.
   const { clip: model, request } = proposalOf();
   const proposed = await studioPage({ create_video: [model] }, {});
   try {
@@ -5017,7 +5017,7 @@ test('(0.6.456) the card held after a take that failed: the Studio says why unde
   }
 });
 
-test('(0.6.253) while the chat answers, « Générer » waits greyed with its reason, and comes back at its end; Moodix AI stays at hand', async () => {
+test('(0.6.253) while the chat answers, « Générer » waits greyed with its reason, and comes back at its end; Axolithe stays at hand', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
   const reason = 'Attendez la fin de la réponse en cours.';
   let busy = reason;
@@ -5146,13 +5146,13 @@ test('« Améliorer le prompt » rewrites what is typed, which can be taken back
     studio.prompt().oninput();
     // Ready: it says what it does, and its keys.
     studio.studio.render();
-    assert.match(wand().title, /^Améliorer le prompt avec Moodix AI \((Ctrl|⌘)\+E\)$/);
+    assert.match(wand().title, /^Améliorer le prompt avec Axolithe \((Ctrl|⌘)\+E\)$/);
     const asking = body.find('studio-enrich-go')[0].onclick();
     await settle();
-    // At work: greyed, its name and its tooltip say what Moodix AI is doing.
+    // At work: greyed, its name and its tooltip say what Axolithe is doing.
     assert.deepEqual(
       [wand().children.at(-1).textContent, wand().attributes['aria-label'], wand().title, wand().disabled],
-      ['Amélioration du prompt…', 'Amélioration du prompt…', 'Moodix AI enrichit votre texte…', true],
+      ['Amélioration du prompt…', 'Amélioration du prompt…', 'Axolithe enrichit votre texte…', true],
     );
     answer();
     await asking;
@@ -5363,7 +5363,7 @@ test('the LoRAs of a model do not follow to a model of another family, and come 
   }
 });
 
-/** A video workflow with three lengths and a proposal of Moodix AI for it. */
+/** A video workflow with three lengths and a proposal of Axolithe for it. */
 function proposalOf({ prompt = 'Un renard se lève', frames = 121 } = {}) {
   const clip = {
     id: 'v',
@@ -5409,7 +5409,7 @@ function proposalOf({ prompt = 'Un renard se lève', frames = 121 } = {}) {
 /** A suite of tool calls recorded (tests/fixtures), replayed without a language model. */
 async function recordedProposal() {
   const { readFile } = await import('node:fs/promises');
-  return JSON.parse(await readFile(new URL('./fixtures/moodix-ai-studio.json', import.meta.url), 'utf8'));
+  return JSON.parse(await readFile(new URL('./fixtures/axolithe-studio.json', import.meta.url), 'utf8'));
 }
 /** The Studio of the replay: LTX 2.5 after MiniMax H3 Omni, and the take 1 of the project. */
 function replayStudio() {
@@ -5439,7 +5439,7 @@ function replayStudio() {
 const until = async (check, tries = 400) => {
   for (let at = 0; at < tries && !check(); at++) await new Promise(resolve => setTimeout(resolve, 2));
 };
-/** (0.6.539) What wears the light of Moodix AI on the page of a test: the keys of the fields it set. */
+/** (0.6.539) What wears the light of Axolithe on the page of a test: the keys of the fields it set. */
 function litOf({ page }) {
   const walk = element => (Array.isArray(element?.children) ? [element, ...element.children.flatMap(walk)] : [element]);
   // (The bar of the modes is in the head of the screen, in the body: once.)
@@ -5459,7 +5459,7 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     const answer = studio.studio.propose(structuredClone(recorded.request), new AbortController().signal);
     await until(setAndWaiting(studio));
     // No pointer any more (the mock-up of 1/12): the mode, the model, the prompt, the take in its case, the
-    // format, the length, all set at once, each known as set by Moodix AI.
+    // format, the length, all set at once, each known as set by Axolithe.
     assert.deepEqual(litOf(studio).sort(), ['duration', 'kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
     // (Léo, 16/12: « le logo apparaît partout, c'est horrible ») Nothing laid over them: « Créer » alone is lit.
     assert.equal(body.find('ai-lit').length + body.find('ai-lit-mark').length, 0);
@@ -5468,7 +5468,7 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     assert.equal(body.dataset.mode, 'video');
     assert.equal(studio.prompt().value, recorded.request.plan.prompt);
     assert.equal(body.find('studio-slot')[0].children[0].children[0].src, '/portrait.webp');
-    // (0.6.861) The length of a video set by Moodix AI: the sliding pill wears the light, no bar.
+    // (0.6.861) The length of a video set by Axolithe: the sliding pill wears the light, no bar.
     const duration = body.find('studio-span-time')[0];
     assert.equal(duration.attributes['aria-valuetext'], '06.04 S');
     // It waits, « Refuser » beside « Générer »; nothing starts by itself.
@@ -5484,7 +5484,7 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
   }
 });
 
-test('a model that cannot do without a subject asks for « un sujet »; Moodix AI lays a take there « comme sujet » (0.6.190)', async () => {
+test('a model that cannot do without a subject asks for « un sujet »; Axolithe lays a take there « comme sujet » (0.6.190)', async () => {
   // (0.6.190) The case that receives a character, an object or a place is a « Sujet », no longer a « Référence »
   // (#ref and « Références du projet » are files, and keep their name).
   const omni = {
@@ -5507,7 +5507,7 @@ test('a model that cannot do without a subject asks for « un sujet »; Moodix A
   } finally {
     page.restore();
   }
-  // A take Moodix AI lays in that case: the case of the subject wears its light (0.6.539).
+  // A take Axolithe lays in that case: the case of the subject wears its light (0.6.539).
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   Object.assign(recorded.request.plan.references[0], { input: 'subject-1', role: 'msr_image', roleLabel: 'Sujet' });
@@ -5524,7 +5524,7 @@ test('a model that cannot do without a subject asks for « un sujet »; Moodix A
   }
 });
 
-test('while Moodix AI sets the Studio nothing answers; set, a field changed loses its light alone', async () => {
+test('while Axolithe sets the Studio nothing answers; set, a field changed loses its light alone', async () => {
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   const studio = await studioPage(tools, {}, { runs, targets: true });
@@ -5634,7 +5634,7 @@ test('a take just made stays its conversation’s until it is on its screen: the
   }
 });
 
-test('Moodix AI sets its proposal in the Studio and waits: « Générer » is the answer, with the user’s changes', async () => {
+test('Axolithe sets its proposal in the Studio and waits: « Générer » is the answer, with the user’s changes', async () => {
   const { clip, request } = proposalOf();
   const studio = await studioPage(
     { create_video: [clip] },
@@ -5942,7 +5942,7 @@ test('the LoRAs of the workflow show in the Studio: those of the assistant are s
   }
 });
 
-test('a proposal of Moodix AI switches the LoRAs of the workflow as it has them; changed here, they go with « Générer »', async () => {
+test('a proposal of Axolithe switches the LoRAs of the workflow as it has them; changed here, they go with « Générer »', async () => {
   const { clip, request } = proposalOf();
   request.plan.loras = [
     { id: 'grain', strength: 1.2 },
@@ -5957,7 +5957,7 @@ test('a proposal of Moodix AI switches the LoRAs of the workflow as it has them;
     const answer = studio.studio.propose(request, new AbortController().signal);
     await settle();
     const [grain] = body.find('studio-lora-switch');
-    assert.equal(grain.checked, true, 'on, as Moodix AI has it');
+    assert.equal(grain.checked, true, 'on, as Axolithe has it');
     assert.equal(body.find('studio-lora-row')[0].find('studio-bar-value')[0].textContent, '1,20');
     // The user switches it off before generating: the change goes with the answer.
     grain.checked = false;
@@ -6110,7 +6110,7 @@ test('a replacement proposed in the chat is set in the Studio: model, video, cha
   }
 });
 
-test('the character Moodix AI made is checked: OK keeps it, « Autre image » has another made, « Annuler » stops', async () => {
+test('the character Axolithe made is checked: OK keeps it, « Autre image » has another made, « Annuler » stops', async () => {
   const krea = {
       id: 'k',
       name: 'Krea 2',
@@ -6166,7 +6166,7 @@ test('the character Moodix AI made is checked: OK keeps it, « Autre image » ha
   }
 });
 
-test('a replacement whose character Moodix AI just made: the pointer has its prompt written from the video and that image', async () => {
+test('a replacement whose character Axolithe just made: the pointer has its prompt written from the video and that image', async () => {
   const scail = {
       id: 's',
       name: 'SCAIL-2',
@@ -6228,7 +6228,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
     // (Allowed in the settings: started by itself, « auto », 0.6.538.)
     assert.equal(await studio.studio.propose(proposal(), new AbortController().signal), 'auto');
     // The chat model sees the video and the character where they were made, with what the user
-    // asked and the prompt of Moodix AI as a draft.
+    // asked and the prompt of Axolithe as a draft.
     assert.deepEqual(studio.asked.find(([route]) => route === 'studio/enrich')[1], {
       prompt: 'remplace le pingouin par une joueuse de volley',
       draft: drafted,
@@ -6243,7 +6243,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
   } finally {
     studio.restore();
   }
-  // The chat model cannot write it: the prompt of Moodix AI is made, and the Studio says why.
+  // The chat model cannot write it: the prompt of Axolithe is made, and the Studio says why.
   studio = await studioPage(
     { replace_character: [scail] },
     {
@@ -6255,7 +6255,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
   );
   try {
     assert.equal(await studio.studio.propose(proposal(), new AbortController().signal), 'auto');
-    assert.equal(studio.notices.at(-1), 'Prompt de Moodix AI gardé : Ce modèle de chat ne voit pas les images.');
+    assert.equal(studio.notices.at(-1), 'Prompt d’Axolithe gardé : Ce modèle de chat ne voit pas les images.');
     assert.equal(studio.prompt().value, drafted);
     assert.equal(studio.asked.filter(([route]) => route === 'tools/revise').length, 0);
   } finally {
@@ -6581,7 +6581,7 @@ test('the size a take was made at is the one shown, outside the lists too: asked
       parameters: { width, height, seed: 3 },
       outputs: [{ originalUrl: `/${id}.png`, thumbUrl: `/${id}.jpg` }],
     }),
-    // Moodix AI proposes a portrait of 1080 × 1920 from the chat of the Studio.
+    // Axolithe proposes a portrait of 1080 × 1920 from the chat of the Studio.
     proposed = {
       requestId: 'p',
       approvalToken: 't',
@@ -6646,7 +6646,7 @@ test('the size a take was made at is the one shown, outside the lists too: asked
     chooseFormat(body, '1:1');
     assert.equal(size(), '1024 × 1024');
     assert.equal(resolutionShown(body).of, 6);
-    // Proposed by Moodix AI at 1080 × 1920, then answered: its size stays once its take is made.
+    // Proposed by Axolithe at 1080 × 1920, then answered: its size stays once its take is made.
     const answer = studio.propose(proposed, new AbortController().signal);
     await settle();
     assert.equal(size(), '1080 × 1920');
@@ -6958,7 +6958,7 @@ test('a take dropped on the screen is shown there with all that made it but its 
   }
 });
 
-test('a file dropped on the screen: one Moodix made says what made it, whatever its name; one from elsewhere changes no setting', async () => {
+test('a file dropped on the screen: one Axolithe made says what made it, whatever its name; one from elsewhere changes no setting', async () => {
   const { boiteMp4, morceauPng } = await import('./fixtures/fiche.mjs');
   const be = value => {
       const bytes = Buffer.alloc(4);
@@ -6983,15 +6983,15 @@ test('a file dropped on the screen: one Moodix made says what made it, whatever 
     page.prompt().value = 'mon idée en cours';
     page.prompt().oninput();
     // A clip of this project, renamed on the disk: its sheet names it; it is that take.
-    await drop(file(Buffer.concat([film, boiteMp4({ moodix: 1, id: 'film', mediaType: 'video' })]), 'vacances (1).mp4', 'video/mp4'));
+    await drop(file(Buffer.concat([film, boiteMp4({ axolithe: 1, id: 'film', mediaType: 'video' })]), 'vacances (1).mp4', 'video/mp4'));
     assert.equal(body.dataset.mode, 'video');
     assert.equal(onScreen(), '/film.mp4', 'the take itself, not a copy of the file');
     assert.equal(page.prompt().value, 'un renard court dans la neige');
     assert.equal((await seedOf(page)).seed, undefined);
     back().onclick();
-    // An image Moodix made elsewhere (another project, another computer): kept as a reference of the
+    // An image Axolithe made elsewhere (another project, another computer): kept as a reference of the
     // project, shown from there, with what its sheet says made it.
-    const elsewhere = { moodix: 1, id: 'ailleurs', mediaType: 'image', workflowId: 'k', workflowName: 'Krea 2', prompt: 'un phare', parameters: { width: 1344, height: 768, steps: 30, seed: 99 } };
+    const elsewhere = { axolithe: 1, id: 'ailleurs', mediaType: 'image', workflowId: 'k', workflowName: 'Krea 2', prompt: 'un phare', parameters: { width: 1344, height: 768, steps: 30, seed: 99 } };
     await drop(file(picture(elsewhere), 'phare.png', 'image/png'));
     assert.equal(body.dataset.mode, 'image');
     assert.equal(onScreen(), '/preview/phare.png');
@@ -7077,7 +7077,7 @@ test('(0.6.600) the shape of a clip on the screen is taken from the clip once it
   }
 });
 
-test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows that clip being continued, not the empty cases of a new video', async () => {
+test('Axolithe continues a clip of the disk (« #ref1 »): the Studio shows that clip being continued, not the empty cases of a new video', async () => {
   // As the application describes them: a new video with LTX 2.5 takes a start, an end and references;
   // a continuation takes its clip alone.
   const create = {
@@ -7143,7 +7143,7 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
     // (0.6.113) A continuation the user did not want (« modifie cette prise », 19/11): no format to
     // choose in it, and no way out but « Refuser ». « Nouvelle vidéo », (0.6.207) at the foot of the window
     // of the clip, refuses it and leaves its prompt for a new video, whose format is the user's to set.
-    // No « Retirer » nor × there: its clip is that of Moodix AI.
+    // No « Retirer » nor × there: its clip is that of Axolithe.
     // (0.6.518) Shown greyed, why in their bubble (maquette « format et résolution », capture 4a): they went before.
     // (0.6.600) In their lists under the screen.
     const [format] = body.find('studio-bar-format'),
@@ -7266,7 +7266,7 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
   }
 });
 
-test('what a proposal of Moodix AI says of itself is read in the Studio, at the head of its column, while it waits', async () => {
+test('what a proposal of Axolithe says of itself is read in the Studio, at the head of its column, while it waits', async () => {
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   const request = structuredClone(recorded.request),
@@ -7297,9 +7297,9 @@ test('a note of a proposal says its few words in the Studio and the rest under t
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   const request = structuredClone(recorded.request),
-    kept = 'Prompt de Moodix AI : à relire.',
+    kept = 'Prompt d’Axolithe : à relire.',
     why =
-      'Gardé tel que Moodix AI l’a écrit (le modèle de chat ne voit pas les images) : ' +
+      'Gardé tel qu’Axolithe l’a écrit (le modèle de chat ne voit pas les images) : ' +
       'il doit décrire ce que la vidéo montre.';
   request.notes = [kept, 'Durée ajoutée : 10 s → 8 s, la plus proche que LTX 2.5 permet.'];
   request.noteTips = { [kept]: why };
@@ -7331,7 +7331,7 @@ const explained = body => {
     : null;
 };
 
-test('(0.6.540) the summary of Moodix AI stands in the middle of the screen until its take is made', async () => {
+test('(0.6.540) the summary of Axolithe stands in the middle of the screen until its take is made', async () => {
   // In the Chat its words come over the card; in the Studio the settings moved under a long prompt,
   // and nothing said what was meant unless the chat of the Agent was opened again.
   const recorded = await recordedProposal(),
@@ -7346,7 +7346,7 @@ test('(0.6.540) the summary of Moodix AI stands in the middle of the screen unti
     await until(setAndWaiting(page));
     // Its first sentence (the mock-up of 1/12: one sentence), as French sets it: « : » never alone on a line.
     const first = 'Je règle le Studio : LTX 2.5, le portrait en image de début, 6 secondes en 9:16.';
-    assert.deepEqual(explained(body), ['Moodix AI', first]);
+    assert.deepEqual(explained(body), ['Axolithe', first]);
     assert.match(body.find('studio-explain-said')[0].textContent, /Studio : LTX 2\.5/);
     // (16/12) In the middle of the screen, without « ‹ Chat »: the bar goes there.
     assert.equal(body.find('studio-explain-back').length, 0);
@@ -7363,7 +7363,7 @@ test('(0.6.540) the summary of Moodix AI stands in the middle of the screen unti
     });
     await until(setAndWaiting(page));
     const words = 'Plan fixe de 6 s : la neige tombe, elle lève la tête.';
-    assert.deepEqual(explained(body), ['Moodix AI', words]);
+    assert.deepEqual(explained(body), ['Axolithe', words]);
     // Its words cut on their two lines: whole in its bubble, nothing to unfold.
     const [line] = body.find('studio-explain-text');
     assert.equal(line.dataset.tip, undefined, 'nothing cut, no bubble');
@@ -7374,7 +7374,7 @@ test('(0.6.540) the summary of Moodix AI stands in the middle of the screen unti
     // « Générer »: it stays while its take is made, with the light (the mock-up, a2), in the place of the step.
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
-    assert.deepEqual(explained(body), ['Moodix AI', words]);
+    assert.deepEqual(explained(body), ['Axolithe', words]);
     assert.equal(body.find('studio-progress')[0].hidden, true);
     // Made: it goes with the light.
     const record = {
@@ -7444,7 +7444,7 @@ test('(0.6.558) « vas-y » said before the proposal is set waits for it, never 
   }
 });
 
-test('(0.6.558) under a proposal of Moodix AI, no relief is made for its image: its video is made without a guide', async () => {
+test('(0.6.558) under a proposal of Axolithe, no relief is made for its image: its video is made without a guide', async () => {
   // (Relecture B6) Lit under a proposal of LTX 2.5: its scene was made, but « Générer » makes the video without it.
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
@@ -7462,9 +7462,9 @@ test('(0.6.558) under a proposal of Moodix AI, no relief is made for its image: 
   }
 });
 
-test('(0.6.554) a creation by hand after a proposal stopped: the summary and the light of Moodix AI go', async () => {
+test('(0.6.554) a creation by hand after a proposal stopped: the summary and the light of Axolithe go', async () => {
   // (Review of 1/12, point 1) Stopped, they stay (the mock-up, c4); the user then wrote a prompt of their own and
-  // pressed « Générer »: during their creation the head of the screen still said the summary of Moodix AI, and
+  // pressed « Générer »: during their creation the head of the screen still said the summary of Axolithe, and
   // « Arrêter » its word, for good if it failed.
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 },
     settings: [], seeded: true };
@@ -7592,7 +7592,7 @@ test('(0.6.554) the light of a continuation stays on its length while its take i
   }
 });
 
-test('(0.6.552) the question of Moodix AI over « Générer »: its answer typed, kept, sent as a message', async () => {
+test('(0.6.552) the question of Axolithe over « Générer »: its answer typed, kept, sent as a message', async () => {
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio(),
     answers = [];
@@ -7616,7 +7616,7 @@ test('(0.6.552) the question of Moodix AI over « Générer »: its answer typed
       holder = body.find('studio-block-body').find(block => block.children.includes(field)),
       names = holder.children.map(child => child.className);
     assert.ok(box, 'the question is shown');
-    assert.equal(box.attributes['aria-label'], 'Question de Moodix AI');
+    assert.equal(box.attributes['aria-label'], 'Question d’Axolithe');
     assert.equal(box.find('studio-ask-text')[0].textContent, question);
     assert.equal(holder.children.indexOf(box), holder.children.indexOf(field) + 1, names.join(' | '));
     const [words] = box.find('studio-ask-words'),
@@ -7719,7 +7719,7 @@ test('(0.6.540) the summary: the call, the first sentence, else the Studio', asy
   assert.equal(firstSentence(shot + ' Ensuite rien.'), shot);
 });
 
-test('when Moodix AI wrote nothing the Studio says the proposal in a sentence of its own, from the proposal (0.6.95)', async () => {
+test('when Axolithe wrote nothing the Studio says the proposal in a sentence of its own, from the proposal (0.6.95)', async () => {
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   const page = await studioPage(tools, {}, { runs, targets: true });
@@ -7793,8 +7793,8 @@ test('when Moodix AI wrote nothing the Studio says the proposal in a sentence of
   assert.equal(plainWords('## Le plan\n\n1. **Début** : `neige`\n2. [la fin](https://x)'), 'Le plan Début : neige la fin');
 });
 
-test('the empty screen says how to begin, but not while Moodix AI sets the Studio nor while its proposal waits (0.6.101)', async () => {
-  // It said « laissez Moodix AI régler le Studio avec la moitié droite du bouton » as it did so. (0.6.253,
+test('the empty screen says how to begin, but not while Axolithe sets the Studio nor while its proposal waits (0.6.101)', async () => {
+  // It said « laissez Axolithe régler le Studio avec la moitié droite du bouton » as it did so. (0.6.253,
   // generer-maquette.md, A00) It says how to begin no more at all, nor where the take comes: the format and the size
   // to come, alone, in place. A hint is now a line of the empty screen other than that one.
   const recorded = await recordedProposal(),
@@ -7818,7 +7818,7 @@ test('the empty screen says how to begin, but not while Moodix AI sets the Studi
     // (0.6.539) Set at once, then while it waits: nothing more than the size (what is proposed is said at the top
     // of the screen).
     assert.equal(shownHints(), 0);
-    // (0.6.253) The format and the size Moodix AI set, under its prompt: what will be made.
+    // (0.6.253) The format and the size Axolithe set, under its prompt: what will be made.
     assert.deepEqual(size(), [['À créer', false]]);
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -7832,7 +7832,7 @@ test('the empty screen says how to begin, but not while Moodix AI sets the Studi
   }
 });
 
-test('(0.6.200) in a project without takes, how to begin is not said either while Moodix AI sets the Studio nor while its proposal waits', async () => {
+test('(0.6.200) in a project without takes, how to begin is not said either while Axolithe sets the Studio nor while its proposal waits', async () => {
   // (Above, a project with a take, where it is not said at all.) The proposal recorded, without the take it carries.
   const recorded = await recordedProposal(),
     { tools } = replayStudio(),
@@ -8114,7 +8114,7 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
   }
 });
 
-/** The continuation of the clip of `continuing()`, as Moodix AI proposes it: 193 frames, 9 of them taken again. */
+/** The continuation of the clip of `continuing()`, as Axolithe proposes it: 193 frames, 9 of them taken again. */
 function continuation() {
   const prompt = 'Le renard s’arrête et regarde la caméra';
   return {
@@ -8145,7 +8145,7 @@ function continuation() {
   };
 }
 
-test('(0.6.207) a continuation keeps its end image last; Moodix AI sets in the window of its clip', async () => {
+test('(0.6.207) a continuation keeps its end image last; Axolithe sets in the window of its clip', async () => {
   const { tools, runs } = continuing();
   // (As LTX 2.5 continues a clip: an end image it may take, the images taken again from its clip. A start image
   // named among its roles is none of a continuation: its clip is its start.)
@@ -8231,7 +8231,7 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
   }
 });
 
-test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was being changed is a continuation', async () => {
+test('(0.6.244) a continuation Axolithe proposes of the clip whose camera was being changed is a continuation', async () => {
   // (Before: the clip stayed « À refilmer », its camera beside it, under a proposal that continues it.)
   const { tools, runs } = continuing(),
     film = { id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [] };
@@ -8253,7 +8253,7 @@ test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was b
   }
 });
 
-test('a continuation proposed by Moodix AI stays one while it waits: another mode visited, « Prolonger » on another clip, « Revenir »', async () => {
+test('a continuation proposed by Axolithe stays one while it waits: another mode visited, « Prolonger » on another clip, « Revenir »', async () => {
   const { tools, runs } = continuing();
   runs.push({ id: 'other', conversationId: 'c1', mediaType: 'video', workflowId: 'v', prompt: 'une mouette', parameters: { width: 768, height: 448, frames: 121, fps: 24 }, outputs: [{ originalUrl: '/other.mp4', thumbUrl: '/other.jpg', take: 0 }] });
   const sent = [];
@@ -8290,7 +8290,7 @@ test('a continuation proposed by Moodix AI stays one while it waits: another mod
     // « Prolonger » on another clip is held, and says why (0.6.600: in its bubble, in the menu of its take).
     const other = prolonger(page, 'other');
     assert.equal(other.attributes['aria-disabled'], 'true');
-    assert.match(other.dataset.tip, /\nMoodix AI est en train de proposer$/);
+    assert.match(other.dataset.tip, /\nAxolithe est en train de proposer$/);
     other.onclick();
     assert.deepEqual(shown(), proposed);
     // Nothing touched: nothing is sent as a change of the user.
@@ -8493,7 +8493,7 @@ test('on a proposal, the size chosen is what is made: its format and its size go
   }
 });
 
-// (0.6.518) What Moodix AI sets is made as it says: its size is not brought to a named resolution, even one in hand.
+// (0.6.518) What Axolithe sets is made as it says: its size is not brought to a named resolution, even one in hand.
 test('(0.6.518) the size of a proposal stays as it is, beside a resolution chosen by hand before it', async () => {
   const { clip, request } = proposalOf(),
     wide = { width: 1024, height: 576 };
@@ -8752,7 +8752,7 @@ test('a proposal made with a model of another family shelves the LoRAs of the fa
     // A LoRA made for Krea 2, added by hand.
     body.find('studio-lora-plus')[0].onclick();
     assert.deepEqual(loras(), ['a.safetensors']);
-    // Moodix AI proposes an image with MOSS Image.
+    // Axolithe proposes an image with MOSS Image.
     const answer = studio.propose(
       {
         requestId: 'q',
@@ -8846,7 +8846,7 @@ test('while a character waits for its check, « Générer » from another mode i
   }
 });
 
-test('« Modifier » chooses a model that takes an image when the one in hand takes none; held while Moodix AI proposes an image', async () => {
+test('« Modifier » chooses a model that takes an image when the one in hand takes none; held while Axolithe proposes an image', async () => {
   const moss = { id: 'm', name: 'MOSS Image', verb: 'create_image', family: 'moss', direct: true, roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     krea = { ...moss, id: 'k', name: 'Krea 2', family: 'krea2', roles: { source: { count: 1, media: ['image'] } } },
     runs = [{ id: 'fox', conversationId: 'c1', workflowId: 'x', prompt: 'un renard', parameters: {}, outputs: [{ originalUrl: '/fox.png', thumbUrl: '/fox.jpg', take: 3 }] }];
@@ -8863,7 +8863,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
     // The model that takes it is chosen, the image is in its slot.
     assert.equal(body.find('studio-model-pick')[0].value, 'k');
     assert.deepEqual(slots(), ['/fox.jpg']);
-    // While Moodix AI proposes an image, the slots are those of its proposal: held, and said (in its bubble).
+    // While Axolithe proposes an image, the slots are those of its proposal: held, and said (in its bubble).
     const answer = studio.propose(
       {
         requestId: 'q',
@@ -8881,7 +8881,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
     const held = modify();
     assert.deepEqual(
       [held.attributes['aria-disabled'], held.dataset.tip],
-      ['true', 'Moodix AI est en train de proposer'],
+      ['true', 'Axolithe est en train de proposer'],
     );
     held.onclick();
     assert.deepEqual(slots(), [null]);
@@ -8899,7 +8899,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
   }
 });
 
-test('the LoRAs of the user show on a proposal of Moodix AI and go with « Générer »; with none in the Studio, none is sent', async () => {
+test('the LoRAs of the user show on a proposal of Axolithe and go with « Générer »; with none in the Studio, none is sent', async () => {
   const krea = { id: 'k', name: 'Krea 2', verb: 'create_image', family: 'krea2', styled: true, seeded: true, direct: true, roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     sent = [];
   const page = await studioPage(
@@ -8926,7 +8926,7 @@ test('the LoRAs of the user show on a proposal of Moodix AI and go with « Gén�
         new AbortController().signal,
       );
   try {
-    // A LoRA the user added by hand, then Moodix AI proposes an image with the same model.
+    // A LoRA the user added by hand, then Axolithe proposes an image with the same model.
     body.find('studio-lora-plus')[0].onclick();
     const first = proposed('a');
     await settle();
@@ -9103,7 +9103,7 @@ test('« Débruitage » of Krea 2 in the window of the image to modify (0.6.205)
     let args = await sent();
     assert.deepEqual([args.source, args.denoise], [undefined, undefined]);
     // An image put in « image à modifier »: its window has the bar, from 0,60 to 0,70 by hundredths, which
-    // says what its ends do in its tip; no mark of what Moodix AI may set (0.6.92).
+    // says what its ends do in its tip; no mark of what Axolithe may set (0.6.92).
     await pasteImage(body);
     assert.match(body.find('studio-slot')[0].className, /is-filled/);
     assert.deepEqual(denoiseShown(body), ['0,60', true, DENOISE_HELP]);
@@ -9155,7 +9155,7 @@ test('a decimal setting between two close bounds is a bar; a wider one, or one f
     assert.deepEqual([body.find('studio-piece-window').length, body.find('studio-fine').length], [1, 0]);
     assert.equal(denoiseBar(body), undefined);
     assert.equal(body.find('studio-rare')[0].find('studio-field').length, 1, 'its steps, in their field as before');
-    // Its name alone, without the mark of Moodix AI (0.6.92).
+    // Its name alone, without the mark of Axolithe (0.6.92).
     assert.deepEqual(body.find('studio-rare')[0].find('studio-label')[0].children, []);
   } finally {
     restore();
@@ -9257,7 +9257,7 @@ test('(0.6.205) a setting the engine reads with one piece alone is set in the wi
   }
 });
 
-test('(0.6.205) a proposal of Moodix AI that sets a bar of « Plus de réglages » opens it; one set with a piece does not', async () => {
+test('(0.6.205) a proposal of Axolithe that sets a bar of « Plus de réglages » opens it; one set with a piece does not', async () => {
   const krea = kreaWithDenoise();
   krea.settings.push({ key: 'shift', type: 'number', min: 0, max: 1, default: 0.5 });
   const page = await studioPage({ create_image: [krea] }, {}, { runs: [], targets: true });
@@ -9315,7 +9315,7 @@ test('(0.6.205) a proposal of Moodix AI that sets a bar of « Plus de réglages 
   }
 });
 
-test('(0.6.206) « Plus de réglages » is a window: it closes at a press outside the Réglages and at Échap, one thing open at a time; the pointer of Moodix AI opens it for any of its settings', async () => {
+test('(0.6.206) « Plus de réglages » is a window: it closes at a press outside the Réglages and at Échap, one thing open at a time; the pointer of Axolithe opens it for any of its settings', async () => {
   // (Captures 110 and 111. Under its pill, its lines made the column of the Réglages scroll.)
   const krea = kreaWithDenoise();
   krea.settings.push({ key: 'steps', type: 'integer', min: 1, max: 50, default: 8 });
@@ -9424,7 +9424,7 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
   }
 });
 
-/** A proposal of Moodix AI for Krea 2, as lib/tool-runtime.mjs describes it: with an image to modify, or none. */
+/** A proposal of Axolithe for Krea 2, as lib/tool-runtime.mjs describes it: with an image to modify, or none. */
 function kreaProposal({ denoise = 0.7, image = true, id = 'q' } = {}) {
   const prompt = 'The same staircase at night.';
   return {
@@ -9456,7 +9456,7 @@ function kreaProposal({ denoise = 0.7, image = true, id = 'q' } = {}) {
   };
 }
 
-test('Moodix AI sets « Débruitage », lit when named; changed, it goes with « Générer »; no image, none', async () => {
+test('Axolithe sets « Débruitage », lit when named; changed, it goes with « Générer »; no image, none', async () => {
   const page = await studioPage(
     { create_image: [kreaWithDenoise()] },
     { 'tools/revise': ({ edits }) => ({ requestId: 'q2', approvalToken: 't2', revised: edits }) },
@@ -9736,7 +9736,7 @@ test('the take of the Chat followed with the Studio on screen: another conversat
     studio.watch();
     assert.equal(studio.busy(), false);
     assert.equal(body.find('studio-error')[0]?.textContent, 'La mémoire vidéo a manqué.');
-    // Never over a proposal of Moodix AI waiting in it.
+    // Never over a proposal of Axolithe waiting in it.
     const answer = studio.propose({ ...request, requestId: 'q3' }, new AbortController().signal);
     await settle();
     take = chatTakeOf({ ...request }, { label: 'Génération · 1/8' });
@@ -10227,7 +10227,7 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
     }
   }
   // (0.6.175, audit of 21/11) One creation at a time, and said: while a take of the Chat was made, or
-  // Moodix answered, « Créer » stayed lit; the Studio refused its click without a word, and the take was
+  // Axolithe answered, « Créer » stayed lit; the Studio refused its click without a word, and the take was
   // noted « Échec · La création n'a pas pu commencer. » (0.6.600) « Créer » of the panel, the take set there.
   const { request } = proposalOf({ prompt: 'Un phare dans la tempête' });
   let take = null,
@@ -10248,9 +10248,9 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
     studio.studio.watch();
     studio.studio.busyChanged();
     assert.deepEqual(shown(), [false, 'Créer (Ctrl+Entrée)']);
-    // What greys « Créer » for a take of the page greys it for a take of the bobine: Moodix answering in this
+    // What greys « Créer » for a take of the page greys it for a take of the bobine: Axolithe answering in this
     // conversation.
-    elsewhere = 'Moodix répond : attendez la fin de sa réponse.';
+    elsewhere = 'Axolithe répond : attendez la fin de sa réponse.';
     studio.studio.busyChanged();
     assert.deepEqual(shown(), [true, elsewhere]);
     elsewhere = '';
@@ -10543,7 +10543,7 @@ test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the ch
   const studio = await studioPage({ create_image: [image], create_video: [video] }, routes, { runs: [photo], waitForModel: async () => void order.push('model') });
   const { asked } = studio;
   try {
-    // (0.6.600) The Éclipse in the middle of the fil of the bobine (« À créer » before): « Moodix AI écrit les prises
+    // (0.6.600) The Éclipse in the middle of the fil of the bobine (« À créer » before): « Axolithe écrit les prises
     // sans texte ».
     const desk = studio.studio.bobine().desk(),
       bobine = studio.studio.bobine();
@@ -10806,8 +10806,8 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
   }
 });
 
-test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no line in a continuation, off under a proposal of Moodix AI; it is back after them', async () => {
-  // A continuation starts from its clip alone, and a proposal has the pieces Moodix AI chose: the camera the user
+test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no line in a continuation, off under a proposal of Axolithe; it is back after them', async () => {
+  // A continuation starts from its clip alone, and a proposal has the pieces Axolithe chose: the camera the user
   // had set is neither shown nor sent there, and waits for the next video made by hand.
   const { tools, runs } = continuing();
   // (Its two tools with the camera, to see that the Studio itself leaves it out of a continuation: the server
@@ -10844,7 +10844,7 @@ test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no l
   } finally {
     page.restore();
   }
-  // Under a proposal of Moodix AI: the line stays in its place, off, free to set; refused, the camera is back.
+  // Under a proposal of Axolithe: the line stays in its place, off, free to set; refused, the camera is back.
   const { clip, request } = proposalOf();
   page = await studioPage({ create_video: [{ ...clip, camera: true }] }, {});
   try {
@@ -12014,7 +12014,7 @@ test('the model of a request is found by its identifier, not by a name two model
         return body.find('studio-seed')[0]?.children[1]?.value ?? null;
       },
       shown = () => [body.find('studio-model-pick')[0].value, seed()];
-    // Proposed by Moodix AI.
+    // Proposed by Axolithe.
     const answer = studio.propose(request, new AbortController().signal);
     await until(setAndWaiting(page));
     assert.deepEqual(shown(), ['w2', '3']);
@@ -12025,7 +12025,7 @@ test('the model of a request is found by its identifier, not by a name two model
   }
 });
 
-test('the words of Moodix AI keep a size written with a star, « 1024*1024 » (0.6.328)', async () => {
+test('the words of Axolithe keep a size written with a star, « 1024*1024 » (0.6.328)', async () => {
   // (Report 4, detail d6: « Je fais une image en 1024*1024 et 512*512. » was said « en 10241024 et 512512 », its
   // stars taken for those of italics.)
   const { plainWords } = await import('../public/studio-explain.mjs');
@@ -12262,7 +12262,7 @@ async function queueStudio(options = {}, routes = () => undefined) {
   };
 }
 const NEXT_WORDS = 'Créer ensuite : cette demande attendra la fin de celle en cours (Ctrl+Entrée)',
-  WAND_PAUSED = 'Moodix AI est en pause pendant la génération.',
+  WAND_PAUSED = 'Axolithe est en pause pendant la génération.',
   STILL_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
 
 test('« Créer ensuite » : pendant une création le panneau reste libre, ce qui est écrit part à la suite, une fois', async () => {
@@ -14312,7 +14312,7 @@ test('« Modifier » une création ratée pendant qu’une prise de la bobine es
   }
 });
 
-test('Moodix redémarre pendant qu’une prise de la bobine est dans le panneau : ce qui était écrit dans Vidéo revient, pas elle', async () => {
+test('Axolithe redémarre pendant qu’une prise de la bobine est dans le panneau : ce qui était écrit dans Vidéo revient, pas elle', async () => {
   const page = await plaqueDeLaBobine();
   try {
     page.mode('video');

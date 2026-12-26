@@ -23,8 +23,8 @@
  * Un serveur d'essai neuf (données jetées à la fin), un navigateur sans fenêtre, rien sur la carte graphique.
  *   --sans-webgl       comme sur une machine sans carte utilisable : les images fixes
  *   --sans-carte       le processeur dessine tout (lent, et il occupe toute la machine)
- *   MOODIX_PROGRAMME   le programme compilé (sinon CARGO_TARGET_DIR/debug/moodix.exe)
- *   MOODIX_MAQUETTE    le dossier de la maquette
+ *   AXOLITHE_PROGRAMME   le programme compilé (sinon CARGO_TARGET_DIR/debug/axolithe.exe)
+ *   AXOLITHE_MAQUETTE    le dossier de la maquette
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -35,12 +35,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url)),
   MAQUETTE =
-    process.env.MOODIX_MAQUETTE ||
+    process.env.AXOLITHE_MAQUETTE ||
     'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface/page/index.html',
   PROGRAMME =
-    process.env.MOODIX_PROGRAMME || join(process.env.CARGO_TARGET_DIR || join(RACINE, 'rust', 'target'), 'debug', 'moodix.exe'),
+    process.env.AXOLITHE_PROGRAMME || join(process.env.CARGO_TARGET_DIR || join(RACINE, 'rust', 'target'), 'debug', 'axolithe.exe'),
   NAVIGATEUR = [
-    process.env.MOODIX_BROWSER,
+    process.env.AXOLITHE_BROWSER,
     'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -84,7 +84,7 @@ if (!situations.length || inconnues.length) {
   process.exit(2);
 }
 
-const travail = await mkdtemp(join(tmpdir(), 'moodix-cote-')),
+const travail = await mkdtemp(join(tmpdir(), 'axolithe-cote-')),
   sortie = join(RACINE, 'rust', 'target', 'captures-refonte', etape),
   enfants = [];
 await mkdir(sortie, { recursive: true });
@@ -95,7 +95,7 @@ try {
     serveur = spawn(
       PROGRAMME,
       ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', join(donnees, 'models'), '--public-dir', join(RACINE, 'public')],
-      { env: { ...process.env, MOODIX_COFFRE: 'memoire' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
+      { env: { ...process.env, AXOLITHE_COFFRE: 'memoire' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
     );
   enfants.push(serveur);
   let journal = '';

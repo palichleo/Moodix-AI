@@ -1,10 +1,10 @@
 /**
- * (0.6.187) Le watermark des vidéos qui sortent de Moodix (claude_design/maquettes/watermark-maquette.md) :
+ * (0.6.187) Le watermark des vidéos qui sortent d'Axolithe (claude_design/maquettes/watermark-maquette.md) :
  * l'export de la Bobine, « Un seul fichier » comme « Un fichier par prise ». Jamais dans le fichier
- * d'une prise : Moodix s'en sert pour les suites, les interpolations et la Bobine.
+ * d'une prise : Axolithe s'en sert pour les suites, les interpolations et la Bobine.
  *
  * Réglé seulement dans Paramètres › Interface (décision du 21/11 : « réglable uniquement dans
- * paramètres › interface », L'Éclipse par défaut). Lu par le serveur à chaque export (moodix-media) et
+ * paramètres › interface », L'Éclipse par défaut). Lu par le serveur à chaque export (axolithe-media) et
  * par la page (parametres/interface.mjs) ; le moteur le pose (runner/video/montage.py).
  */
 export const WATERMARKS = ['aucun', 'eclipse', 'eclipse-nom'];

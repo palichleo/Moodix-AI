@@ -41,7 +41,7 @@ test('(0.6.548) the path of the camera: from the ball, eased, around what the mi
   assert.deepEqual(sceneSize({ width: 960, height: 540 }), { width: 960, height: 544 });
 });
 
-test('(0.6.548) why a video does not follow the relief of its image: the model, a new video, the start image, what Moodix lacks, the camera', () => {
+test('(0.6.548) why a video does not follow the relief of its image: the model, a new video, the start image, what Axolithe lacks, the camera', () => {
   const ltx = { name: 'LTX 2.5', family: 'ltx25' },
     ready = { workflow: ltx, start: { source: { resource: 'r' } }, ball: {} },
     none = { lora: '', depth: '' };
@@ -49,12 +49,12 @@ test('(0.6.548) why a video does not follow the relief of its image: the model, 
   assert.equal(maquetteReason({ ...ready, workflow: wan }, none), PAGE_SAID.model('Wan 2.2'));
   assert.equal(PAGE_SAID.model('Wan 2.2'), 'Wan 2.2 ne suit pas le relief d’une image : LTX 2.5 le fait.');
   assert.equal(maquetteReason({ ...ready, other: true }, none), PAGE_SAID.other);
-  // (0.6.558, relecture B6) Under a proposal of Moodix AI, made without a guide: greyed, said in its bubble.
+  // (0.6.558, relecture B6) Under a proposal of Axolithe, made without a guide: greyed, said in its bubble.
   assert.equal(maquetteReason({ ...ready, proposed: true }, none), PAGE_SAID.proposed);
-  assert.equal(PAGE_SAID.proposed, 'La vidéo proposée par Moodix AI suit les mots de la caméra, pas son trajet exact.');
+  assert.equal(PAGE_SAID.proposed, 'La vidéo proposée par Axolithe suit les mots de la caméra, pas son trajet exact.');
   assert.equal(
     maquetteReason({ ...ready, start: null }, none),
-    'Il faut une image de début : Moodix en tire le relief.',
+    'Il faut une image de début : Axolithe en tire le relief.',
   );
   assert.equal(maquetteReason(ready, { lora: 'Il manque le LoRA.', depth: '' }), 'Il manque le LoRA.');
   assert.equal(maquetteReason(ready, { lora: '', depth: 'Il manque la profondeur.' }), 'Il manque la profondeur.');

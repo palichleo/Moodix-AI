@@ -3,7 +3,7 @@
  * (sous Mac et Linux, une boucle sans fin gèle toute la page : au rechargement, elle est encore notée ici).
  * Une maquette se nomme `<conversation>/<numéro>`.
  */
-const CLE = 'moodix.apercus.arretees',
+const CLE = 'axolithe.apercus.arretees',
   MAX = 50;
 
 function lues() {

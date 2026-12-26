@@ -1,5 +1,5 @@
 /**
- * « Vos LLM » (Paramètres › Moodix AI) : une ligne par modèle, la recherche, celui qui est choisi.
+ * « Vos LLM » (Paramètres › Axolithe) : une ligne par modèle, la recherche, celui qui est choisi.
  */
 import { wholeWhenCut } from '../../help-tips.mjs';
 import { localLine } from '../../llm-lines.mjs';
@@ -8,8 +8,8 @@ import { greyed, isGreyed } from '../moteurs.mjs';
 /** Combien de modèles la liste montre avant « Voir les N autres ». */
 const LLM_SHOWN = 8;
 
-export function listeDesLLM(moodix) {
-  const { $, state, node, icon, llmServerId, openLLMPage, stopEngine, keepSetting, updateControls, prendreLeLLM } = moodix;
+export function listeDesLLM(axolithe) {
+  const { $, state, node, icon, llmServerId, openLLMPage, stopEngine, keepSetting, updateControls, prendreLeLLM } = axolithe;
   /**
    * « Vos LLM » (0.6.656, maquette du 05/12): one line a LLM, the one of the chat lit. The round, its name, one badge
    * (LOCAL or CLOUD), what it is (« Q4_K_M · 20,1 Go », or how a service is linked), its
@@ -164,8 +164,8 @@ export function listeDesLLM(moodix) {
    * the tab on its list, the page of the list that holds it, the line marked a moment, the focus on its round.
    */
   function showLLMLine(key) {
-    if ($('settings').dataset.tab !== 'ai') moodix.settingsTabs.select('ai');
-    if (moodix.settingsPages.page('ai')) moodix.settingsPages.open('ai', '');
+    if ($('settings').dataset.tab !== 'ai') axolithe.settingsTabs.select('ai');
+    if (axolithe.settingsPages.page('ai')) axolithe.settingsPages.open('ai', '');
     state.llmFound = { key, until: Date.now() + 1600, focus: true };
     renderLLMList();
     setTimeout(() => {
@@ -182,7 +182,7 @@ export function listeDesLLM(moodix) {
     if (selected.config) prendreLeLLM(selected, item.id);
     $('detected-model').value = item.id;
     chooseDetectedModel();
-    moodix.contextMeter.schedule();
+    axolithe.contextMeter.schedule();
   }
   /** A line of « Vos LLM » chosen: the LLM of the chat, kept at once (true once it is the one chosen). */
   function chooseLLM(id) {
@@ -194,7 +194,7 @@ export function listeDesLLM(moodix) {
     return $('detected-model').value === id;
   }
   function chooseDetectedModel() {
-    moodix.settingsSearch.refresh();
+    axolithe.settingsSearch.refresh();
     updateControls();
     renderLLMList();
   }

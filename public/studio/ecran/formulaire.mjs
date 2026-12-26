@@ -46,7 +46,7 @@ export function formulaire(studio) {
           : 'Aucun modèle prêt pour cette création : vérifiez Paramètres › Création.',
       );
     // The first time a mode shows its model, the settings saved for it come back (not over a
-    // proposal of Moodix AI, which sets its own).
+    // proposal of Axolithe, which sets its own).
     if (!presetShown[etat.mode]) {
       presetShown[etat.mode] = true;
       if (!answering() && !etat.extending) applyPreset(workflow);
@@ -82,7 +82,7 @@ export function formulaire(studio) {
     // Entrée: what the user writes and hands over.
     // (0.6.207) A continuation has no banner above the prompt any more (« Suite de la prise 5 : … », « Annuler »):
     // its clip is the first piece of the plateau, « À prolonger » (prolongPiece).
-    // What a proposal of Moodix AI says of itself, as on its card in the chat: an image the user
+    // What a proposal of Axolithe says of itself, as on its card in the chat: an image the user
     // named that it does not transmit (the continuation of a video by LTX 2.5 takes none), a model
     // used in place of the one asked for. Nothing else showed it here. At the head of the column:
     // under the cases it was out of sight in a window of 720 px (the column scrolls in itself).
@@ -202,7 +202,7 @@ export function formulaire(studio) {
       finishSize = finish ? finishBlock(workflow, finish) : null,
       // (0.6.250) A clip filmed again: the size it is brought to, in the place of the length.
       shape = finish ? null : refilming() ? refilmBlock(workflow) : shapeBlock(workflow),
-      // Those of the user show on a proposal of Moodix AI too: it is made with them (edits).
+      // Those of the user show on a proposal of Axolithe too: it is made with them (edits).
       styled = workflow.styled && etat.mode !== 'audio' && !etat.extending,
       loras = finish ? null : loraBlock(workflow, styled),
       rare = finish ? [] : rareLines(workflow),
@@ -230,7 +230,7 @@ export function formulaire(studio) {
       heldGpu = gpuBlocked() && !etat.working,
       freed = !heldGpu && !etat.working && Date.now() < etat.freedUntil,
       // A work goes on in another conversation (0.6.81): nothing is made here until its end, said
-      // on the line of the step (a proposal of Moodix AI answered here is this conversation's own).
+      // on the line of the step (a proposal of Axolithe answered here is this conversation's own).
       busyElsewhere = !etat.working && !heldGpu && !answering() && !etat.checking ? elseHeld() : '',
       // Une opération de la page (une conversation qui s'ouvre) : « Créer » attend un instant, grisé.
       chatBusy = !etat.working && !heldGpu && !answering() && !etat.checking && !etat.ai && !busyElsewhere ? pageHeld() : '',
@@ -245,7 +245,7 @@ export function formulaire(studio) {
               ? busyElsewhere.replace(/ : .*$/, '')
               : (etat.working?.label ?? ''),
       ),
-      // What Moodix AI understood, while its proposal waits (0.6.95, studio-explain.mjs). (0.6.540) Kept while its
+      // What Axolithe understood, while its proposal waits (0.6.95, studio-explain.mjs). (0.6.540) Kept while its
       // light is: during its take, in the place of the step, and after a stop, unless the line has more to say then.
       litLine = litShown()?.explain ?? null,
       alert = heldGpu || freed || Boolean(busyElsewhere),
@@ -268,7 +268,7 @@ export function formulaire(studio) {
     }
     head.append(step);
     if (explain) screen.append(explain.element);
-    // (One row at the top of the screen: its tag, then what Moodix AI understood. (0.6.895) Nothing at its right any
+    // (One row at the top of the screen: its tag, then what Axolithe understood. (0.6.895) Nothing at its right any
     // more: « Voir la bobine » is gone, the bobine comes on the screen by a click on its track.)
     const top = node('div', 'studio-screen-top');
     // (0.6.868, maquette « lecteur V7 ») The number of its take at the top left of the player, as on the bobine: no

@@ -1,5 +1,5 @@
 /**
- * L'état de Moodix, lu au serveur, et ce que chaque commande de la page en fait : allumée, ou grisée avec sa raison.
+ * L'état d'Axolithe, lu au serveur, et ce que chaque commande de la page en fait : allumée, ou grisée avec sa raison.
  */
 import { suivreLaCarteOccupee } from '../chat/carte-occupee.mjs';
 import { etatDeLEnvoi } from '../chat/envoi.mjs';
@@ -8,15 +8,15 @@ import { DICTATING } from '../dictation.mjs';
 import { suivreLeDossierDesModeles } from '../dossier-modeles.mjs';
 import { labels } from '../parametres/moteurs.mjs';
 
-export function commandes(moodix) {
+export function commandes(axolithe) {
   const {
     $, state, api, notice, leModeleRepond, busyHere, payingJob, llmPageIsActive, turnOf, proposalAway, anyTurn, avisMontre,
     serverRestarted,
-  } = moodix;
+  } = axolithe;
   function updateControls() {
     const s = state.status;
-    moodix.projectUI.sync();
-    // Ce que Moodix demande suit la conversation montrée ; la puce Workspace, le projet montré.
+    axolithe.projectUI.sync();
+    // Ce qu'Axolithe demande suit la conversation montrée ; la puce Workspace, le projet montré.
     // (21/12) La vue d'un sous-agent se ferme quand une autre conversation est montrée (avant ses demandes, qui la suivent).
     state.vueSousAgent?.suivre(state.conversationId);
     state.remises?.regarder();
@@ -30,7 +30,7 @@ export function commandes(moodix) {
       state.agentReadFor = state.projectId || 'inbox';
       void state.workspace.lire();
     }
-    if (state.placeAsked) moodix.goAsked();
+    if (state.placeAsked) axolithe.goAsked();
     // (0.6.602) The pill of the conversation says what goes on now.
     state.corner?.say();
     const toolBusy = !!s.toolJob,
@@ -38,7 +38,7 @@ export function commandes(moodix) {
     // A generation runs (the model's answer or a take): the room stops its grain, so that the page
     // takes nothing from the GPU while it works (vivant/fond.css).
     document.documentElement.dataset.generating = String(Boolean(state.generating || toolBusy));
-    // Le fond (vivant/fond.mjs) : il coule quand Moodix travaille ici, ralentit quand il vous attend.
+    // Le fond (vivant/fond.mjs) : il coule quand Axolithe travaille ici, ralentit quand il vous attend.
     document.documentElement.dataset.creation = String(toolBusy);
     state.fond?.dire({
       etat: state.demandes?.enCours() || state.studio?.proposing?.() ? 'demande' : busyHere() || state.creating ? 'travail' : 'repos',
@@ -47,7 +47,7 @@ export function commandes(moodix) {
     // The card held by the last generation: « Libérer le GPU » where it is seen (the thread, the
     // Studio drawn again when that changes).
     const held = Boolean(s.toolJob?.blocked);
-    state.demandes?.carte(held, { dit: HELD_WORDS, liberer: () => moodix.recoverGPU() });
+    state.demandes?.carte(held, { dit: HELD_WORDS, liberer: () => axolithe.recoverGPU() });
     // Une création payante que le Studio ne suit pas (la page rechargée pendant elle) le retient aussi.
     const paying = Boolean(payingJob());
     if (held !== Boolean(state.gpuHeld) || paying !== Boolean(state.payingHeld)) {
@@ -105,9 +105,9 @@ export function commandes(moodix) {
       !state.connected;
     $('restart-app').disabled = $('shutdown-app').disabled;
     // (0.6.911, Léo le 14/12) The model is no longer started or stopped from the top bar: a message sent starts it
-    // (model-ready.mjs), « Arrêter » is beside it in Paramètres › Moodix AI.
-    moodix.engineControls({ running });
-    // (22/12) La saisie est libre tant que Moodix ne répond pas dans cette conversation : une création qui se fait, ici ou
+    // (model-ready.mjs), « Arrêter » is beside it in Paramètres › Axolithe.
+    axolithe.engineControls({ running });
+    // (22/12) La saisie est libre tant qu'Axolithe ne répond pas dans cette conversation : une création qui se fait, ici ou
     // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour.
     const busy = busyHere(),
       waiting = Boolean(turnOf(state.conversationId)?.waitingForModel),
@@ -123,7 +123,7 @@ export function commandes(moodix) {
     $('send').hidden = envoi.cache;
     if ($('send').getAttribute?.('aria-label') !== envoi.nom) $('send').setAttribute?.('aria-label', envoi.nom);
     if ($('send').dataset && $('send').dataset.tip !== envoi.bulle) $('send').dataset.tip = envoi.bulle;
-    // Interrompre only while Moodix answers here (16/11). A proposal waiting for the user runs nothing: a new message
+    // Interrompre only while Axolithe answers here (16/11). A proposal waiting for the user runs nothing: a new message
     // declines it. (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
     $('cancel').hidden = proposing || !busy;
     const cancelLabel = waiting
@@ -135,13 +135,13 @@ export function commandes(moodix) {
     $('model-choice').disabled = state.generating || toolBusy || !state.connected;
     if ($('model-choice').disabled) state.modelChoice?.close?.();
     state.modelChoice?.render();
-    // A proposal of Moodix waits: an image may go with the message that answers it (in its conversation).
+    // A proposal of Axolithe waits: an image may go with the message that answers it (in its conversation).
     $('attach').disabled = (busy && !proposing) || state.preparing || state.loadingHistory;
     // Grisé, il dit pourquoi, à la place de ce qu'il joint.
     const joindre = busy && !proposing ? 'Joindre attend la fin de la réponse.' : 'Joindre une image (PNG, JPEG) ou une vidéo (MP4, WebM)';
     if ($('attach').dataset && $('attach').dataset.tip !== joindre) $('attach').dataset.tip = joindre;
     $('prompt').disabled = state.loadingHistory;
-    // (Moodix répond ici : sa ligne, dans le fil, dit ce qu'il fait ; la carte restée prise aussi, avec de quoi la libérer.)
+    // (Axolithe répond ici : sa ligne, dans le fil, dit ce qu'il fait ; la carte restée prise aussi, avec de quoi la libérer.)
     $('compose-state').textContent = held
       ? ''
       : state.preparing
@@ -151,8 +151,8 @@ export function commandes(moodix) {
           : '';
     const generationHeld =
       s.busy || toolBusy || state.generating || state.operation || state.settingsLoading || !state.connected;
-    moodix.workflowsUI.setBusy(generationHeld);
-    moodix.holdGenerationSettings(
+    axolithe.workflowsUI.setBusy(generationHeld);
+    axolithe.holdGenerationSettings(
       generationHeld,
       toolBusy
         ? 'Attendez la fin de la création en cours.'
@@ -166,7 +166,7 @@ export function commandes(moodix) {
       $('config-error').textContent = s.error;
       $('config-error').hidden = false;
     }
-    moodix.assetsUI.setBusy(state.generating || s.busy || toolBusy || state.updating || state.closingApp);
+    axolithe.assetsUI.setBusy(state.generating || s.busy || toolBusy || state.updating || state.closingApp);
     if (state.closingApp)
       for (const control of document.querySelectorAll('button,input,textarea,select')) control.disabled = true;
     $('add-llm').disabled =
@@ -184,7 +184,7 @@ export function commandes(moodix) {
     $('remove-llm').disabled =
       $('detected-model').disabled ||
       !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
-    if (state.llmListKey && state.llmListKey !== moodix.llmListKey()) moodix.renderLLMList();
+    if (state.llmListKey && state.llmListKey !== axolithe.llmListKey()) axolithe.renderLLMList();
     // While a work goes on (0.6.81): the Paramètres say what they lock.
     const working = Boolean(state.work || state.generating || toolBusy);
     if ($('settings-held')) $('settings-held').hidden = !working || held;
@@ -221,7 +221,7 @@ export function commandes(moodix) {
       // (21/12) Le modèle occupé par les réponses de cette page n'attend pas : le serveur les reçoit, chacune à sa place.
       ailleurs: leModeleRepond() && !anyTurn(),
       propose: Boolean(state.studio?.proposing?.()) && !proposalAway(),
-      prend: moodix.reponseQuiPrend(),
+      prend: axolithe.reponseQuiPrend(),
       ecrit: Boolean($('prompt').value.trim()),
       joint: state.images.length > 0 || state.videos.length > 0,
       dictee: state.dictation?.busy('chat')
@@ -236,9 +236,9 @@ export function commandes(moodix) {
     dire: notice,
     montre: avisMontre,
     changer: chemin => {
-      moodix.workflowsUI.modelsFolderMissing(chemin);
+      axolithe.workflowsUI.modelsFolderMissing(chemin);
       void state.studio?.modelsFolderChanged?.();
-      if ($('settings').open) void moodix.workflowsUI.refresh({ settings: false }).catch(() => {});
+      if ($('settings').open) void axolithe.workflowsUI.refresh({ settings: false }).catch(() => {});
     },
   });
   let statusRefreshing = false;
@@ -255,7 +255,7 @@ export function commandes(moodix) {
       if (!wasConnected && state.token) await serverRestarted();
       // The state said by its fil, as it changes: nothing to ask.
       state.status = given ?? (await (await api('status', undefined, { signal: AbortSignal.timeout(5000) })).json());
-      moodix.workflowsUI.updateRunner?.(state.status.runner);
+      axolithe.workflowsUI.updateRunner?.(state.status.runner);
       // A generation has just ended: the room takes the light of the new take (room.mjs).
       if (jobBefore && state.status.toolJob?.id !== jobBefore) state.onTakeDone?.();
       // The generation engine has just become ready: the Studio reads again what it offers. (0.6.503) Or it changed
@@ -268,7 +268,7 @@ export function commandes(moodix) {
         void state.studio?.prefetch?.();
       }
       state.connected = true;
-      if (previous !== state.status.state || !wasConnected) moodix.contextMeter.schedule();
+      if (previous !== state.status.state || !wasConnected) axolithe.contextMeter.schedule();
       if (state.status.state !== previous) {
         $('live-status').textContent = labels[state.status.state];
         if (state.status.state === 'error')
@@ -278,7 +278,7 @@ export function commandes(moodix) {
       dossierDesModeles(state.status);
     } catch {
       state.connected = false;
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
     } finally {
       statusRefreshing = false;
     }

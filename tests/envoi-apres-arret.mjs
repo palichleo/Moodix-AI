@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
 import { tourDuServeur } from '../public/chat/tour.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
 // (L'heure des essais, quand la page attend la sienne.)

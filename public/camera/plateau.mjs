@@ -9,7 +9,7 @@
  * `cas` : 'video' (le mouvement d'une vidéo), 'image' (l'angle d'une image), 'prise' (« Changer d'angle » ; `titre`,
  * `refilm`, `annule` ; `mouvement` : c'est une vidéo, son angle peut changer du début à la fin). `boule`, `camera` : voir geste.mjs. `images` : combien le modèle en dessine, `duree` en secondes.
  * `relief` : `{ adresse, info, depths, cle }` (l'image et son relief, /api/studio/scene), `{ adresse }` (l'image seule,
- * debout), ou null : un buste. `empeche` : pourquoi une prise ne peut pas partir maintenant. `attente` : ce que Moodix prépare. `avis` : ce qu'il faut savoir de ce trajet. `garde` : le résultat a la forme de l'image. `change` à chaque geste lâché, avec la boule telle qu'elle partira.
+ * debout), ou null : un buste. `empeche` : pourquoi une prise ne peut pas partir maintenant. `attente` : ce qu'Axolithe prépare. `avis` : ce qu'il faut savoir de ce trajet. `garde` : le résultat a la forme de l'image. `change` à chaque geste lâché, avec la boule telle qu'elle partira.
  */
 import { angleMove } from '../camera.mjs';
 import { bouton, boutonIcone } from '../composants/bouton.mjs';

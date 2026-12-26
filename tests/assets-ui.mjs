@@ -1374,10 +1374,10 @@ test('the file of a take: « PNG », its place in its bubble; downloaded under i
     Element.prototype.click = click;
   });
   const png = new Blob(['x'], { type: 'image/png' });
-  await ui.viewOutput(take({ filename: 'Moodix_00012_.png', subfolder: 'image' }), 0, png);
-  assert.deepEqual([file().textContent, file().title], ['PNG · 1 Ko', 'image/Moodix_00012_.png']);
+  await ui.viewOutput(take({ filename: 'Axolithe_00012_.png', subfolder: 'image' }), 0, png);
+  assert.deepEqual([file().textContent, file().title], ['PNG · 1 Ko', 'image/Axolithe_00012_.png']);
   $('media-download').onclick();
-  assert.deepEqual(saved, ['Moodix_00012_.png']);
+  assert.deepEqual(saved, ['Axolithe_00012_.png']);
   // A folder written as the disk writes it: one forward slash all the same.
   await ui.viewOutput(take({ filename: 'clip.png', subfolder: 'video\\' }), 0, new Blob(['x'], { type: 'image/png' }));
   assert.equal(file().title, 'video/clip.png');
@@ -1526,9 +1526,9 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   // Its guide kept with it (22/12): made again with the same movement of the camera.
   remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true, guide: 'clip-1' } }));
   assert.equal(remake.attributes['aria-disabled'], 'false');
-  // The page busy (an answer of Moodix AI): Animer and Refaire say it; the others open their page as before
+  // The page busy (an answer of Axolithe): Animer and Refaire say it; the others open their page as before
   // ((0.6.843) Personnage and Lieu among them: the sheet of the Distribution, in the Studio).
-  held = 'Moodix AI répond : attendez la fin de sa réponse.';
+  held = 'Axolithe répond : attendez la fin de sa réponse.';
   await ui.viewOutput(native('image'), 0, blob());
   buttons = actionsOf($);
   assert.deepEqual(
@@ -1537,7 +1537,7 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   );
   assert.deepEqual(
     [buttons[0], buttons[4]].map(button => button.title),
-    ['Refaire\nMoodix AI répond : attendez la fin de sa réponse.', 'Animer\nMoodix AI répond : attendez la fin de sa réponse.'],
+    ['Refaire\nAxolithe répond : attendez la fin de sa réponse.', 'Animer\nAxolithe répond : attendez la fin de sa réponse.'],
   );
   $('original-dialog').close();
 });

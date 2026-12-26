@@ -14,7 +14,7 @@ import { signe } from '../composants/signe.mjs';
  */
 export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = () => {}, surLien = () => {}, ouvrir = ouvrirUneMaquette }) {
   let ici = null;
-  /** Moodix revient à l'écran : celle qui l'attendait s'ouvre. */
+  /** Axolithe revient à l'écran : celle qui l'attendait s'ouvre. */
   function revenue() {
     if (document.hidden) return;
     document.removeEventListener('visibilitychange', revenue);

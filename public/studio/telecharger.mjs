@@ -84,7 +84,7 @@ export function telechargementDuModele({ api, node, button, greyable, aiTarget, 
       return redraw();
     }
     // (0.6.479) With the engine of a new installation, which the server counts in the job too; prepared first when a
-    // file is converted by it (`engine` 'preparing' at once, moodix-models/telechargements.rs).
+    // file is converted by it (`engine` 'preparing' at once, axolithe-models/telechargements.rs).
     const total = withEngine(offer.bytes, offer);
     fetching = { id: workflow.id, name: workflow.name, offer, stage: 'running', received: 0, total };
     redraw();

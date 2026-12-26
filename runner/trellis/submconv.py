@@ -1,4 +1,4 @@
-"""Submanifold sparse convolution in plain PyTorch, in place of spconv (written for Moodix, 30/11/2026).
+"""Submanifold sparse convolution in plain PyTorch, in place of spconv (written for Axolithe, 30/11/2026).
 
 TRELLIS only calls « submanifold » convolutions of stride 1 (`SubMConv3d`, kernels of 3 and of 1): each voxel keeps
 its place and looks at the neighbours present among the 26 around it. Here the neighbours are found by one integer
@@ -88,7 +88,7 @@ class SubMConv3d(nn.Module):
         self.bias = nn.Parameter(torch.zeros(out_channels)) if bias else None
 
     def _tables(self, x):
-        key = ('moodix-submconv', self.k)
+        key = ('axolithe-submconv', self.k)
         found = x.indice_dict.get(key)
         if found is not None and found[0] is x.indices:
             return found[1]

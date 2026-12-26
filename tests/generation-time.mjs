@@ -22,7 +22,7 @@ test('a take says the whole of its time from 0.6.93; before, only the engine’s
   // what came before it (the checks, the chat model leaving the card). Never passed off as the whole.
   const before = { parameters: { generation_duration_ms: 116300, runner_duration_ms: 116300 } };
   assert.deepEqual(takeTime(before), { ms: 116300, whole: false, engine: 116300 });
-  // Nothing measured (a take of ComfyUI before the engine of Moodix, a file of the computer).
+  // Nothing measured (a take of ComfyUI before the engine of Axolithe, a file of the computer).
   for (const record of [{ parameters: {} }, {}, null, { parameters: { generation_time: { total_ms: 'long' } } }]) assert.equal(takeTime(record), null);
 });
 

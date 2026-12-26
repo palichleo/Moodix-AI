@@ -278,7 +278,7 @@
 #settings .cloud-key input {
   width: 260px;
 }
-/* La fiche d'une connexion de Moodix AI rangée ici : son champ de clé, ce qui l'a arrêtée, sous la ligne. */
+/* La fiche d'une connexion d'Axolithe rangée ici : son champ de clé, ce qui l'a arrêtée, sous la ligne. */
 #settings .cloud-card .provider-key {
   display: flex;
   flex: 1;

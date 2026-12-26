@@ -2,7 +2,7 @@ import { FORMATS } from './formats.mjs';
 
 /**
  * (0.6.714) Un modèle CLOUD dans le Studio (public/studio.mjs) : le serveur le donne avec les modèles de cet ordinateur
- * (moodix-create/distant/studio.rs), marqué `cloud`. Ici, ce que le Studio en fait, en fonctions sans état que studio.mjs appelle
+ * (axolithe-create/distant/studio.rs), marqué `cloud`. Ici, ce que le Studio en fait, en fonctions sans état que studio.mjs appelle
  * à quelques endroits, toujours avec un modèle `cloud` (sans lui, chacune rend '' ou null et rien ne change) :
  * - dans la liste des modèles, « CLOUD » et son prix ; sur « Créer », le prix des réglages choisis (durée, format,
  *   images données), qui suit ces réglages ;
@@ -13,7 +13,7 @@ import { FORMATS } from './formats.mjs';
  *   d'accord, prix.mjs, dit ensuite son prix, et rien ne part sans son clic).
  */
 
-/** Un montant comme le serveur l'écrit (moodix-create/distant/registre.rs) : « 0,38 $ ». */
+/** Un montant comme le serveur l'écrit (axolithe-create/distant/registre.rs) : « 0,38 $ ». */
 export const dollars = value =>
   `${(Number.isFinite(value) ? value : 0).toFixed(value > 0 && value < 0.01 ? 3 : 2).replace('.', ',')} $`;
 
@@ -32,7 +32,7 @@ const GIVEN = {
   source: 'l’image à modifier',
 };
 export const FRAME = 'Une image tirée d’une vidéo ne part pas encore vers un service en ligne.';
-/** Le mot du serveur (moodix-create/distant/studio.rs) : une vidéo ou un son de cet ordinateur ne part jamais. */
+/** Le mot du serveur (axolithe-create/distant/studio.rs) : une vidéo ou un son de cet ordinateur ne part jamais. */
 export const FROM_COMPUTER = 'Aucune vidéo ni aucun son de cet ordinateur ne part vers un service en ligne.';
 export const ONE_AT_A_TIME = 'En ligne, une création à la fois : un prix et un accord pour chacune.';
 
@@ -196,7 +196,7 @@ export function cloudSizing(workflow, draft) {
 /** Pourquoi le format est grisé : un modèle CLOUD qui ne dit pas ses formats choisit le sien. */
 export const cloudShapeHeld = workflow =>
   workflow?.cloud && !(workflow.cloud.formats ?? []).length ? `${workflow.name} choisit lui-même son format.` : '';
-/** La résolution, grisée : celle qui part (720p quand le modèle la fait), choisie par Moodix pour son prix. */
+/** La résolution, grisée : celle qui part (720p quand le modèle la fait), choisie par Axolithe pour son prix. */
 export function cloudResolutionMenu(workflow, make) {
   const menu = make('select', 'studio-bar-size'),
     named = workflow.cloud.resolution ?? 'Auto';

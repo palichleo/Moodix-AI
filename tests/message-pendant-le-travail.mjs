@@ -1,5 +1,5 @@
 /**
- * Un message livré pendant le travail de Moodix : en direct, la conversation se coupe là où elle se coupera une fois relue.
+ * Un message livré pendant le travail d'Axolithe : en direct, la conversation se coupe là où elle se coupera une fois relue.
  * Un même tour, avec ses messages gardés et ses événements comme le serveur les écrit, est dessiné des deux façons.
  */
 import assert from 'node:assert/strict';
@@ -14,8 +14,8 @@ import { poserPage } from './fixtures/page.mjs';
 const laisser = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /**
- * Le tour que `script` raconte, comme moodix-boucle le conduit : une chaîne, un message livré ; plusieurs ensemble, une
- * liste ; `{pense, texte, outil}`, une réponse du modèle. Les étapes finies vont sur le dernier message de Moodix depuis
+ * Le tour que `script` raconte, comme axolithe-boucle le conduit : une chaîne, un message livré ; plusieurs ensemble, une
+ * liste ; `{pense, texte, outil}`, une réponse du modèle. Les étapes finies vont sur le dernier message d'Axolithe depuis
  * celui de l'utilisateur, à chaque écriture (`Carnet::poser`). `photos` : la conversation et le tour après chaque événement.
  */
 function leServeur(script) {
@@ -87,7 +87,7 @@ function leServeur(script) {
 
 /** Une réponse comme la page la fait (assistantMessage, app.js), dans `hote`. */
 function bloc(hote, parent) {
-  const trace = parent?.trace ?? traceDeReponse({ nom: 'Moodix', outils: {} }),
+  const trace = parent?.trace ?? traceDeReponse({ nom: 'Axolithe', outils: {} }),
     article = parent?.article ?? noeud('article', { classe: 'message assistant' }, trace.tete, trace.bloc, trace.seule),
     body = noeud('div', { classe: 'message-body' });
   if (!parent) hote.append(article);
@@ -111,7 +111,7 @@ function laPage(hote) {
   };
   return new Proxy(ui, { get: (moi, nom) => moi[nom] ?? (() => undefined) });
 }
-/** Ce qui se voit : chaque message, et de Moodix ses mots, puis les lignes de sa trace ouverte. */
+/** Ce qui se voit : chaque message, et d'Axolithe ses mots, puis les lignes de sa trace ouverte. */
 const dessin = hote =>
   hote.children.map(article => {
     if (!article.classList.contains('assistant')) return article.textContent;
@@ -150,7 +150,7 @@ async function relue(messages, tour = null, fil = null) {
           reprendreLeTour({ api: async () => ({ json: async () => ({}) }), fil, ui: laPage(hote), conversationId, tour, vue: ici, messages: gardes, debut() {}, fin() {}, relire: async () => {} }),
       },
     });
-  vue.ouvrir({ conversationId: 'c1', nom: 'Moodix' });
+  vue.ouvrir({ conversationId: 'c1', nom: 'Axolithe' });
   await laisser();
   return vue.elements.fil;
 }
@@ -159,7 +159,7 @@ const lit = (outil, plus = {}) => ({ pense: 'Je regarde ' + outil + '.', outil, 
   fini = { pense: 'Tout est là.', texte: 'C’est fait.' },
   TOURS = {
     'livré au milieu': [lit('a.rs', { texte: 'Je lis.' }), lit('b.rs'), 'Ajoute l’AVIF.', lit('c.rs'), fini],
-    'avant le premier mot de Moodix': ['Ajoute l’AVIF.', lit('a.rs'), fini],
+    'avant le premier mot d’Axolithe': ['Ajoute l’AVIF.', lit('a.rs'), fini],
     'plusieurs ensemble, puis un autre': [lit('a.rs'), ['Un.', 'Deux.'], lit('b.rs'), 'Trois.', fini],
     'l’un après l’autre, sans rien entre eux': [lit('a.rs'), 'Un.', 'Deux.', lit('b.rs'), fini],
     'juste avant la fin': [lit('a.rs'), 'Merci.', { texte: 'De rien.' }],

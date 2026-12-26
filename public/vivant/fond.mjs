@@ -1,5 +1,5 @@
 /**
- * Le fond suit la page : quelle lumière est choisie (room.mjs, `data-lighting`), où l'on est, ce que Moodix fait. Il lit
+ * Le fond suit la page : quelle lumière est choisie (room.mjs, `data-lighting`), où l'on est, ce qu'Axolithe fait. Il lit
  * ce que la page dit déjà d'elle-même (ses attributs) ; `dire` lui donne le reste.
  */
 import { poserEssence } from './essence.mjs';

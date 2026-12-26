@@ -1,5 +1,5 @@
 // « Régénérer » : le même message repart (chat/saisie/envoyer.mjs, `sendMessage` et son `refaire`). Ce que le serveur garde de la conversation est essayé
-// chez lui (moodix-boucle, conduite/repartir.rs) ; ici, qu'aucun message ni aucune réponse ne quitte la page pour rien.
+// chez lui (axolithe-boucle, conduite/repartir.rs) ; ici, qu'aucun message ni aucune réponse ne quitte la page pour rien.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { envoi } from '../public/chat/saisie/envoyer.mjs';
@@ -7,13 +7,13 @@ import { piecesJointes } from '../public/chat/saisie/joindre.mjs';
 import { repartir } from '../public/chat/saisie/repartir.mjs';
 import { tourDuServeur } from '../public/chat/tour.mjs';
 import { brouillons } from '../public/conversations/brouillons.mjs';
-import { assembler } from './fixtures/moodix.mjs';
+import { assembler } from './fixtures/axolithe.mjs';
 
 const RIEN = new Proxy(() => RIEN, { get: (_, nom) => (nom === Symbol.toPrimitive ? () => '' : nom === 'then' ? undefined : RIEN), set: () => true });
 
 const IMAGE = { type: 'image_url', file: 'a.png', view: '/a' },
   VOUS = { role: 'user', content: [{ type: 'text', text: 'Et là ?' }, IMAGE] },
-  NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: x' },
+  NOTE = { role: 'user', internal: true, content: 'Note from Axolithe, not written by the user: x' },
   AVANT = [{ role: 'user', content: 'Bonjour' }, { role: 'assistant', content: 'Oui ?' }],
   TOUT = [...AVANT, VOUS, { role: 'assistant', content: 'Ancienne réponse.' }, NOTE];
 

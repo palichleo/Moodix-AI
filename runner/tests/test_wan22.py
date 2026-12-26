@@ -1015,7 +1015,7 @@ class CameraRuleTests(unittest.TestCase):
         self.assertEqual((pipeline.STEPS, pipeline.CAMERA_STEPS, pipeline.CAMERA_STEPS_HARD), (4, 8, 20))
         self.assertEqual(plain['template']['parameters']['steps'], dict(policy='fixed', value=pipeline.STEPS))
         self.assertEqual(fun['template']['parameters']['steps'], dict(policy='fixed', value=pipeline.CAMERA_STEPS))
-        # (0.6.223) The model Moodix ships for the family: those two steps and no other to choose, and
+        # (0.6.223) The model Axolithe ships for the family: those two steps and no other to choose, and
         # no camera read until the Studio names one.
         import json
 

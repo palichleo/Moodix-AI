@@ -12,7 +12,7 @@ const lire = texte => {
     return {};
   }
 };
-/** Une série que personne n'a fait échouer : arrêtée par vous, coupée entre deux prises, ou en cours (`moodix-agent`, serie.rs). */
+/** Une série que personne n'a fait échouer : arrêtée par vous, coupée entre deux prises, ou en cours (`axolithe-agent`, serie.rs). */
 const ARRET = /arrêtée par l’utilisateur|interrompue avant sa fin|^Série en cours/,
   /** … ou dont la suivante attend encore : c'est ce que le serveur écrit après chacune. */
   EN_ROUTE = /interrompue avant sa fin|^Série en cours/;

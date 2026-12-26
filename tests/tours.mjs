@@ -98,8 +98,8 @@ test('le tour fini, échoué ou sans un mot de plus ne laisse aucune ligne de ch
 });
 
 test('une réponse redemandée sans réflexion le dit pendant qu’elle se refait ; un outil appelé, plus rien ne le dit', async () => {
-  // Les notes du serveur (moodix-boucle, notes.rs, et `boucle-contexte-plein`).
-  for (const note of ['Réflexion trop longue : Moodix AI répond sans réfléchir…', 'Réflexion qui tourne en rond : Moodix AI répond sans réfléchir…', 'Contexte plein : Moodix AI allège la conversation, puis recommence…']) {
+  // Les notes du serveur (axolithe-boucle, notes.rs, et `boucle-contexte-plein`).
+  for (const note of ['Réflexion trop longue : Axolithe répond sans réfléchir…', 'Réflexion qui tourne en rond : Axolithe répond sans réfléchir…', 'Contexte plein : Axolithe allège la conversation, puis recommence…']) {
     const sienne = { textContent: '' },
       dites = [],
       assistantMessage = () => ({ trace: new Proxy({}, { get: () => () => undefined }), body: { replaceChildren() {} }, note: sienne, article: {} });
@@ -332,7 +332,7 @@ test('une réponse redemandée pendant qu’on suit son tour repris : la nouvell
 });
 
 test('la note d’une réponse redemandée s’en va dès qu’un outil est appelé, sur un tour repris aussi', async () => {
-  const plein = 'Contexte plein : Moodix AI allège la conversation, puis recommence…';
+  const plein = 'Contexte plein : Axolithe allège la conversation, puis recommence…';
   // Redemandée pendant que la page suit, ou avant qu'elle ne soit rechargée.
   for (const avant of [false, true]) {
     const fil = fauxFil(),

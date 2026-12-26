@@ -1,7 +1,7 @@
 /**
  * « #ref3 » in the message box: written where the cursor is when a file joins the message (it is
  * kept as a reference of the project), taken out with its attachment. The model, and the check
- * that a named image reaches the generator (moodix-agent/references.rs), read it as such.
+ * that a named image reaches the generator (axolithe-agent/references.rs), read it as such.
  */
 
 export const RESOURCE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;

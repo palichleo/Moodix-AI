@@ -13,7 +13,7 @@ test('beside a local LLM: its quantification and its bytes, its file when its he
   assert.equal(gigabytes(500 * 1024 ** 2), '500 Mo');
 });
 
-test('the computing of a LLM Moodix places itself is « Carte graphique (automatique) », never « tout »', () => {
+test('the computing of a LLM Axolithe places itself is « Carte graphique (automatique) », never « tout »', () => {
   assert.equal(computeNames(true)[999], 'Carte graphique (automatique)');
   assert.equal(computeNames(false)[999], 'Carte graphique · tout');
   assert.equal(computeNames(false)[0], 'Processeur');

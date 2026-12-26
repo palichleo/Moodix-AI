@@ -1,6 +1,6 @@
 /**
  * (0.6.528) Objets 3D, lot 3: the viewer of an object in the window of its take (capture 2a of objets-3d-30-11).
- * Written for Moodix (from the viewer of the mock-up, outil/visionneur.js): WebGL 2, no library. It reads the GLB
+ * Written for Axolithe (from the viewer of the mock-up, outil/visionneur.js): WebGL 2, no library. It reads the GLB
  * TRELLIS gives (runner/objects/glb.py: one mesh, POSITION, NORMAL, COLOR_0, indices) and shows it lit.
  * Dragged: it turns; the wheel: nearer or further; a double click: back to where it started. It draws only when
  * something changes: nothing turns by itself, nothing blinks.

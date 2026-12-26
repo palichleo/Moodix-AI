@@ -1,0 +1,36 @@
+[package]
+name = "axolithe-outils"
+description = "Axolithe, les outils d'agent : lire, écrire, modifier et chercher des fichiers, lancer une commande ; et le plan de travail du modèle."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axolithe-core.workspace = true
+axolithe-machine.workspace = true
+axolithe-net.workspace = true
+base64.workspace = true
+dom_query.workspace = true
+encoding_rs.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+jiff.workspace = true
+pdf-inspector.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+axolithe-essais.workspace = true
+tempfile.workspace = true

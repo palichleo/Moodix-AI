@@ -11,7 +11,7 @@
  *   souvenir  `{etape}`                              un souvenir retenu : d'où il vient, et ses gestes
  *   conversations `{conversations}`                  vos anciennes conversations retrouvées, chacune son passage
  *   attente   `{appel}`                              le contenu est au serveur, à lire
- * Le texte est celui que le modèle a lu ; seules les phrases que Moodix y ajoute pour lui sont dites en français.
+ * Le texte est celui que le modèle a lu ; seules les phrases qu'Axolithe y ajoute pour lui sont dites en français.
  */
 import { blocsDuTexte, estUneLimite, estUnePage, estUneRecherche, raisonDite, siteDe } from './web.mjs';
 import { argumentsLus, texteDe } from './appels.mjs';
@@ -23,7 +23,7 @@ import { releveDit } from '../apercu/releve.mjs';
 const MAX_LIGNES = 400;
 const pluriel = (nombre, un, plusieurs) => `${Number(nombre).toLocaleString('fr-FR')} ${nombre > 1 ? plusieurs : un}`;
 
-/** Les phrases que Moodix ajoute, pour le modèle, au bout de ce qu'un outil rend. */
+/** Les phrases qu'Axolithe ajoute, pour le modèle, au bout de ce qu'un outil rend. */
 const PHRASES = [
   [/^\(End - (\d+) lines? in total\)$/, n => pluriel(+n, 'ligne', 'lignes')],
   [/^\(End - (\d+) entries in total\)$/, n => pluriel(+n, 'élément', 'éléments')],
@@ -54,7 +54,7 @@ export function phraseDite(ligne) {
 }
 
 /**
- * Un texte rendu, en lignes : `sorte(ligne)` dit la sienne ; les phrases de Moodix en français, sans leur blanc devant.
+ * Un texte rendu, en lignes : `sorte(ligne)` dit la sienne ; les phrases d'Axolithe en français, sans leur blanc devant.
  * Trop long, son début ; `fin` : sa fin, là où une commande dit ce qui a raté.
  */
 function journal(texte, { sorte = () => '', propre = ligne => ligne, fin = false } = {}) {

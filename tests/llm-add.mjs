@@ -144,7 +144,7 @@ test('« Un compte » asks the page for the page of the accounts: no button for 
   });
   page.$('llm-add-account').onclick();
   assert.deepEqual(asked, ['accounts']);
-  // No button of its own for an account: they are in the page it opens (a sub-page of Moodix AI since 0.6.791, the
+  // No button of its own for an account: they are in the page it opens (a sub-page of Axolithe since 0.6.791, the
   // fiches of remote-llm-ui.mjs; a page of Paramètres › Cloud before).
   for (const id of ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral'])
     assert.equal(page.$(id).onclick, undefined);

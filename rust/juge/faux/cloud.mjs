@@ -1,6 +1,6 @@
 // Les faux services de création cloud du juge : ceux des essais de l'ancien serveur (tests/fixtures/fake-cloud.mjs,
 // OpenRouter et Runware, leurs catalogues), sur 127.0.0.1, derrière une seule adresse comme le faux fournisseur des
-// modèles de chat distants (`MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`) : OpenRouter sous `/openrouter`, Runware
+// modèles de chat distants (`AXOLITHE_FOURNISSEURS=http://127.0.0.1:<port>`) : OpenRouter sous `/openrouter`, Runware
 // sous `/runware`. Aucun appel ne sort de l'ordinateur, rien n'est payé. À la fermeture, ce que chacun a reçu est
 // gardé (`journal/cloud/NNNN.json` : service, méthode, chemin, clé, corps), pour comparer ce que les deux serveurs
 // envoient.

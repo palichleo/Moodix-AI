@@ -22,7 +22,7 @@ function reponse(t, etapes, { ici = 'p1', ...outils } = {}) {
     return (tenu = { ...tenu, ...{ corriger: { texte: valeur }, deplacer: { ou: valeur }, oublier: { oublie: true }, remettre: { oublie: false } }[nom] });
   };
   const trace = traceDeReponse({
-    nom: 'Moodix',
+    nom: 'Axolithe',
     outils: {
       dire: erreur => appels.push(['dit', erreur]),
       quandChange: () => {},

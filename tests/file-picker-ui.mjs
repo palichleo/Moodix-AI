@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ouvertureDesParametres } from '../public/parametres/ouvrir.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 
 async function pickerUI(t) {
   const nodes = new Map();
@@ -40,7 +40,7 @@ async function pickerUI(t) {
     $,
     state: Object.assign(state, {
       miseAJour: { ouverts() {} },
-      // (0.6.650) The amount of the cloud and the update of Moodix, read as the settings open: not what is checked here.
+      // (0.6.650) The amount of the cloud and the update of Axolithe, read as the settings open: not what is checked here.
       cloudUI: { amount: async () => {} },
     }),
     // (0.6.800) The settings save themselves: nothing waits here, and a file chosen is kept at once.

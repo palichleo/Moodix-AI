@@ -1,5 +1,5 @@
 /**
- * (0.6.137) What the page and the server both know of a montage (moodix-store/bobines/modele.rs keeps it, public/
+ * (0.6.137) What the page and the server both know of a montage (axolithe-store/bobines/modele.rs keeps it, public/
  * montage.mjs shows it): its sizes, its length, and what a hand does to it on the timeline. Every
  * change returns a new montage; none is made in place. The server checks what it is sent in any case.
  */
@@ -29,7 +29,7 @@ export function usualSize(format) {
 }
 /**
  * (0.6.519, maquette « format et résolution » of 30/11, variant A) The named resolutions of a bobine in its format,
- * 480p · 720p · 1080p, each the size of its list nearest to it (the server takes no other: moodix-store/bobines/modele.rs). One its
+ * 480p · 720p · 1080p, each the size of its list nearest to it (the server takes no other: axolithe-store/bobines/modele.rs). One its
  * list has nothing near (21:9 has neither 480p nor 1080p) is greyed with why, never computed: it would be refused.
  */
 export function montageResolutions(format) {
@@ -66,7 +66,7 @@ export function montageSizeIn(montage, format, refuse = null) {
  * (0.6.865, his word of 10/12: « dans la bobine je peux choisir que trois résolutions ») Every size a bobine may have in
  * its format (montageSizes: 512 × 288 to 1920 × 1088 in 16:9), not three named ones: those the Studio offers the same
  * models, from the same list (public/formats.mjs). `refuse(size)`: why a model of its takes to create does not make that
- * size, '' when they all do (moodix-store/bobines/modele.rs takes no other size). `{ width, height, off }`, smallest first.
+ * size, '' when they all do (axolithe-store/bobines/modele.rs takes no other size). `{ width, height, off }`, smallest first.
  */
 export function montageSizeChoices(format, refuse = () => '') {
   return montageSizes(format).map(({ width, height }) => ({ width, height, off: refuse({ width, height }) || '' }));
@@ -169,7 +169,7 @@ export function placed(montage) {
 
 /**
  * Every take, image and sound a bobine shows (`{ conversationId, runId, output }`, or `{ file }` for a sound brought from the
- * computer), repeated: as `sources` of moodix-store/bobines/modele.rs, without its version in the Archives.
+ * computer), repeated: as `sources` of axolithe-store/bobines/modele.rs, without its version in the Archives.
  */
 export const sourcesOf = ({ plans = [], sounds = [] }) =>
   [
@@ -573,7 +573,7 @@ export function shownSeconds(seconds) {
 }
 /**
  * « 06.04 », « 1:02.50 »: the instants and lengths of the page, in mono (maquette 70). (0.6.345) Written here,
- * with the bobine, for the server to name a plan by its instants as the page does (moodix-media/bobine/mod.rs).
+ * with the bobine, for the server to name a plan by its instants as the page does (axolithe-media/bobine/mod.rs).
  */
 export function mono(seconds) {
   const value = Math.max(0, Math.round(seconds * 100) / 100);
@@ -947,7 +947,7 @@ export function seriesOf(montage, lengthOf = () => null, { limits = {}, abilitie
     if (!isTodo(plan)) return;
     const prompt = (plan.todo.prompt ?? '').trim(),
       link = linkOf(montage, plan.id, lengthOf),
-      // (0.6.155) Without its text, Moodix AI writes it first when it can (`writable(plan)`): nothing
+      // (0.6.155) Without its text, Axolithe writes it first when it can (`writable(plan)`): nothing
       // else stops it, it is read as written.
       written = Boolean(prompt) || writable(plan),
       // (0.6.159) Without its text and stopped by something else (the video before it cut before its end,
@@ -1107,7 +1107,7 @@ export function rulerWord(seconds) {
 /**
  * (0.6.459, Bobine Pro, B01) The wave of the sound of a take from its second `from` to its second `to`, as a mask
  * (`url("data:image/svg+xml,…")`): its outline mirrored around its middle, one step for each value of `levels`
- * (`rate` a second, 0 to 100: moodix-media/film.rs), `most` steps at most (each the loudest of the values it holds),
+ * (`rate` a second, 0 to 100: axolithe-media/film.rs), `most` steps at most (each the loudest of the values it holds),
  * `least` % high at the least (a silence: a flat line). The bars it shows (1,2 px every 2 px) are drawn by
  * studio/bobine.css under it. What the take shows beyond its sound is silent. '' without a value.
  */
@@ -1136,7 +1136,7 @@ export function waveMask(levels, { rate = 12, from = 0, to = (levels?.length ?? 
 
 /**
  * (0.6.459) Which of the `frames` pictures of the strip of a take `seconds` long is shown at its second `time`: the
- * strip holds the picture at the middle of each share of the clip (moodix-media, film.rs). -1 without a strip.
+ * strip holds the picture at the middle of each share of the clip (axolithe-media, film.rs). -1 without a strip.
  */
 export function frameAt(time, seconds, frames) {
   if (!(frames > 0)) return -1;

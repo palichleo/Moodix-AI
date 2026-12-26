@@ -1,7 +1,7 @@
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050): trellis/modules/sparse/{basic,linear,
 # nonlinearity,norm,spatial}.py and trellis/modules/sparse/conv/conv_spconv.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix (30/11/2026): the data of a sparse tensor is runner.trellis.submconv.SparseConvTensor (no
+# Changed for Axolithe (30/11/2026): the data of a sparse tensor is runner.trellis.submconv.SparseConvTensor (no
 # spconv, no torchsparse, no backend read from the environment); the convolutions are submanifold ones of stride 1
 # only (all that the image-to-3D pipeline calls); what this pipeline does not use is left out (dense(), full(),
 # sparse_cat, SparseInverseConv3d, layer norms, debug checks); the files are put together.

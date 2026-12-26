@@ -1,4 +1,4 @@
-/** Moodix AI, la boule et le petit chat : leurs places (public/chat/boule.mjs), ce que la boule dit et ses gestes (public/chat/petit.mjs). */
+/** Axolithe, la boule et le petit chat : leurs places (public/chat/boule.mjs), ce que la boule dit et ses gestes (public/chat/petit.mjs). */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -136,12 +136,12 @@ function monter(t, garde = {}) {
   return { $, corps, petit, faits, garde, place, tirer, boule: $('agent-open'), tete: $('conv-head') };
 }
 
-test('la boule dit ce que Moodix fait, sans un mot à l’écran : son nom pour qui l’entend, sa bulle, le métal quand il travaille', t => {
+test('la boule dit ce qu’Axolithe fait, sans un mot à l’écran : son nom pour qui l’entend, sa bulle, le métal quand il travaille', t => {
   const { petit, boule, faits } = monter(t);
-  assert.deepEqual([boule.getAttribute('aria-label'), boule.dataset.state], ['Parler à Moodix', 'rest']);
+  assert.deepEqual([boule.getAttribute('aria-label'), boule.dataset.state], ['Parler à Axolithe', 'rest']);
   assert.equal(boule.textContent, '');
   petit.dire({ state: 'working', text: 'Écrit les prises', fraction: 0.5 });
-  assert.equal(boule.getAttribute('aria-label'), 'Écrit les prises · parler à Moodix');
+  assert.equal(boule.getAttribute('aria-label'), 'Écrit les prises · parler à Axolithe');
   assert.ok(boule.querySelector('canvas'), 'le métal vit');
   petit.dire({ state: 'question', text: 'Une question sur la 184' });
   assert.deepEqual([boule.dataset.state, boule.dataset.tip], ['question', 'Une question sur la 184']);
@@ -168,21 +168,21 @@ test('on tire la boule, ou le petit chat par toute sa barre : l’autre suit, le
   assert.deepEqual([place(), faits, garde], [['20px', '20px'], ['basculer'], {}]);
   tirer(boule, -300, -200);
   assert.deepEqual([place(), faits.length], [['320px', '220px'], 1]);
-  assert.deepEqual(JSON.parse(garde['moodix.boule']), { droite: 320, bas: 220, petit: null });
+  assert.deepEqual(JSON.parse(garde['axolithe.boule']), { droite: 320, bas: 220, petit: null });
   // Le petit chat, par sa barre : la boule suit (à côté de lui, ici : pas la place dessous).
   petit.ouvrir(true);
   const avant = $('chat-panel').style['--petit-droite'];
   tirer(tete, -100, 0);
   assert.equal(parseInt($('chat-panel').style['--petit-droite']), parseInt(avant) + 100);
   assert.notDeepEqual(place(), ['320px', '220px']);
-  assert.ok(JSON.parse(garde['moodix.boule']).petit);
+  assert.ok(JSON.parse(garde['axolithe.boule']).petit);
   // Ses deux boutons ne le tirent pas.
   const tenue = place();
   tirer(tete, 200, 0, $('conv-large'));
   assert.deepEqual(place(), tenue);
   // Au clavier aussi ; retrouvées à l'ouverture suivante.
   boule.dire('keydown', { key: 'ArrowLeft' });
-  const gardee = JSON.parse(garde['moodix.boule']);
+  const gardee = JSON.parse(garde['axolithe.boule']);
   assert.equal(gardee.petit, null);
   assert.deepEqual(monter(t, garde).place(), [gardee.droite + 'px', gardee.bas + 'px']);
 });

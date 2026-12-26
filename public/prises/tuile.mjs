@@ -142,7 +142,7 @@ export function setupTuiles(a) {
     });
   }
   /**
-   * (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix);
+   * (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Axolithe);
    * (0.6.622) an object in 3D from its picture.
    */
   const wanting = (record, media) => {
@@ -223,7 +223,7 @@ export function setupTuiles(a) {
     paintBars(kept, levels);
   }
   // (0.6.622) ------------------------------------------------- the star and « Je n'aime pas » of a tile
-  /** As its take says them (kept with it: moodix-store/prises.rs); the star stays in sight on a favorite. */
+  /** As its take says them (kept with it: axolithe-store/prises.rs); the star stays in sight on a favorite. */
   function paintMarks(kept) {
     if (!kept.star) return;
     const output = outputOf(kept.record);
@@ -293,7 +293,7 @@ export function setupTuiles(a) {
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
   // (0.6.160) And when the picture of one of its takes comes (a clip whose small picture was just made).
   // (0.6.444) And when the bobine its click opens changes: its length, its takes, its format (the width of its card),
-  // said by the server of the bobine as it is now (moodix-store/bobines/mod.rs).
+  // said by the server of the bobine as it is now (axolithe-store/bobines/mod.rs).
   const reelKey = bobine =>
     ['bobine', bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine).map(record => posterOf(record) || takeId(record))]
       .concat(bobine.archived.seconds, bobine.archived.plans)

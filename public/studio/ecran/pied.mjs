@@ -15,7 +15,7 @@ export function piedDuPrompt(studio) {
     // a take is made, the button is the bar that fills, « Arrêter » at its right after a rule.
     const group = node('div', 'studio-go-group'),
       glass = node('div', 'studio-go-glass' + (next ? ' is-next' : ''));
-    // A proposal of Moodix AI waits for this button: it alone is lit, as « Valider » in the conversation.
+    // A proposal of Axolithe waits for this button: it alone is lit, as « Valider » in the conversation.
     if (answering()) glass.className += ' is-asked';
     // (0.6.600, lot 4) A take of the bobine: « 1 / n » in the place of « − 1 + ».
     const choice = etat.bound ? boundChoice() : triesStepper();
@@ -35,7 +35,7 @@ export function piedDuPrompt(studio) {
         screen.append(absent.pane);
       }
     }
-    // The character Moodix AI made, on the screen: kept, made again, or everything stopped.
+    // The character Axolithe made, on the screen: kept, made again, or everything stopped.
     if (etat.checking && etat.mode === 'image' && !etat.working) {
       group.className += ' is-checking';
       label.textContent = 'OK';
@@ -51,7 +51,7 @@ export function piedDuPrompt(studio) {
     if (answering()) {
       // « Refuser » at the left of « Créer ».
       const no = button('secondary studio-decline', 'Refuser', () => decline());
-      no.title = 'Refuser cette proposition de Moodix AI';
+      no.title = 'Refuser cette proposition d’Axolithe';
       group.replaceChildren(no, ...group.children);
       group.classList.add('is-proposal');
     }
@@ -81,7 +81,7 @@ export function piedDuPrompt(studio) {
     else [etat.advance, etat.advanceAt] = [null, '0%'];
     return absent;
   }
-  /** What is said in one line: why the take failed or what it cost, under the screen; what Moodix AI asks, under the prompt. */
+  /** What is said in one line: why the take failed or what it cost, under the screen; what Axolithe asks, under the prompt. */
   function sayUnder(promptField, absent, heldGpu) {
     // (0.6.456) The card held, its screen says so (54), but « Échec » alone told nothing of why the take failed: that,
     // as the server says it, under the screen as any failure. (0.6.466) Then what waits in the queue of this
@@ -106,7 +106,7 @@ export function piedDuPrompt(studio) {
       under.append(absent.line);
       wholeInBubble(absent.line);
     }
-    // (0.6.552, the mock-up of 1/12, c1 and c2) The question of Moodix AI over the pieces, while its proposal waits:
+    // (0.6.552, the mock-up of 1/12, c1 and c2) The question of Axolithe over the pieces, while its proposal waits:
     // nothing starts before its answer (the server holds it), typed or said, sent as a message of the conversation.
     const ask = etat.proposal?.question && answering() ? askBox(etat.proposal) : null,
       // (What comes under the prompt, in the panel: before the pieces.)

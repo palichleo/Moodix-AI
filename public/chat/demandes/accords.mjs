@@ -1,5 +1,5 @@
 /**
- * Les autorisations : Moodix veut lancer une commande, écrire ou lire un fichier, lire une page ou chercher sur le web.
+ * Les autorisations : Axolithe veut lancer une commande, écrire ou lire un fichier, lire une page ou chercher sur le web.
  * Ce qu'il veut faire est montré tel quel ; dessous, pourquoi il le demande. Trois réponses : Autoriser, Refuser, ou
  * toujours, pour ce projet. « Continuer ? » suit le même chemin quand la réponse s'allonge, mais c'est une question : elle prend
  * la place de la saisie (question.mjs).
@@ -16,7 +16,7 @@ const RETENU = 'retenu pour ce projet, dans toutes ses conversations';
 /** Ce que « toujours » retient, en entier : le site, le dossier. */
 const retenuDit = (sur = '') => (sur ? `${visible(sur)} : ${RETENU}` : RETENU[0].toUpperCase() + RETENU.slice(1));
 
-/** Qui demande : le nom du sous-agent, sinon '' (Moodix lui-même). */
+/** Qui demande : le nom du sous-agent, sinon '' (Axolithe lui-même). */
 export const quiDemande = demande => (typeof demande?.qui === 'string' ? demande.qui.trim() : '');
 
 /** Toute la demande en une question, lue à voix haute. */
@@ -82,7 +82,7 @@ export function ecritDe({ ecrit, outil, rangement }) {
 function raisonDite(demande) {
   // (Une commande lancée pour durer : ce qu'elle a de plus, après le reste.)
   if (demande.continue === true) return [raisonDite({ ...demande, continue: false }), 'Continuera après la réponse, jusqu’à ce que vous l’arrêtiez.'].filter(Boolean).join(' ');
-  if (demande.kind === 'continuer') return `Moodix a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
+  if (demande.kind === 'continuer') return `Axolithe a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
   if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
   if (demande.genre === 'conversations') return String(demande.pourquoi ?? '');
   switch (demande.raison) {
@@ -107,9 +107,9 @@ function raisonDite(demande) {
 /** La phrase sous la demande : qui la fait, quand c'est un sous-agent, et pourquoi. */
 export function phraseDe(demande) {
   const qui = visible(quiDemande(demande));
-  // Coupé avec Moodix, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là. (En fond, il demande lui-même, et dit
+  // Coupé avec Axolithe, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là. (En fond, il demande lui-même, et dit
   // combien de réponses il a faites.)
-  if (qui && demande.kind === 'continuer' && !demande.reponses) return `Le sous-agent « ${qui} » attendait votre accord quand Moodix s’est fermé.`;
+  if (qui && demande.kind === 'continuer' && !demande.reponses) return `Le sous-agent « ${qui} » attendait votre accord quand Axolithe s’est fermé.`;
   // (D'un rangement, seulement ce qui compte pour répondre : ce qui se lance tout seul, un accord qui vaut plus que lui.)
   const range = estUnRangement(demande);
   return [qui && `Demandé par « ${qui} ».`, (!range || demande.raison === 'se-lance' || demande.unique) && raisonDite(demande), range && phraseDuRangement(demande)]

@@ -1,5 +1,5 @@
 /**
- * Le plan de travail que Moodix s'est donné (l'outil `todowrite`) : à droite du fil, ses étapes, celle en cours allumée.
+ * Le plan de travail qu'Axolithe s'est donné (l'outil `todowrite`) : à droite du fil, ses étapes, celle en cours allumée.
  * Long, les étapes déjà faites tiennent en une ligne.
  *
  * Il ne se montre que pendant la réponse dont il est le plan, pour la conversation à l'écran ; une page rechargée le
@@ -43,13 +43,13 @@ export function placeDuPlan(zone, conversation) {
 
 /**
  * `zone` : la zone de lecture qui défile ; `messages` : la conversation dedans ; `montree(talkId)` dit si la conversation
- * `talkId` est à l'écran ; `attend(talkId)` : Moodix y attend votre réponse.
+ * `talkId` est à l'écran ; `attend(talkId)` : Axolithe y attend votre réponse.
  */
 export function panneauDuPlan({ zone, messages, montree = () => true, attend = () => false, view = globalThis }) {
   const element = noeud('ol', { classe: 'plan defile', 'aria-label': 'Plan', hidden: true });
   /** Le plan de chaque réponse, `tourId → {tourId, talkId, taches}`, dans l'ordre de leur arrivée. */
   const plans = new Map();
-  /** Celui qui est dessiné, sinon null ; Moodix y attend-il votre réponse, son signe le dit. */
+  /** Celui qui est dessiné, sinon null ; Axolithe y attend-il votre réponse, son signe le dit. */
   let dessine = null,
     attendu = false;
 
@@ -82,7 +82,7 @@ export function panneauDuPlan({ zone, messages, montree = () => true, attend = (
     element.replaceChildren(...(dessine ? lignesDuPlan(dessine.taches).map(ligne) : []));
     placer();
   }
-  /** Redessiné quand le plan à montrer change, quand c'est lui qui a changé (`tourId`), ou quand Moodix vous attend. */
+  /** Redessiné quand le plan à montrer change, quand c'est lui qui a changé (`tourId`), ou quand Axolithe vous attend. */
   function suivre(tourId = null) {
     const voulu = aMontrer();
     if (voulu !== dessine || (voulu && (voulu.tourId === tourId || Boolean(attend(voulu.talkId)) !== attendu))) dessiner();

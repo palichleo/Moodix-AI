@@ -63,7 +63,7 @@ LEFT = {
     ),
     'seedvr2 model': (
         (r'\.rope\.freqs$', COMPUTED),
-        (r'^(positive|negative)_conditioning$', 'the fixed text is kept with Moodix (seedvr2_positive.bf16)'),
+        (r'^(positive|negative)_conditioning$', 'the fixed text is kept with Axolithe (seedvr2_positive.bf16)'),
     ),
 }
 

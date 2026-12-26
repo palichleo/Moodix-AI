@@ -122,7 +122,7 @@ export function setupChoix(a) {
       void markAll(id);
     },
   });
-  // La boule de Moodix AI monte au-dessus de la bande tant qu'elle est là : la page le dit sur son corps, et la boule le
+  // La boule d'Axolithe monte au-dessus de la bande tant qu'elle est là : la page le dit sur son corps, et la boule le
   // lit (chat/petit.mjs). Les Archives quittées, la bande n'est plus à l'écran : la boule redescend.
   let banded = false;
   function sayBand() {

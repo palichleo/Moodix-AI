@@ -1,4 +1,4 @@
-/** « Infos » d'une maquette, au même endroit que pour une prise : ce que Moodix y a relevé, son écran, sa date, son chemin. */
+/** « Infos » d'une maquette, au même endroit que pour une prise : ce qu'Axolithe y a relevé, son écran, sa date, son chemin. */
 import { noeud } from '../composants/noeud.mjs';
 import { dateWord } from '../media-details.mjs';
 import { formeDe } from './maquette-gestes.mjs';

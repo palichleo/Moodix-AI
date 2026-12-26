@@ -1,5 +1,5 @@
 /**
- * Moodix demande à ranger (`move`) : combien de fichiers, dans quel dossier, et ce qui ne bougera pas. Le serveur a déjà
+ * Axolithe demande à ranger (`move`) : combien de fichiers, dans quel dossier, et ce qui ne bougera pas. Le serveur a déjà
  * regardé (`rangement` de la demande) ; les déplacements eux-mêmes sont dans `ecrit`, un par ligne.
  */
 import { compte, visible } from './mots.mjs';

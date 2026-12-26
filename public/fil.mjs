@@ -1,6 +1,6 @@
 /**
  * Le fil d'événements du serveur Rust (`GET /api/events`, rust/ARCHITECTURE.md § 6), suivi par la page quand le
- * serveur conduit les tours de Moodix AI (`tours` de `/api/bootstrap`). Lu par `fetch` (la clé de la page va dans
+ * serveur conduit les tours d'Axolithe (`tours` de `/api/bootstrap`). Lu par `fetch` (la clé de la page va dans
  * l'en-tête), repris là où il en était après une coupure (`?depuis=`) ; un trou (des événements perdus, un autre
  * lancement) : `onTrou`, la page relit ce qu'elle montre, et chaque `ecouter('trou', …)` l'apprend. Refusé avec la
  * clé de la page (le serveur relancé en a tiré une autre) : `onRefus` la reprend (vrai quand elle a changé), et le

@@ -1,4 +1,4 @@
-"""Fewer faces for a mesh coloured by vertex (written for Moodix, 30/11/2026; numpy only).
+"""Fewer faces for a mesh coloured by vertex (written for Axolithe, 30/11/2026; numpy only).
 
 The mesh of TRELLIS comes out of a grid of 256³ with 0.7 to 1.3 million faces (20 to 40 MB as a GLB): too heavy
 to look at in a page or to pass on. The vertices are grouped on a coarser grid (« vertex clustering »): all the

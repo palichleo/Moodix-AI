@@ -11,7 +11,7 @@ import { travailEnCours } from './suivi.mjs';
 
 /** Faire l'image d'une prise qui n'en a pas encore ne retient pas la suite plus longtemps, en millisecondes. */
 const IMAGE = 2000;
-/** La ligne interne d'un plan créé, que le serveur ajoute à sa conversation (`moodix-store`, traces.rs). */
+/** La ligne interne d'un plan créé, que le serveur ajoute à sa conversation (`axolithe-store`, traces.rs). */
 const PLAN_CREE = /^Bobine · Vidéo : /;
 
 /**

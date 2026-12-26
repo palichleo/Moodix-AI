@@ -158,7 +158,7 @@ test('le contexte perdu (la carte reprise), les signes gardent leur image, puis 
   assert.deepEqual([moteur.etat().webgl, moteur.etat().tourne], [true, true]);
 });
 
-test('le fond : il coule quand Moodix travaille, ralentit quand il attend, s’éteint dans le Studio et devant une prise', () => {
+test('le fond : il coule quand Axolithe travaille, ralentit quand il attend, s’éteint dans le Studio et devant une prise', () => {
   const travail = allure({ etat: 'travail' }), demande = allure({ etat: 'demande' }), repos = allure(), accueil = allure({ vide: true });
   assert.ok(travail.vitesse > demande.vitesse && demande.vitesse > repos.vitesse);
   assert.ok(travail.lumiere > demande.lumiere && demande.lumiere > repos.lumiere && accueil.lumiere > repos.lumiere);
@@ -206,18 +206,18 @@ test('l’essence ne calcule que ce qui se voit : rien quand elle n’est pas ch
 
 test('le style : l’ancien tient tout entier dans sa couche, les nouvelles feuilles sont toutes appelées', async () => {
   const nue = async nom => (await lire(nom)).replace(/\/\*[\s\S]*?\*\//g, '').trim(),
-    feuille = await nue('moodix.css');
+    feuille = await nue('axolithe.css');
   let ouverts = 0, fin = -1;
   for (let i = 0; i < feuille.length && fin < 0; i++)
     if (feuille[i] === '{') ouverts++;
     else if (feuille[i] === '}' && --ouverts === 0) fin = i;
-  assert.ok(feuille.startsWith('@layer ancien {') && fin === feuille.length - 1, 'moodix.css : une règle est hors de la couche « ancien »');
+  assert.ok(feuille.startsWith('@layer ancien {') && fin === feuille.length - 1, 'axolithe.css : une règle est hors de la couche « ancien »');
   // La page n'appelle qu'elle et style.css, qui appelle toutes les autres, chacune dans sa couche et ses accolades refermées.
   const style = await lire('style/style.css'), page = await lire('index.html');
-  assert.deepEqual([...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(trouve => trouve[1]), ['/style/style.css', '/moodix.css']);
+  assert.deepEqual([...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(trouve => trouve[1]), ['/style/style.css', '/axolithe.css']);
   assert.match(style, /@layer ancien, valeurs, base, composants, lieux, calme;/);
   const appelees = new Map([...style.matchAll(/@import url\('([^']+)'\)(?: layer\(([\w.]+)\))?;/g)].map(([, adresse, couche]) => [new URL(adresse, 'https://m/style/').pathname.slice(1), couche ?? '']));
-  for (const nom of (await readdir(new URL('../public/', import.meta.url), { recursive: true })).map(nom => nom.replaceAll('\\', '/')).filter(nom => nom.endsWith('.css') && !nom.startsWith('vendor/') && !['moodix.css', 'style/style.css'].includes(nom))) {
+  for (const nom of (await readdir(new URL('../public/', import.meta.url), { recursive: true })).map(nom => nom.replaceAll('\\', '/')).filter(nom => nom.endsWith('.css') && !nom.startsWith('vendor/') && !['axolithe.css', 'style/style.css'].includes(nom))) {
     assert.ok(appelees.has(nom), `${nom} n'est appelée nulle part`);
     const texte = await nue(nom);
     assert.equal(texte.split('{').length, texte.split('}').length, `${nom} : une accolade manque`);

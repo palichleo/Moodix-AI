@@ -1,5 +1,5 @@
 [package]
-name = "moodix-juge-relais"
+name = "axolithe-juge-relais"
 description = "Outil du juge : un programme que les serveurs lancent comme un vrai moteur (python, llama-server), et qui lance le faux moteur du juge."
 version.workspace = true
 edition.workspace = true

@@ -1,5 +1,5 @@
 /**
- * Le relevé d'une maquette, tel que le modèle l'a lu (`moodix_outils::apercu::releve`), dit en français : une ligne par
+ * Le relevé d'une maquette, tel que le modèle l'a lu (`axolithe_outils::apercu::releve`), dit en français : une ligne par
  * défaut, avec celle du fichier. Une ligne qui n'a pas une de ces formes reste telle quelle.
  */
 const DEFAUTS = [
@@ -13,9 +13,9 @@ const DEFAUTS = [
   [/^text too small: (\d+) px$/, px => `texte trop petit : ${px} px`],
 ];
 const TETES = [
-  [/ is shown to the user, but not checked: no Moodix page is open to draw it\.$/, 'Pas vérifiée : aucune page de Moodix n’était ouverte.'],
-  [/ is shown to the user, but not checked: the Moodix window is minimized or hidden\.$/, 'Pas vérifiée : la fenêtre de Moodix était réduite ou cachée.'],
-  [/ is shown to the user, but not checked: the Moodix page did not answer in time\.$/, 'Pas vérifiée : la page de Moodix n’a pas répondu.'],
+  [/ is shown to the user, but not checked: no \S+ page is open to draw it\.$/, 'Pas vérifiée : aucune page d’Axolithe n’était ouverte.'],
+  [/ is shown to the user, but not checked: the \S+ window is minimized or hidden\.$/, 'Pas vérifiée : la fenêtre d’Axolithe était réduite ou cachée.'],
+  [/ is shown to the user, but not checked: the \S+ page did not answer in time\.$/, 'Pas vérifiée : la page d’Axolithe n’a pas répondu.'],
   [/ was stopped: its script never ends \(an infinite loop\)\. .*$/, 'Arrêtée : son script tournait sans fin.'],
   [/ was closed: it tries to open another page \(.*$/, 'Arrêtée : elle a voulu ouvrir une autre page.'],
   [/^No layout problem found\./, 'Aucun défaut.'],

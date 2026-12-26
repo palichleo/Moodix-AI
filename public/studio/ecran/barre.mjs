@@ -199,7 +199,7 @@ export function barreDeLEcran(studio) {
     // (0.6.867) The two lists stay in the bar, unseen: what they hold and their `change` are still the truth of the
     // format and the resolution (as glass-menu keeps the <select> of each list of glass). The picker shows them.
     for (const list of lists) list.hidden = true;
-    // (Unseen, they wear no light of Moodix AI: the button does, below.)
+    // (Unseen, they wear no light of Axolithe: the button does, below.)
     etat.aimed = etat.aimed.filter(([element]) => !lists.includes(element));
     const model = shapeModel(workflow);
     if (model) {

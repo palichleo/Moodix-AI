@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { externalHref, setupExternalLinks } from '../public/external-links.mjs';
 
 /**
- * (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») Dans la fenêtre de Moodix, un lien `target="_blank"`
+ * (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») Dans la fenêtre d'Axolithe, un lien `target="_blank"`
  * n'ouvrait rien : la vue de la page n'a pas de gestionnaire de nouvelle fenêtre et wry répond « traité » à chaque
  * demande. La page demande donc au serveur d'ouvrir le navigateur du système ; dans un navigateur, rien ne change.
  */
@@ -35,7 +35,7 @@ const root = () => {
 };
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
 
-test('un lien qui quitte Moodix : http ou https, target="_blank", lui ou ce qu’il contient', () => {
+test('un lien qui quitte Axolithe : http ou https, target="_blank", lui ou ce qu’il contient', () => {
   const licence = link('https://huggingface.co/Lightricks/LTX-2.5/blob/main/LICENSE');
   assert.equal(externalHref(licence), licence.href);
   assert.equal(externalHref(inside(licence)), licence.href);
@@ -46,7 +46,7 @@ test('un lien qui quitte Moodix : http ou https, target="_blank", lui ou ce qu�
   assert.equal(externalHref(null), '');
 });
 
-test('dans la fenêtre de Moodix, le clic sur « Lire » demande au serveur d’ouvrir le navigateur', async () => {
+test('dans la fenêtre d’Axolithe, le clic sur « Lire » demande au serveur d’ouvrir le navigateur', async () => {
   const page = root(),
     opened = [],
     said = [];

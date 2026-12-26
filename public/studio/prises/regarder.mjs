@@ -102,13 +102,13 @@ export function regarder(studio) {
         .filter(Boolean)
         .join(' ');
     } else if (record.external && record.workflowName)
-      // Made by Moodix, with a model this installation does not have.
+      // Made by Axolithe, with a model this installation does not have.
       etat.failure = `Créé avec ${record.workflowName}, qui n’est pas disponible ici : vos réglages sont restés tels quels.`;
     render();
   }
   /** « Revenir »: the creation looked at leaves the screen, the Studio is as it was before. */
   function lookBack() {
-    // Held while a proposal of Moodix AI waits, as a look is (cannotLook): the drafts of before,
+    // Held while a proposal of Axolithe waits, as a look is (cannotLook): the drafts of before,
     // put back under it, went with « Générer » as changes of the user.
     if (!etat.looked || etat.working || etat.proposal || etat.checking || etat.ai) return;
     leaveLook();
@@ -116,7 +116,7 @@ export function regarder(studio) {
     render();
   }
   /**
-   * A file of the computer dropped on the screen. One Moodix made says so itself (the sheet it
+   * A file of the computer dropped on the screen. One Axolithe made says so itself (the sheet it
    * carries: public/media-info.mjs), whatever its name: a take of this project is that take; another
    * is shown with what made it. An image or a clip is kept as a reference of the project, so that it
    * can be enlarged, continued, animated; a sound is played from the file.

@@ -65,7 +65,7 @@ export function loras(studio) {
         disabled: !free || !choice.on,
       }),
       lock = node('span', 'studio-lora-lock');
-    // (Left to the assistant, it has its switch: no mark of Moodix AI beside its name, 0.6.92.)
+    // (Left to the assistant, it has its switch: no mark of Axolithe beside its name, 0.6.92.)
     name.append(node('span', 'studio-lora-label', lora.name));
     name.title = lora.description ? lora.name + ' · ' + lora.description : lora.name;
     if (!free) value.title = 'Force fixée dans Paramètres › Création';

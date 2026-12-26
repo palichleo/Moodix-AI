@@ -1,6 +1,6 @@
 /**
  * La conversation d'un sous-agent : un clic sur sa ligne l'ouvre à la place de la conversation principale, dans le même
- * onglet. En haut, une barre : « Le site vitrine / Accessibilité du titre » ; dessous, ce que Moodix lui a demandé, puis
+ * onglet. En haut, une barre : « Le site vitrine / Accessibilité du titre » ; dessous, ce qu'Axolithe lui a demandé, puis
  * ses réponses, avec leur trace, et son tour suivi en direct.
  *
  * La saisie lui écrit (« Écrivez au sous-agent… ») : il travaille, le message attend et part avant sa réponse suivante ;
@@ -14,7 +14,7 @@ import { texteDe } from './attente.mjs';
 import { tourGarde } from './trace/appels.mjs';
 import { vueDuTourEnCours } from '../tours.mjs';
 
-/** Le début du premier message d'un sous-agent, que Moodix ajoute à la consigne (moodix-outils, `sous_agent::DEBUT`). */
+/** Le début du premier message d'un sous-agent, qu'Axolithe ajoute à la consigne (axolithe-outils, `sous_agent::DEBUT`). */
 export const DEBUT = 'You are a subagent spawned by another session.\n';
 /** Ce que la saisie dit dans sa vue. */
 export const SAISIE = 'Écrivez au sous-agent…';
@@ -25,11 +25,11 @@ export const TEXTE_SEUL = 'Un sous-agent ne reçoit que du texte';
 /** Le bouton qui arrête, dans sa vue. */
 export const ARRETER = 'Arrêter le sous-agent';
 /** Écrire à un sous-agent qui a fini (le serveur le dit aussi, `sous-agent-fini`). */
-export const FINI = 'Ce sous-agent a fini. Écrivez à la conversation principale : Moodix AI peut le reprendre.';
+export const FINI = 'Ce sous-agent a fini. Écrivez à la conversation principale : Axolithe peut le reprendre.';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 
-/** La consigne d'un message de Moodix AI au sous-agent (`DEBUT` + consigne), sinon null (un message de vous). */
+/** La consigne d'un message d'Axolithe au sous-agent (`DEBUT` + consigne), sinon null (un message de vous). */
 export const consigneDe = texte =>
   typeof texte === 'string' && texte.startsWith(DEBUT) ? texte.slice(DEBUT.length) : null;
 
@@ -85,12 +85,12 @@ export function vueSousAgent({
     avant = null,
     joindreAvant;
 
-  /** Ce que Moodix lui a demandé. */
+  /** Ce qu'Axolithe lui a demandé. */
   function consigne(texte) {
     const corps = noeud('div', { classe: 'texte' });
     if (ui.texte) ui.texte(corps, texte);
     else corps.textContent = texte;
-    return noeud('div', { classe: 'consigne' }, noeud('p', { classe: 'consigne-de', texte: 'Moodix lui a demandé' }), corps);
+    return noeud('div', { classe: 'consigne' }, noeud('p', { classe: 'consigne-de', texte: 'Axolithe lui a demandé' }), corps);
   }
 
   /** Sa conversation relue : chaque message, comme la conversation principale les dessine. Rend les réponses par rang. */

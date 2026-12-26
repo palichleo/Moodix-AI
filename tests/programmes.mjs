@@ -1,6 +1,6 @@
 /**
  * Les programmes que l'agent laisse tourner (public/chat/programmes.mjs) : leurs mots, la bande au-dessus de la saisie, ce que
- * le fil en dit dans le désordre, leur arrêt, et la question avant que Moodix se ferme.
+ * le fil en dit dans le désordre, leur arrêt, et la question avant qu'Axolithe se ferme.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -202,7 +202,7 @@ test('une relecture partie avant un événement ne l’efface pas ; le serveur m
   dire(vue(3, { derniere: 'premier événement' }), 1);
   assert.deepEqual(textes().map(([, dit]) => dit), ['premier événement']);
   trou();
-  rendre.non(new Error('Moodix ne répond pas.'));
+  rendre.non(new Error('Axolithe ne répond pas.'));
   await attendre();
   assert.equal(racine.hidden, false);
 });
@@ -241,9 +241,9 @@ test('l’arrêt : le clavier revient à la saisie, jamais au carré suivant ; u
   assert.deepEqual([lignes().length, document.activeElement === carre(0), dits, saisies()], [1, false, [], 1]);
   carre(0).focus();
   carre(0).click();
-  rendre.non(new Error('Moodix ne répond pas.'));
+  rendre.non(new Error('Axolithe ne répond pas.'));
   await attendre();
-  assert.deepEqual([dits, carre(0).getAttribute('aria-disabled'), carre(0).dataset.tip], [['Moodix ne répond pas.'], null, 'Arrêter ce programme']);
+  assert.deepEqual([dits, carre(0).getAttribute('aria-disabled'), carre(0).dataset.tip], [['Axolithe ne répond pas.'], null, 'Arrêter ce programme']);
   // Il finit de lui-même pendant le clic : sa ligne part, et l'erreur qui suit n'apprend plus rien.
   carre(0).click();
   dire(finie(2));
@@ -255,13 +255,13 @@ test('l’arrêt : le clavier revient à la saisie, jamais au carré suivant ; u
 
 test('avant de fermer : la commande seule, ou leur nombre ; « Redémarrer » de même', () => {
   assert.equal(questionDuDepart([]), null);
-  assert.deepEqual(questionDuDepart([vue(1, { commande: 'npx serve .' })]), ['Fermer Moodix ?', { mots: '« npx serve . » tourne encore : il s’arrêtera aussi.', oui: 'Fermer', non: 'Annuler', entree: true }]);
-  assert.deepEqual(questionDuDepart([vue(1), vue(2)], { redemarrer: true, seul: true }), ['Redémarrer Moodix ?', { mots: '2 programmes tournent encore : ils s’arrêteront aussi.', oui: 'Redémarrer', non: 'Annuler', entree: false }]);
+  assert.deepEqual(questionDuDepart([vue(1, { commande: 'npx serve .' })]), ['Fermer Axolithe ?', { mots: '« npx serve . » tourne encore : il s’arrêtera aussi.', oui: 'Fermer', non: 'Annuler', entree: true }]);
+  assert.deepEqual(questionDuDepart([vue(1), vue(2)], { redemarrer: true, seul: true }), ['Redémarrer Axolithe ?', { mots: '2 programmes tournent encore : ils s’arrêteront aussi.', oui: 'Redémarrer', non: 'Annuler', entree: false }]);
   const [, { mots }] = questionDuDepart([vue(1, { commande: 'x'.repeat(5000) })]);
   assert.ok(mots.includes('x…') && mots.length < 350);
 });
 
-test('avant de fermer : tous ceux de Moodix comptent, une seule question à la fois, rien quand rien ne tourne', async t => {
+test('avant de fermer : tous ceux d’Axolithe comptent, une seule question à la fois, rien quand rien ne tourne', async t => {
   let tournent = [];
   const { programmes, appels, question } = monde(t, { reponses: () => ({ programmes: tournent }) });
   assert.equal(await programmes.laisserPartir(), true);
@@ -269,7 +269,7 @@ test('avant de fermer : tous ceux de Moodix comptent, une seule question à la f
   tournent = [vue(1, { conversation: 'ailleurs', commande: 'npx serve .' })];
   const reponse = programmes.laisserPartir();
   await attendre();
-  assert.equal(question().textContent, 'Fermer Moodix ?« npx serve . » tourne encore : il s’arrêtera aussi.AnnulerFermer');
+  assert.equal(question().textContent, 'Fermer Axolithe ?« npx serve . » tourne encore : il s’arrêtera aussi.AnnulerFermer');
   assert.equal(await programmes.laisserPartir(), false, 'un second clic ne la pose pas deux fois');
   leBouton(question(), 'Annuler').click();
   assert.equal(await reponse, false);
@@ -283,12 +283,12 @@ test('avant de fermer : tous ceux de Moodix comptent, une seule question à la f
   tournent.push(vue(2));
   const encore = programmes.laisserPartir({ redemarrer: true, acceptes });
   await attendre();
-  assert.match(question().textContent, /^Redémarrer Moodix \?2 programmes/);
+  assert.match(question().textContent, /^Redémarrer Axolithe \?2 programmes/);
   leBouton(question(), 'Annuler').click();
   assert.equal(await encore, false);
 });
 
-test('Moodix redémarre de lui-même pendant qu’une question est posée : il attend sa réponse, au lieu de s’annuler', async t => {
+test('Axolithe redémarre de lui-même pendant qu’une question est posée : il attend sa réponse, au lieu de s’annuler', async t => {
   const { programmes, question, corps } = monde(t, { reponses: () => ({ programmes: [vue(1)] }) });
   const croix = programmes.laisserPartir();
   await attendre();
@@ -298,7 +298,7 @@ test('Moodix redémarre de lui-même pendant qu’une question est posée : il a
   leBouton(question(), 'Annuler').click();
   assert.equal(await croix, false);
   await attendre();
-  assert.match(question().textContent, /^Redémarrer Moodix/);
+  assert.match(question().textContent, /^Redémarrer Axolithe/);
   assert.equal(document.activeElement, question(), 'Entrée ne répond pas oui');
   leBouton(question(), 'Redémarrer').click();
   assert.equal(await redemarre, true);
@@ -320,7 +320,7 @@ test('un serveur qui ne répond jamais ne retient pas la fermeture : trois secon
   t.mock.timers.reset();
 });
 
-test('le serveur ne répond pas : ce que la page sait ; coupé, Moodix se ferme sans question', async t => {
+test('le serveur ne répond pas : ce que la page sait ; coupé, Axolithe se ferme sans question', async t => {
   let la = true;
   const { programmes, dire, question } = monde(t, { reponses: () => Promise.reject(new Error('non')), joint: () => la });
   programmes.suivre('c1', SANS);

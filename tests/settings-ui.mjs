@@ -2,23 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { donner } from '../public/ancien-nom.mjs';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
 import { shortDate } from '../public/project-navigation.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
-import { poserLeMonde } from './fixtures/moodix.mjs';
+import { poserLeMonde } from './fixtures/axolithe.mjs';
 
 /**
- * Les parties de la page (ses modules qui prennent `moodix`, et ce qui se partage sans la page), telles quelles : app.js les pose ici
+ * Les parties de la page (ses modules qui prennent `axolithe`, et ce qui se partage sans la page), telles quelles : app.js les pose ici
  * comme chez l'utilisateur. Le reste de ses imports, chaque lieu, est à l'essai.
  */
 const APP = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
   parties = {};
 for (const [, noms, module] of APP.matchAll(/^import \{ ([^}]+) \} from '(\.\/[^']+)';/gm)) {
   const adresse = new URL('../public/' + module, import.meta.url);
-  if (module !== './page/dessins.mjs' && !(await readFile(adresse, 'utf8')).includes('(moodix) {')) continue;
+  if (module !== './page/dessins.mjs' && !(await readFile(adresse, 'utf8')).includes('(axolithe) {')) continue;
   const rendu = await import(adresse);
   for (const nom of noms.split(', ')) parties[nom] = rendu[nom];
 }
@@ -166,7 +167,7 @@ async function settingsUI({
     // (22/12) Un nom coupé se lit dans sa bulle.
     wholeWhenCut() {},
     setupGlassSelects() {},
-    // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
+    // (0.6.783) The links that leave Axolithe (external-links.mjs): nothing of these tests.
     setupExternalLinks() {},
     setupChemins() {},
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
@@ -180,7 +181,7 @@ async function settingsUI({
     prisesDuDepart: api => ({ lumiere: api, studio: api, oublier() {} }),
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
-    // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
+    // Ce qu'Axolithe demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
     demandesDuChat: () => ({ enCours: () => null, question: () => null, accord() {}, suivre() {}, debloquer() {}, bloquee: () => false, carte: (...dit) => (carte = dit) }),
     // Remettre les fichiers d'une réponse (chat/remettre.mjs) : rien de ces essais.
     remisesDuChat: () => ({ regarder() {}, suivre() {}, suit() {}, repond() {}, relire() {} }),
@@ -195,7 +196,7 @@ async function settingsUI({
     lecturesDuChat: () => ({ brancher() {}, relire: async () => {}, toutRelire() {}, deLAppel: () => null }),
     quiDemande: () => '',
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
-    // (21/12) Les Autorisations de Moodix AI (autorisations.mjs) : rien de ces essais.
+    // (21/12) Les Autorisations d'Axolithe (autorisations.mjs) : rien de ces essais.
     setupAutorisations: () => ({ peindre() {}, mode: () => 'agent', menu: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (fenetre/barre.mjs): nothing of these tests.
     setupTabs: () => ({ sync() {}, ecrit() {}, relire() {}, reprendre: () => false, retiree() {}, suivre() {}, statut() {} }),
@@ -246,6 +247,7 @@ async function settingsUI({
     // Application › Cartes graphiques: no card here, nothing kept of its own (tests/graphics-cards.mjs).
     setupGraphicsCards: () => ({ load() {}, show() {}, dirty: () => false, save: async () => null, revert() {} }),
     // (0.6.800) The settings save themselves: the real queue and the real watch of their fields.
+    donner,
     setupSettingsGuard,
     setupSettingsAutosave,
     watchSettingsFields,
@@ -344,7 +346,7 @@ async function settingsUI({
   // (Ses modules lisent la page, l'heure et le serveur par leurs noms : ceux de l'essai.)
   poserLeMonde({ document: context.document, fetch: (...args) => context.fetch(...args) });
   const application = APP.slice(0, APP.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
-  runInNewContext(application + '\nthis.app = moodix;', context);
+  runInNewContext(application + '\nthis.app = axolithe;', context);
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
   // What the page does once its first request has answered: its actions stop waiting.
   context.app.tokenKnown();
@@ -414,7 +416,7 @@ test('« Envoyer » grisé dit ce qui le retient, dans sa bulle ; libre ou vide,
   assert.deepEqual(bulle(), [true, 'Envoyer (Entrée)']);
 });
 
-test('the button that stops says what it stops: the answer of Moodix, a message that waits (0.6.180)', async () => {
+test('the button that stops says what it stops: the answer of Axolithe, a message that waits (0.6.180)', async () => {
   // (Audit of 21/11, B4: « Interrompre la réponse » stopped a take of the Bobine too, where the Studio says « Arrêter la génération ».)
   // (22/12) A creation of the card is stopped by the cross of its frame, in the thread: this button stops the answer.
   const ui = await settingsUI();
@@ -473,7 +475,7 @@ test('la carte restée prise : le fil le dit, avec les mots du Studio ; Envoyer 
   assert.deepEqual([ui.carte()[0], line.textContent, ui.$('send').dataset.tip], [false, '', 'Envoyer (Entrée)']);
 });
 
-test('des agents en fond occupent le modèle : envoyer, et fermer Moodix, restent possibles ; occupé pour une autre fenêtre, non', async () => {
+test('des agents en fond occupent le modèle : envoyer, et fermer Axolithe, restent possibles ; occupé pour une autre fenêtre, non', async () => {
   let enFond = false;
   const registre = { brancher() {}, suivre() {}, enFond: () => enFond, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} },
     ui = await settingsUI({ pieces: { registreDesSousAgents: () => registre } });
@@ -517,7 +519,7 @@ test('settings fields remain locked until every settings load succeeds', async (
   assert.equal(ui.$('config-fields').disabled, true);
   pending.reject(new Error('Cannot read generation settings'));
   await tick();
-  // Never read: still locked, and nothing of what the fields show is kept over what Moodix holds.
+  // Never read: still locked, and nothing of what the fields show is kept over what Axolithe holds.
   for (const id of ['config-fields', 'global-instructions']) assert.equal(ui.$(id).disabled, true, id);
   // (0.6.802) The group of the engine is no longer locked as a whole: « Localiser le mien » says what it waits for.
   assert.equal(ui.$('engine-fields').disabled, false);
@@ -629,7 +631,7 @@ test('(0.6.800) a save refused once the settings are closed is said in the notic
   assert.equal(ui.$('notice-text').textContent, 'Attendez la fin de l’opération en cours.');
   assert.equal(ui.$('notice').hidden, false);
   assert.equal(ui.$('config-error').hidden, true);
-  // And the field is back to what Moodix holds.
+  // And the field is back to what Axolithe holds.
   assert.equal(ui.$('global-instructions').value, '');
 });
 
@@ -654,7 +656,7 @@ test('(0.6.800) a folder of Génération is kept once left, by the settings resu
 });
 
 test('(0.6.800) every folder of Génération keeps itself, one save for one change', async () => {
-  // (21/12) Ce que Moodix AI lance seul a quitté Génération pour les Autorisations de Moodix AI.
+  // (21/12) Ce qu'Axolithe lance seul a quitté Génération pour les Autorisations d'Axolithe.
   const folders = [
       'generation-models-dir',
       'native-convert-root',
@@ -704,7 +706,7 @@ test('(0.6.800) a setting refused is said and goes back to what is kept: Génér
   await ui.settingsAutosave.flush();
   assert.equal(ui.$('config-error').hidden, false);
   assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');
-  // Its fields drawn again from what Moodix holds (native-workflow-ui.mjs, saved).
+  // Its fields drawn again from what Axolithe holds (native-workflow-ui.mjs, saved).
   assert.deepEqual(shown, [savedGeneration]);
   // The notice leaves when the next setting is kept.
   ui.context.fetch = async () =>
@@ -739,7 +741,7 @@ test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, a
   // The lines of two settings the page of the models leaves free (native-workflow-ui.mjs, setBusy).
   const lines = Object.fromEntries(
     ['generation-tokenizer-root', 'generation-models-dir'].map(id => {
-      const own = 'Les tokenizers que Moodix lit.',
+      const own = 'Les tokenizers qu’Axolithe lit.',
         line = { dataset: id === 'generation-tokenizer-root' ? { tip: own } : {} };
       ui.$(id).closest = () => line;
       return [id, line];
@@ -756,7 +758,7 @@ test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, a
   ui.updateControls();
   assert.deepEqual(held(), [true, true, true, true]);
   for (const line of Object.values(lines)) assert.equal(line.dataset.tip, 'Attendez la fin de la création en cours.');
-  // Moodix AI answers.
+  // Axolithe answers.
   ui.state.status = { ...ui.state.status, toolJob: null };
   ui.state.generating = true;
   ui.updateControls();
@@ -766,7 +768,7 @@ test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, a
   ui.state.generating = false;
   ui.updateControls();
   assert.deepEqual(held(), [false, false, false, false]);
-  assert.equal(lines['generation-tokenizer-root'].dataset.tip, 'Les tokenizers que Moodix lit.');
+  assert.equal(lines['generation-tokenizer-root'].dataset.tip, 'Les tokenizers qu’Axolithe lit.');
   assert.equal('tip' in lines['generation-models-dir'].dataset, false);
   assert.equal('idleTip' in lines['generation-tokenizer-root'].dataset, false);
 });
@@ -812,7 +814,7 @@ test('reopening settings reads current model configuration from the server', asy
   await ui.open();
   assert.equal(ui.$('model-path').value, 'other-tab.gguf');
   // The engine leaves alone: the model of the page, chosen again in another window since, went with it and undid that
-  // choice. The server keeps the rest (moodix-server/tests/creation.rs).
+  // choice. The server keeps the rest (axolithe-server/tests/creation.rs).
   await ui.leave('engine-path', 'D:/llama/llama-server.exe');
   assert.deepEqual(ui.kept(), [{ config: { enginePath: 'D:/llama/llama-server.exe' } }]);
 });
@@ -941,7 +943,7 @@ test('« Fermer » et « Redémarrer » : un programme de l’agent tourne encor
   await ui.restartApplication();
   assert.deepEqual([demandes, Boolean(ui.state.closingApp), ui.$('settings').open], [[false, true], false, true]);
   assert.equal(ui.calls.some(call => ['shutdown', 'relaunch'].includes(call.route)), false);
-  // Oui, mais Moodix s'est mis à répondre pendant la question : il ne s'arrête pas.
+  // Oui, mais Axolithe s'est mis à répondre pendant la question : il ne s'arrête pas.
   oui = true;
   ui.state.programmes.laisserPartir = async () => ((ui.$('shutdown-app').disabled = true), oui);
   await ui.shutdownApplication();
@@ -968,7 +970,7 @@ test('a history save failure leaves the app open and restores the settings contr
   );
 });
 
-test('une bobine qui ne s’enregistre pas : Moodix reste ouvert et le dit dans les Paramètres, d’où on le ferme', async () => {
+test('une bobine qui ne s’enregistre pas : Axolithe reste ouvert et le dit dans les Paramètres, d’où on le ferme', async () => {
   const ui = await settingsUI();
   await ui.open();
   let gardee = false;
@@ -1225,7 +1227,7 @@ test('(0.6.824) « Un fichier .gguf » asks nothing: what the page of a LLM was 
   assert.equal(ui.calls.some(call => call.route === 'models/select'), false);
   assert.equal(ui.$('detected-model').value, 'active');
 });
-test('(0.6.791) the page of an account is a page of Moodix AI: no gesture there leads to another tab', async () => {
+test('(0.6.791) the page of an account is a page of Axolithe: no gesture there leads to another tab', async () => {
   const accounts = [
     { id: 'chatgpt', name: 'ChatGPT', connected: false },
     { id: 'openrouter', name: 'OpenRouter', connected: false },
@@ -1279,7 +1281,7 @@ test('(0.6.791) the page of an account is a page of Moodix AI: no gesture there 
   const cards = () => ui.$('llm-account-cards').children.map(item => item.dataset.account),
     head = () => [ui.$('account-title').textContent, ui.$('account-back-name').textContent, ui.$('account-back').title];
 
-  // « Un compte » of Ajouter un LLM: a page of Moodix AI, the accounts still to connect, « ‹ Ajouter un LLM ».
+  // « Un compte » of Ajouter un LLM: a page of Axolithe, the accounts still to connect, « ‹ Ajouter un LLM ».
   ui.openAccountPage();
   assert.deepEqual(shown.at(-1), ['ai', 'compte']);
   assert.deepEqual(head(), ['Un compte', 'Ajouter un LLM', 'Revenir à Ajouter un LLM']);
@@ -1296,10 +1298,10 @@ test('(0.6.791) the page of an account is a page of Moodix AI: no gesture there 
   assert.equal(ui.state.llmFound.key, 'openrouter');
   assert.equal(ui.state.accountPage, null);
 
-  // « Réglages » of a LLM CLOUD of the list: its fiche alone, in Moodix AI, « ‹ Moodix AI ».
+  // « Réglages » of a LLM CLOUD of the list: its fiche alone, in Axolithe, « ‹ Axolithe ».
   remote.onAccount('openrouter');
   assert.deepEqual(shown.at(-1), ['ai', 'compte']);
-  assert.deepEqual(head(), ['OpenRouter', 'Moodix AI', 'Revenir à Moodix AI']);
+  assert.deepEqual(head(), ['OpenRouter', 'Axolithe', 'Revenir à Axolithe']);
   assert.deepEqual(cards(), ['openrouter']);
   // Another account connected meanwhile is not what was asked there: its fiche stays.
   ui.state.llmFound = null;
@@ -1493,7 +1495,7 @@ test('(0.6.824) the first LLM added but not chosen (the server busy): no round, 
   // Said in the notice of the settings (the list is shown, no page of a LLM).
   assert.equal(ui.$('config-error').textContent, 'Busy');
   assert.equal(ui.$('config-error').hidden, false);
-  // In the list, chosen by no round: what the page shows is what Moodix holds.
+  // In the list, chosen by no round: what the page shows is what Axolithe holds.
   assert.equal(ui.state.detectedModels.some(item => item.id === profile.id), true);
   assert.equal(ui.$('detected-model').value, '');
   assert.equal(ui.state.operation, false);
@@ -1873,7 +1875,7 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Dém
   status({ state: 'ready' });
   assert.deepEqual(off('engine-locate'), [
     'true',
-    'Arrêtez d’abord le LLM, dans Moodix AI : son moteur ne change pas pendant qu’il tourne.',
+    'Arrêtez d’abord le LLM, dans Axolithe : son moteur ne change pas pendant qu’il tourne.',
   ]);
   assert.deepEqual(off('memory-free'), ['false', '']);
   // The group itself is never locked: nothing in it is greyed without its own reason.
@@ -1903,7 +1905,7 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Dém
   status();
   assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
   assert.deepEqual(off('memory-free'), ['false', '']);
-  // (23/12, Léo) The line of llama.cpp starts and stops nothing: « Arrêter » is where the LLM is, in Moodix AI. Greyed,
+  // (23/12, Léo) The line of llama.cpp starts and stops nothing: « Arrêter » is where the LLM is, in Axolithe. Greyed,
   // it does nothing; in reach, it stops the LLM.
   status({ state: 'ready', toolJob: { id: 'creation' } });
   const before = ui.calls.length;
@@ -2064,11 +2066,11 @@ test('(0.6.802) a line of « Versions » says a name, a version, a tick; the res
   const line = name => [ui.$(name + '-said').dataset.tip, ui.$(name + '-said').dataset.tipLines];
   // On the lines: a version each, a tick each, its word in its bubble (24/12, Léo: « beaucoup trop de texte »).
   assert.deepEqual(
-    ['llama-version', 'dictation-engine', 'python-versions', 'moodix-versions'].map(id => ui.$(id).textContent),
+    ['llama-version', 'dictation-engine', 'python-versions', 'axolithe-versions'].map(id => ui.$(id).textContent),
     ['b13010', 'b12977', 'Python 3.12.4', '0.6.802'],
   );
   assert.deepEqual(
-    ['llama-state', 'dictation-engine-state', 'python-state', 'moodix-state'].map(id => [ui.$(id).textContent, ui.$(id).dataset.state, ui.$(id).dataset.tip]),
+    ['llama-state', 'dictation-engine-state', 'python-state', 'axolithe-state'].map(id => [ui.$(id).textContent, ui.$(id).dataset.state, ui.$(id).dataset.tip]),
     [['', 'fine', 'À jour'], ['', 'fine', 'Installée'], ['', 'fine', 'Installé'], ['', 'fine', 'À jour']],
   );
   assert.deepEqual([ui.$('llama-sorte').textContent, ui.$('llama-go').hidden], ['Stable', true]);
@@ -2081,7 +2083,7 @@ test('(0.6.802) a line of « Versions » says a name, a version, a tick; the res
     'PyTorch 2.9.0 · CUDA 13.0 · Diffusers 0.36.0 · Transformers 4.57.0\nEnvironnement de génération : Prêt',
     'mono plain',
   ]);
-  assert.deepEqual(line('moodix'), ['Node.js 24.1.0', 'mono']);
+  assert.deepEqual(line('axolithe'), ['Node.js 24.1.0', 'mono']);
   // « Vérifier » pressed: the word of the line is what the environment answered.
   for (const listener of ui.$('generation-test').listeners.click || []) listener();
   ui.updateControls();

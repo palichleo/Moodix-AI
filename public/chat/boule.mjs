@@ -1,5 +1,5 @@
 /**
- * Moodix AI ailleurs que dans le Chat : la place de la boule et celle de son petit chat. Rien que des nombres, la page
+ * Axolithe ailleurs que dans le Chat : la place de la boule et celle de son petit chat. Rien que des nombres, la page
  * les pose (petit.mjs). On tire l'une ou l'autre ; l'autre suit et se range où il y a la place. Rien ne sort de la page.
  * Une place se garde en distance aux bords droit et bas : elle y reste quand la fenêtre change de taille.
  *
@@ -20,7 +20,7 @@ export const SERRE = 440;
 export const SEUIL = 4;
 /** Une flèche du clavier. */
 export const PAS = 10;
-export const CLE = 'moodix.boule';
+export const CLE = 'axolithe.boule';
 
 const borne = (valeur, bas, haut) => Math.max(bas, Math.min(Math.max(bas, haut), valeur)),
   LA_BOULE = { largeur: BOULE, hauteur: BOULE };

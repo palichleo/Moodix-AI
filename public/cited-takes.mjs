@@ -1,5 +1,5 @@
 /**
- * The takes a reply of Moodix names, shown small under it (17/11): « la prise 12 », « prises 3 à 5 »,
+ * The takes a reply of Axolithe names, shown small under it (17/11): « la prise 12 », « prises 3 à 5 »,
  * « #ref4 ». The user sees what the model speaks of without going to the Studio or the Pellicule.
  * A take is found by its number in the project of the conversation (as the model's tools name
  * them), a reference among those of the project; a click on a take opens it as in the Pellicule.

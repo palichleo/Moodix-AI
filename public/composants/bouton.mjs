@@ -2,7 +2,7 @@
  * Les trois boutons, le mot nu, et l'icône seule (bouton.css).
  *
  *   bouton({ mot: 'Créer', sorte: 'clair', action })                 oui · creux (le défaut) · clair · doux
- *   bouton({ mot: 'Refaire', icone: 'refaire', action, eteint: 'Moodix crée déjà.' })
+ *   bouton({ mot: 'Refaire', icone: 'refaire', action, eteint: 'Axolithe crée déjà.' })
  *   boutonIcone({ icone: 'x', nom: 'Fermer', action })
  */
 import { eteindre, eteint, icone as dessin, noeud } from './noeud.mjs';

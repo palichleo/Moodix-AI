@@ -4,9 +4,9 @@
  * temps qu'on en porte une, Vidéo, Audio). Pas de panneau de réglages : une petite barre s'ouvre au-dessus de ce qu'on
  * choisit ; une prise à créer se règle dans le panneau de création du Studio (elementOf, editElement, createElement).
  *
- * Ce qui est gardé : moodix-store/bobines/modele.rs, un moment après chaque changement. Une prise à créer est faite par le
+ * Ce qui est gardé : axolithe-store/bobines/modele.rs, un moment après chaque changement. Une prise à créer est faite par le
  * Studio comme l'une des siennes (`create`) ; « Créer les n plans » les fait l'une après l'autre, ou les laisse à la file du
- * serveur (`film`). Moodix AI écrit ce qui se passe dans celles qui n'ont pas de texte (`write`). Le code garde ses noms :
+ * serveur (`film`). Axolithe écrit ce qui se passe dans celles qui n'ont pas de texte (`write`). Le code garde ses noms :
  * montage, plans, sounds.
  */
 import { FORMATS } from './formats.mjs';
@@ -93,7 +93,7 @@ const ENTER_MS = 380;
 // (public/montage-model.mjs), where the server reads it too.
 export { mono };
 const plural = (count, one, many = one + 's') => `${count} ${count > 1 ? many : one}`;
-// (0.6.162) The earlier requests of a bobine said again to Moodix AI with a new one: the last ones.
+// (0.6.162) The earlier requests of a bobine said again to Axolithe with a new one: the last ones.
 const ASKS = 3;
 // (0.6.154) How many steps « Annuler » goes back at most, and how long a pause between two keys typed
 // in a text makes another step, in milliseconds.
@@ -101,8 +101,8 @@ const STEPS = 100,
   TYPED = 1500;
 // (0.6.160) How long after a save refused the page tries again on its own, once.
 const SAVE_AGAIN = 5000;
-// (0.6.160) Said in the line of the take Moodix AI was writing when the page was left: its series ended there.
-const LEFT_WRITING = 'Série arrêtée : vous avez quitté la Bobine pendant que Moodix AI écrivait cette prise.';
+// (0.6.160) Said in the line of the take Axolithe was writing when the page was left: its series ended there.
+const LEFT_WRITING = 'Série arrêtée : vous avez quitté la Bobine pendant qu’Axolithe écrivait cette prise.';
 // (0.6.155) How long the end of an export stays said, in ms.
 const SAID = 4000;
 // (0.6.157) How long the suite shown under the end of a video is, in seconds (capture 72).
@@ -196,8 +196,8 @@ export function setupMontage({
   // stops it, and how the Studio names a take as an input of a creation.
   create = null,
   halt = () => {},
-  // (0.6.175) Why nothing can be created nor asked to Moodix AI now, a work going on outside the Bobine
-  // (a creation of the Studio or of the Chat, Moodix answering, another conversation), in the user's
+  // (0.6.175) Why nothing can be created nor asked to Axolithe now, a work going on outside the Bobine
+  // (a creation of the Studio or of the Chat, Axolithe answering, another conversation), in the user's
   // words; '' when it can. Its controls are greyed by it and say it, as « Générer » does; `busyChanged`
   // tells it changed. `create` refused all the same (the work began meanwhile) rejects with an error
   // marked `refused`, its message that reason ('': nothing to say, the user said no himself).
@@ -224,7 +224,7 @@ export function setupMontage({
   // (0.6.519) The workflow `id` of a verb as the Studio has it (/api/studio): its `name` and its `limits`, the sizes it
   // makes; null when it is not listed. What a take to create says of a size its model does not make (sizeNote).
   workflowOf = () => null,
-  // (0.6.461, Bobine Pro, B04) The models a take to create may be made with (moodix-agent/catalogue.rs):
+  // (0.6.461, Bobine Pro, B04) The models a take to create may be made with (axolithe-agent/catalogue.rs):
   // `[{ family, name, sound, create_video, extend_video }]`, each verb's workflow with what it takes (`roles`, how many
   // of each), the longest it makes, `unavailable` (the reason this computer cannot run it) or `missing` (its files to
   // download); null for a verb it does not make. Empty: the server chooses, and the card names what it answered.
@@ -236,7 +236,7 @@ export function setupMontage({
   // `write({ verb, seconds, start, end, previous }, { signal })` gives { prompt }, or throws why not.
   write = null,
   // (0.6.162) The plan of a request (« invente la suite », « un film de 20 secondes sur… »), asked to the chat model in
-  // a request of its own (moodix-agent/passages/arrangeur/mod.rs): `arrange({ montage, request, previous }, { signal })` gives { arrangement,
+  // a request of its own (axolithe-agent/passages/arrangeur/mod.rs): `arrange({ montage, request, previous }, { signal })` gives { arrangement,
   // problems }, or throws why not. It is laid here (public/montage-arrange.mjs): nothing is created. (0.6.710) Asked
   // from the conversation (`ui.arrange`), no field of the fil any more.
   arrange = null,
@@ -313,16 +313,16 @@ export function setupMontage({
     // (0.6.148) The takes to create being made one after the other: { stage: 'running' | 'paused',
     // ids (in their order), done (how many are made), pausing, stopping }.
     filling = null,
-    // (0.6.146) Moodix AI is writing the takes: { id (the one it writes), at, of, controller }.
+    // (0.6.146) Axolithe is writing the takes: { id (the one it writes), at, of, controller }.
     writing = null,
     // (0.6.149) The take to create being drawn in a hole: { from, to } in seconds of the bobine.
     drawing = null,
-    // (0.6.162) The request Moodix AI is arranging ({ request, controller, bobine, loading }), and the earlier requests
+    // (0.6.162) The request Axolithe is arranging ({ request, controller, bobine, loading }), and the earlier requests
     // of this bobine ([{ request, say }]). (0.6.710) What it laid is said in the conversation (app.js), not here.
     arranging = null,
     asks = [],
     // (0.6.510, maquette « du Chat à la Bobine ») The film the Chat handed over (chat/film/film.mjs): { id (its
-    // bobine, kept already), request, place (its project) }, which waits until its bobine can be opened and Moodix AI
+    // bobine, kept already), request, place (its project) }, which waits until its bobine can be opened and Axolithe
     // asked (startFilm); the bobine whose arrangement comes from it.
     filmAsked = null,
     chatFilm = null,
@@ -347,7 +347,7 @@ export function setupMontage({
     // (0.6.173) How far the hand that drags a take went at its last move, in pixels.
     strode = 0;
   // (0.6.154) Annuler, Rétablir (Ctrl+Z, Ctrl+Maj+Z): the bobine as it was before each change, and as it
-  // was after each one undone. A text typed in a row, a drag, a volume slid, the texts Moodix AI writes
+  // was after each one undone. A text typed in a row, a drag, a volume slid, the texts Axolithe writes
   // at once: one step each. A take created is one too: undone, it is a take to create again (the take
   // made stays in « Prises »), and « Rétablir » puts it back.
   const past = [],
@@ -414,7 +414,7 @@ export function setupMontage({
     return Boolean(why);
   }
   /**
-   * (0.6.155) A take to create without its text that Moodix AI can write at its turn in the series, as
+   * (0.6.155) A take to create without its text that Axolithe can write at its turn in the series, as
    * the Éclipse does: it has something to look at (a photo, the video it goes on from, the take to
    * create it goes on from).
    */
@@ -709,7 +709,7 @@ export function setupMontage({
     if (making || inSeries())
       return void notice('Une prise est en cours de création : attendez sa fin pour ouvrir une autre bobine.');
     if (writing || arranging)
-      return void notice('Moodix AI écrit dans cette bobine : attendez la fin pour en ouvrir une autre.');
+      return void notice('Axolithe écrit dans cette bobine : attendez la fin pour en ouvrir une autre.');
     void choose(id);
   }
   async function open(id) {
@@ -782,7 +782,7 @@ export function setupMontage({
             })
           ).json();
           // (0.6.604) Its files made again by the server, in the background: each video or sound alone, and the whole
-          // bobine from two takes on (moodix-media/bobine/export.rs). Never waited for; never said unless it fails there.
+          // bobine from two takes on (axolithe-media/bobine/export.rs). Never waited for; never said unless it fails there.
           void api('montages/autoexport', { id }).catch(() => {});
           listed(kept);
           if (!ouverte()) return;
@@ -871,7 +871,7 @@ export function setupMontage({
     await read(false);
   }
   /**
-   * La bobine quitte la page, ou l'on va dans un autre projet : ce que Moodix AI y écrivait s'arrête (c'était demandé avec les
+   * La bobine quitte la page, ou l'on va dans un autre projet : ce qu'Axolithe y écrivait s'arrête (c'était demandé avec les
    * prises de celui d'avant), une prise en route va à son bout.
    */
   function lacher() {
@@ -912,7 +912,7 @@ export function setupMontage({
   }
   /** Une bobine qui n'a pas pu être gardée ne laisse sa place à aucune autre : dit à chaque fois qu'on le demande. */
   function resterIci() {
-    notice((resteDit = `Moodix reste sur cette bobine : elle n’est pas enregistrée. ${refus}`));
+    notice((resteDit = `Axolithe reste sur cette bobine : elle n’est pas enregistrée. ${refus}`));
   }
   /** The bobine kept is the first of the menu of the bobines; a new one, or a new name, is said there. */
   function listed(kept) {
@@ -937,10 +937,10 @@ export function setupMontage({
   }
   /** Why the bobine cannot be changed now ('' when it can). */
   function refusal() {
-    // (0.6.146) Not while Moodix AI writes the takes: its texts are written back in this bobine.
-    if (writing) return 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.';
+    // (0.6.146) Not while Axolithe writes the takes: its texts are written back in this bobine.
+    if (writing) return 'Axolithe écrit les prises : attendez la fin, ou arrêtez l’écriture.';
     // (0.6.162) Nor while it arranges the bobine: its plan is laid on the bobine it was asked for.
-    if (arranging) return 'Moodix AI arrange la bobine : attendez la fin, ou arrêtez.';
+    if (arranging) return 'Axolithe arrange la bobine : attendez la fin, ou arrêtez.';
     // (0.6.144) Nor while takes are created, even between two of them or in pause.
     if (inSeries())
       return filling.stage === 'paused'
@@ -952,7 +952,7 @@ export function setupMontage({
   /**
    * (0.6.154) The bobine as it was, kept for « Annuler »; what was undone cannot come back any more.
    * `group`: the changes of one gesture make one step (a text typed in a row: a moment at most between
-   * two keys; a drag, the texts of Moodix AI: as long as it lasts).
+   * two keys; a drag, the texts of Axolithe: as long as it lasts).
    */
   function remember(previous, group = null) {
     const at = now(),
@@ -968,7 +968,7 @@ export function setupMontage({
   function forget() {
     past.length = future.length = 0;
     step = null;
-    // (0.6.162) Nor anything asked to Moodix AI in the bobine before.
+    // (0.6.162) Nor anything asked to Axolithe in the bobine before.
     asks = [];
   }
   /** (0.6.154) « Annuler » (`back`) or « Rétablir »: the bobine as it was before the last change, or after it again. */
@@ -1019,7 +1019,7 @@ export function setupMontage({
   /**
    * (0.6.517) A sound brought from the computer as the timeline reads a take of sound: its length, its file, its wave
    * (`filmUrl`), its name on the computer for its text. No number, no workflow: « Prises », the Studio, the Archives
-   * and Moodix AI never see it (it is not in the gallery), and nothing of a take is done with it here (popOf).
+   * and Axolithe never see it (it is not in the gallery), and nothing of a take is done with it here (popOf).
    */
   const importedRecord = sound => ({
     id: sound.file,
@@ -1043,7 +1043,7 @@ export function setupMontage({
     }
   }
   // (0.6.517) What may be dropped on the track « Audio »: a sound, or a video whose sound is kept
-  // (moodix-media/sons.rs).
+  // (axolithe-media/sons.rs).
   const SOUND_FILE_NAME = /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac|mp4|webm|mov|mkv)$/i;
   /**
    * (0.6.517) A file of the computer dropped on the track « Audio » at `at` seconds (« Règle le souci mais intègre-le
@@ -1150,7 +1150,7 @@ export function setupMontage({
   }
   async function remove() {
     // (0.6.144) Not under a take being created: it would have no bobine to go to.
-    if (writing) return void notice('Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.');
+    if (writing) return void notice('Axolithe écrit les prises : attendez la fin, ou arrêtez l’écriture.');
     if (making || inSeries()) return void notice('Une prise est en cours de création : attendez sa fin, ou arrêtez-la.');
     stop();
     const { id } = montage,
@@ -2199,7 +2199,7 @@ export function setupMontage({
     // The frame has the shape of the film, as large as its block lets it be (studio/scene.css).
     frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
     frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
-    // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au
+    // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Axolithe au
     // milieu ») The empty screen of the Studio: the format and the size of the film in the middle, « 2:3 · 896 × 1344 »
     // (show). (0.6.893) No Éclipse any more, under a take to create either.
     const blankWord = node('p', 'montage-blank-word');
@@ -2255,7 +2255,7 @@ export function setupMontage({
     resolution.onchange = () => {
       if (!chooseSize(resolution.value)) sayFormat(format);
     };
-    // (0.6.162) What is asked to Moodix AI was between the time and the format. (0.6.456, Bobine Pro, B01) It is above
+    // (0.6.162) What is asked to Axolithe was between the time and the format. (0.6.456, Bobine Pro, B01) It is above
     // « Créer » now (createPanel): with panels of 316 px, the preview is 576 px wide at 1280 × 720, and its field went
     // on two lines there.
     // (0.6.893) The loop and the sound after the time, at the left: the right keeps the format and the full screen.
@@ -2347,7 +2347,7 @@ export function setupMontage({
     beingMade(id)
       ? 'En cours' + (line && making?.id !== id && Number.isFinite(beingMade(id).fraction) ? ` · ${Math.round(beingMade(id).fraction * 100)} %` : '')
       : writing?.id === id
-        ? 'Moodix AI écrit'
+        ? 'Axolithe écrit'
         : (inSeries() && filling.ids.slice(filling.done).includes(id)) || film?.attend(id)
           ? 'En attente'
           : failed.has(id) || film?.rate(id)
@@ -2549,7 +2549,7 @@ export function setupMontage({
         Object.assign(series, { stage: 'paused', pausing: false });
         return draw();
       }
-      // (0.6.155) Without its text: Moodix AI writes it first, then it is made.
+      // (0.6.155) Without its text: Axolithe writes it first, then it is made.
       const id = series.ids[series.done];
       if (isTodo(itemOf(id)) && !itemOf(id).todo.prompt.trim() && !(await writeFor(id, series))) break;
       if (filling !== series) return;
@@ -2566,7 +2566,7 @@ export function setupMontage({
   }
   function stopSeries() {
     if (!filling) return;
-    // (0.6.155) Moodix AI writing a take of the series: let go, at once.
+    // (0.6.155) Axolithe writing a take of the series: let go, at once.
     filling.controller?.abort();
     if (writing?.series) writing = null;
     if (filling.stage === 'paused' || !making) {
@@ -2578,15 +2578,15 @@ export function setupMontage({
   }
 
   /**
-   * (0.6.155) A take of the series without its text: Moodix AI writes it from its pictures, as the Éclipse
-   * does, « MOODIX AI ÉCRIT » in its line; then it is made. What it could not write is said in its line,
+   * (0.6.155) A take of the series without its text: Axolithe writes it from its pictures, as the Éclipse
+   * does, « AXOLITHE ÉCRIT » in its line; then it is made. What it could not write is said in its line,
    * and the series ends there. Whether it was written.
    */
   async function writeFor(id, series) {
     const plan = itemOf(id),
       asked = plan ? picturesFor(plan) : null;
     if (!write || !asked) {
-      failed.set(id, 'Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez ce qui se passe.');
+      failed.set(id, 'Axolithe n’a rien à regarder : posez une image de début ou de fin, ou écrivez ce qui se passe.');
       return false;
     }
     const controller = (series.controller = new AbortController());
@@ -2596,7 +2596,7 @@ export function setupMontage({
     try {
       const written = String((await write(asked, { signal: controller.signal }))?.prompt ?? '').trim();
       if (controller.signal.aborted || filling !== series) return false;
-      if (!written) throw new Error('Moodix AI n’a rien écrit.');
+      if (!written) throw new Error('Axolithe n’a rien écrit.');
       writing = null;
       remember(montage);
       montage = recast(withItemChanged(montage, id, { prompt: written }));
@@ -2642,9 +2642,9 @@ export function setupMontage({
   }
 
 
-  // Moodix AI writes ------------------------------------------------------------------------------
+  // Axolithe writes ------------------------------------------------------------------------------
   /**
-   * (0.6.146) What Moodix AI is shown of a take to create to write what happens in it: the picture it
+   * (0.6.146) What Axolithe is shown of a take to create to write what happens in it: the picture it
    * starts on (its start photo, else the end of the video it goes on from, else the photo the take
    * before it arrives on), the picture it ends on (its end photo), its length, and what happens in the
    * take before it. Null when it has nothing to look at.
@@ -2679,7 +2679,7 @@ export function setupMontage({
     };
   }
   /**
-   * (0.6.146) The Éclipse: Moodix AI writes what happens in each take to create that has no text yet,
+   * (0.6.146) The Éclipse: Axolithe writes what happens in each take to create that has no text yet,
    * from its pictures, one at a time and in the order of the bobine; what the user wrote is left as it
    * is. Nothing is made: « Créer » does.
    */
@@ -2713,7 +2713,7 @@ export function setupMontage({
       try {
         const written = String((await write(asked, { signal: controller.signal }))?.prompt ?? '').trim();
         if (writing !== mine) return;
-        if (!written) throw new Error('Moodix AI n’a rien écrit.');
+        if (!written) throw new Error('Axolithe n’a rien écrit.');
         remember(montage, mine);
         montage = recast(withItemChanged(montage, id, { prompt: written }));
         pending = true;
@@ -2730,13 +2730,13 @@ export function setupMontage({
     writing = null;
     await keep();
     // (0.6.155) Stopped by the user: nothing to say.
-    status = stopped ? '' : problem || (unseen && !done ? 'Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.' : '');
+    status = stopped ? '' : problem || (unseen && !done ? 'Axolithe n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.' : '');
     draw();
   }
 
-  // Asking Moodix AI (0.6.162) -----------------------------------------------------------------------
+  // Asking Axolithe (0.6.162) -----------------------------------------------------------------------
   /**
-   * (0.6.710, Léo 05/12) A film or a suite asked to Moodix AI, from the conversation (the small window of the Studio,
+   * (0.6.710, Léo 05/12) A film or a suite asked to Axolithe, from the conversation (the small window of the Studio,
    * app.js) or for a film of the Chat (startFilm): the same passage of the server as the field of the fil had until
    * 0.6.643 (/api/montages/arrange, `arrange`). Its plan is laid on the bobine open in takes to create, after its end
    * (and the texts of those that had none written), in one step of « Annuler ». Nothing is created: « Créer » waits.
@@ -2777,7 +2777,7 @@ export function setupMontage({
           { montage, request: asked, previous: asks.slice(-ASKS) },
           {
             signal: controller.signal,
-            // (0.6.510) The chat model starting first: said, then « Moodix AI arrange ».
+            // (0.6.510) The chat model starting first: said, then « Axolithe arrange ».
             onStatus: state => {
               const loading = state === 'loading';
               if (arranging !== mine || mine.loading === loading) return;
@@ -2804,7 +2804,7 @@ export function setupMontage({
     const plan = answer?.arrangement;
     if (!plan) {
       draw();
-      return { problem: problem || 'Moodix AI n’a rien répondu.' };
+      return { problem: problem || 'Axolithe n’a rien répondu.' };
     }
     const before = montage,
       result = withArrangement(before, plan, { takes: runs(), newId, lengthOf, priseDe: recordOf, nomDe: source => takeLabel(source).replace(/^Prise /, '') });
@@ -2833,7 +2833,7 @@ export function setupMontage({
       bobine: { id: montage.id, name: montage.name },
     };
   }
-  /** (0.6.553) Whether the take `id` of the bobine shown wears the light of Moodix AI: laid by the film, untouched. */
+  /** (0.6.553) Whether the take `id` of the bobine shown wears the light of Axolithe: laid by the film, untouched. */
   function aiLit(id) {
     if (!chatLit || chatLit.bobine !== montage?.id) return false;
     const laidPlan = chatLit.plans.get(id);
@@ -2842,7 +2842,7 @@ export function setupMontage({
   /**
    * (0.6.510) Why a film of the Chat would wait before it is laid, for its block (chat/film/film.mjs): `kind`
    * « bobine », the Bobine is at a work of its own and cannot open another bobine (said with its name and how far
-   * its series is); « outside », a creation goes on elsewhere (the new bobine opens, Moodix AI is asked after it);
+   * its series is); « outside », a creation goes on elsewhere (the new bobine opens, Axolithe is asked after it);
    * '' when nothing holds it.
    */
   function filmWait() {
@@ -2851,7 +2851,7 @@ export function setupMontage({
         at = inSeries() ? ` : prise ${Math.min(filling.done + 1, count)} sur ${count}` : '';
       return { kind: 'bobine', said: `La Bobine crée « ${montage.name} »${at}.` };
     }
-    if (writing || arranging) return { kind: 'bobine', said: `Moodix AI écrit dans « ${montage.name} ».` };
+    if (writing || arranging) return { kind: 'bobine', said: `Axolithe écrit dans « ${montage.name} ».` };
     const why = busyWith() || '';
     return /^(Génération|Une création est) en cours|^Le Studio a encore/.test(why)
       ? { kind: 'outside', said: 'Une création est en cours.' }
@@ -2859,7 +2859,7 @@ export function setupMontage({
   }
   /**
    * (0.6.510) The film the Chat handed over, begun as soon as it can be: its bobine opened (never while this one is
-   * at work: its series would lose its bobine, 0.6.295), then its request asked to Moodix AI. Tried again when the page
+   * at work: its series would lose its bobine, 0.6.295), then its request asked to Axolithe. Tried again when the page
    * is drawn (a series ended, the bobines read) and when a work ends outside (busyChanged). (0.6.710) No field to leave
    * it in any more: what could not be laid is said in a notice, and « Ouvrir la bobine » of its receipt asks it again.
    */
@@ -2888,7 +2888,7 @@ export function setupMontage({
     });
   }
   /**
-   * (0.6.710) A request of the conversation that waits for the bobine to be free (the answer of Moodix AI that asks it
+   * (0.6.710) A request of the conversation that waits for the bobine to be free (the answer of Axolithe that asks it
    * is still under way, a creation goes on): { request, options, resolve }, asked once nothing holds it (askWhenFree:
    * when the page is drawn, when a work ends).
    */
@@ -3111,7 +3111,7 @@ export function setupMontage({
    * those it would push later slide there already. Nothing is changed in the bobine.
    */
   function carry(track, lane, time) {
-    // (0.6.170) Not while the bobine cannot change (a take being made, Moodix AI writing or arranging):
+    // (0.6.170) Not while the bobine cannot change (a take being made, Axolithe writing or arranging):
     // the drop says why, nothing is shown that it would refuse. (What begins such a state draws the
     // timeline again: what was shown before is gone with it.)
     if (!carried || refusal()) return uncarry();
@@ -3559,7 +3559,7 @@ export function setupMontage({
   }
   /**
    * (0.6.600, his choice 8 of 04/12) « Créer » of the panel for a take to create: this one alone (its parts in a row),
-   * or every take to create of the bobine (« Créer n prises » of before), Moodix AI writing first those without a text.
+   * or every take to create of the bobine (« Créer n prises » of before), Axolithe writing first those without a text.
    */
   async function createElement(id, { all = false } = {}) {
     if (busy() || !create || heldOutside()) return;
@@ -3799,7 +3799,7 @@ export function setupMontage({
     },
     /**
      * (0.6.510) A film handed over by the Chat (chat/film/film.mjs): a new bobine, named `name`
-     * (« name 2 » when a bobine has that name), kept at once, empty; then opened and asked to Moodix AI as soon as
+     * (« name 2 » when a bobine has that name), kept at once, empty; then opened and asked to Axolithe as soon as
      * the Bobine can (startFilm). Gives { project (where it was asked), id, name } for the receipt of the Chat; throws why it could not
      * be kept.
      */
@@ -3822,7 +3822,7 @@ export function setupMontage({
     },
     /**
      * (0.6.510) The bobine of a film of the Chat opened again from its receipt, with its request: still empty (the
-     * page reloaded before Moodix AI laid it, or stopped), (0.6.710) its request is asked again (no field to leave it
+     * page reloaded before Axolithe laid it, or stopped), (0.6.710) its request is asked again (no field to leave it
      * in any more; its receipt said « À ouvrir pour poser les plans »).
      */
     filmAgain({ id, request }) {
@@ -3840,11 +3840,11 @@ export function setupMontage({
     filmWait,
     /**
      * (0.6.588) Whether the Bobine makes something that goes on by itself: a take, a series « Créer n prises » not
-     * paused (Moodix AI writing the text of its next take too), a film being exported. Asked by the window of Moodix
-     * when it is closed (public/app.js, moodixCreations): it stays open until the end.
+     * paused (Axolithe writing the text of its next take too), a film being exported. Asked by the window of Axolithe
+     * when it is closed (public/app.js, axolitheCreations): it stays open until the end.
      */
     creating: () => Boolean(making || exporting || filling?.stage === 'running'),
-    /** (0.6.510) Whether the film of the bobine `id` still waits to be asked to Moodix AI (the receipt says it). */
+    /** (0.6.510) Whether the film of the bobine `id` still waits to be asked to Axolithe (the receipt says it). */
     filmQueued: id => filmAsked?.id === id,
     /** (0.6.175) What `busyWith` says may have changed (a work began or ended outside the Bobine): its controls follow. */
     busyChanged() {
@@ -3870,7 +3870,7 @@ export function setupMontage({
     refreshed() {
       prises?.relire();
       if (montage) {
-        // (0.6.160) Ce que Moodix AI y écrivait était demandé dans le projet d'avant.
+        // (0.6.160) Ce qu'Axolithe y écrivait était demandé dans le projet d'avant.
         if (ici !== project()) {
           lacher();
           void keep();
@@ -4025,7 +4025,7 @@ export function setupMontage({
     },
     /** Quelque chose attend encore d'être gardé, refusé une fois. */
     refusee: () => refus !== null,
-    /** (22/12) Moodix va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter. Faux : refusé. */
+    /** (22/12) Axolithe va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter. Faux : refusé. */
     garder: () => gardee(),
     /** (0.6.600) The take being made by the page began, went on (its picture), or ended: the Prises say it. */
     comingChanged() {
@@ -4069,7 +4069,7 @@ export function setupMontage({
       opening = null;
       // (A creation in pause ends with the page; one running goes on, its take kept when made.)
       if (filling?.stage === 'paused') filling = null;
-      // (0.6.146) What Moodix AI is writing is let go. (0.6.160) The text of a take of a series too, and
+      // (0.6.146) What Axolithe is writing is let go. (0.6.160) The text of a take of a series too, and
       // the series ends there: the Studio keeps the bobine in its conversation while a take is made
       // (0.6.81), not while one is written. But it ended without a word, while a series left a moment
       // later, a take being made, went on: the line of that take says why now.
@@ -4110,7 +4110,7 @@ export function setupMontage({
      */
     arrange: (request, options = {}) =>
       new Promise(resolve => {
-        if (!arrange) return resolve({ problem: 'Moodix AI ne peut pas poser de film ici.' });
+        if (!arrange) return resolve({ problem: 'Axolithe ne peut pas poser de film ici.' });
         waitingAsk?.resolve({ stopped: true });
         waitingAsk = { request, options, resolve };
         options.onStatus?.(busy() || outside() ? 'waiting' : 'arranging');

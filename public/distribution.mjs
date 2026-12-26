@@ -1,6 +1,6 @@
 /**
  * (0.6.690) La Distribution d'un projet : ses personnages et ses lieux, la fiche de chacun, le choix d'une image parmi
- * les prises du projet. Les données sont celles du serveur (moodix-store/distribution.rs), leur forme et ce qu'une prise
+ * les prises du projet. Les données sont celles du serveur (axolithe-store/distribution.rs), leur forme et ce qu'une prise
  * contient sont dans public/distribution-model.mjs.
  *
  * (0.6.897, Léo le 13/12) Plus d'onglet ni de cartes : un membre se voit sur la tuile de son image, parmi les prises
@@ -485,7 +485,7 @@ export function setupDistribution({
   /**
    * (0.6.916, « voir une prise », étape 6) La fiche comme la maquette la dessine, dans la fenêtre de son image comme
    * contre une tuile : sa tête (son image de référence, « PERSONNAGE », son nom en grand et un crayon), « On l'appelle »
-   * en puces carrées, « Et Moodix ajoute toujours » et ce que devient une phrase qui le nomme, ses images, sa voix ;
+   * en puces carrées, « Et Axolithe ajoute toujours » et ce que devient une phrase qui le nomme, ses images, sa voix ;
    * dans la fenêtre, « Ne plus en faire un personnage » à son pied. Contre une tuile (un membre sans image, dans la
    * bobine), sa tête de toujours (genre, « Retirer », ×) au-dessus et « Ses prises » au-dessous.
    */
@@ -617,13 +617,13 @@ export function setupDistribution({
     };
     name.onblur = () => void flush(member.id).then(() => redraw());
 
-    // « Et Moodix ajoute toujours », et ce que devient une phrase qui le nomme : ce qui part vraiment (castSentence,
+    // « Et Axolithe ajoute toujours », et ce que devient une phrase qui le nomme : ce qui part vraiment (castSentence,
     // ajoutée après le prompt), la part ajoutée surlignée.
     const arrow = node('span', 'cast-sheet-arrow', '↓'),
       added = node('div', 'cast-sheet-block'),
       always = Object.assign(node('textarea', 'cast-field-input cast-field-always'), { value: member.always, maxLength: CAST_LIMITS.always, rows: 2 });
     arrow.setAttribute('aria-hidden', 'true');
-    always.setAttribute('aria-label', 'Ce que Moodix ajoute toujours');
+    always.setAttribute('aria-label', 'Ce qu’Axolithe ajoute toujours');
     always.placeholder = member.kind === 'place' ? 'white lighthouse on black rocks, stormy sea' : 'young woman, long brown hair, red raincoat';
     always.title = 'Ce qui ne change pas d’une prise à l’autre : ajouté au prompt de chaque prise où il figure';
     always.onblur = () => void flush(member.id);
@@ -648,7 +648,7 @@ export function setupDistribution({
       paintExample();
     };
     paintExample();
-    added.append(title('Et Moodix ajoute toujours'), always, example);
+    added.append(title('Et Axolithe ajoute toujours'), always, example);
 
     // Ses images : un clic sur l'une la montre en grand (dans la fenêtre) ou en fait la référence (contre une tuile) ;
     // « + » en ajoute une ; pour un personnage, « Faire sa planche ».
@@ -734,7 +734,7 @@ export function setupDistribution({
     box.append(
       button('cast-way', 'Une de vos prises', event => openChooser(event.currentTarget, record => withPicture(member, record)), 'image', 'Son image : une image de vos prises'),
       button('cast-way', 'De l’ordinateur', () => pickFile(member), 'folder', 'Son image : un fichier PNG ou JPEG de l’ordinateur, gardé comme une prise du projet'),
-      button('cast-way', 'La décrire', () => describe(member), 'wand', 'Son image : Moodix la crée d’après ce que vous en dites'),
+      button('cast-way', 'La décrire', () => describe(member), 'wand', 'Son image : Axolithe la crée d’après ce que vous en dites'),
     );
     return box;
   }

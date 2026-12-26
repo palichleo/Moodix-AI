@@ -1,5 +1,5 @@
 /**
- * Un message envoyé pendant que le modèle s'ouvre : « Le modèle se charge · 0:42 · 35 % » sur la ligne de Moodix ; dessous,
+ * Un message envoyé pendant que le modèle s'ouvre : « Le modèle se charge · 0:42 · 35 % » sur la ligne d'Axolithe ; dessous,
  * ce qui se passe. Quand le contexte réglé le ralentit, la ligne le dit et en propose un plus petit : un clic le prend, et
  * le modèle se rouvre ; sans clic, rien ne change.
  */
@@ -8,7 +8,7 @@ import { eteindre, noeud } from '../composants/noeud.mjs';
 import { enK } from './demandes/blocage.mjs';
 
 const EN_ATTENDANT =
-  'Votre message partira dès que Moodix AI sera prêt. Le premier chargement peut prendre quelques minutes.';
+  'Votre message partira dès qu’Axolithe sera prêt. Le premier chargement peut prendre quelques minutes.';
 
 const chaqueSeconde = faire => {
   const id = setInterval(faire, 1000);
@@ -18,7 +18,7 @@ const chaqueSeconde = faire => {
 /**
  * `view` : la réponse en cours (sa trace, son corps) ; `etat()` : celui du modèle, tel que le serveur le dit ;
  * `accepter(contexte)` : garde ce contexte et rouvre le modèle ; `attente` : ce que dit la phrase en attendant (après une
- * création, Moodix revient sur la carte pour répondre).
+ * création, Axolithe revient sur la carte pour répondre).
  */
 export function chargementDuModele({
   view,

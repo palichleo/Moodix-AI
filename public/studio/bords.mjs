@@ -87,7 +87,7 @@ export function bord({ axe, nom, bornes, lire, tirer, garder, replier }) {
   return element;
 }
 
-const CLE = 'moodix.studio.bords';
+const CLE = 'axolithe.studio.bords';
 /**
  * Les deux bords du Studio, posés dans `racine` : elle porte `--prises` et `--bobine` (en px), `data-prises` ('une',
  * 'deux' ou 'fermees') et `data-bobine` ('pliee' ou 'ouverte'). `change()` : appelé quand une taille a changé.

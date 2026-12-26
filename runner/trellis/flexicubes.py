@@ -14,7 +14,7 @@
 # limitations under the License.
 #
 # Taken from TRELLIS (https://github.com/microsoft/TRELLIS, commit 193e050),
-# trellis/representations/mesh/flexicubes/flexicubes.py. Changed for Moodix (30/11/2026):
+# trellis/representations/mesh/flexicubes/flexicubes.py. Changed for Axolithe (30/11/2026):
 # - `_get_case_id` reads the coordinates of the cubes given (`cube_coords`) instead of a dense grid of
 #   resolution³: only the cubes near the surface are passed (runner/trellis/mesh.py);
 # - the shape checks of kaolin are replaced by plain ones; the training branch, the regulariser L_dev and the
@@ -130,7 +130,7 @@ class FlexiCubes:
         """
         Obtains the ID of topology cases based on cell corner occupancy. This function resolves the
         ambiguity in the Dual Marching Cubes (DMC) configurations as described in Section 1.3 of the
-        supplementary material. (Moodix: the cube next to an ambiguous cube is looked for among the cubes given,
+        supplementary material. (Axolithe: the cube next to an ambiguous cube is looked for among the cubes given,
         by their coordinates; a cube that is not given has the default configuration, as in the dense grid.)
         """
         case_ids = (occ_fx8[surf_cubes] * self.cube_corners_idx.to(self.device).unsqueeze(0)).sum(-1)

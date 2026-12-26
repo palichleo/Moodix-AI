@@ -17,7 +17,7 @@ export function reprendreUnePrise(studio) {
   /**
    * A reference of the project (an image or a clip of the disk, « #ref1 ») as a creation: what the
    * screen shows and what the actions and a continuation take as their source (`outputSource`).
-   * `sheet`: what Moodix wrote in the file, when it made it; `name`, `width`, `height`: what is known
+   * `sheet`: what Axolithe wrote in the file, when it made it; `name`, `width`, `height`: what is known
    * of it when the page has not its reference at hand.
    */
   function resourceRecord(resource, kind, { sheet = null, name = '', width, height } = {}) {

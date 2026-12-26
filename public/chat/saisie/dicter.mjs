@@ -7,8 +7,8 @@ import { copiesDe } from '../../tours.mjs';
 import { textesColles } from './colles.mjs';
 import { userContent } from './joindre.mjs';
 
-export function dicteeDuChat(moodix) {
-  const { $, state, api, notice, lEnvoi, updateControls, asideOf, draftLeft, keepDraft, holderOf, storeAttachments, remettreDansLaSaisie } = moodix;
+export function dicteeDuChat(axolithe) {
+  const { $, state, api, notice, lEnvoi, updateControls, asideOf, draftLeft, keepDraft, holderOf, storeAttachments, remettreDansLaSaisie } = axolithe;
   /**
    * (0.6.514) « Envoyer » or Entrée while the dictation listens or writes in the box: it ends as at a second click on the
    * microphone, and the message leaves once its words are written, once, in the conversation where it was pressed (his
@@ -61,7 +61,7 @@ export function dicteeDuChat(moodix) {
     void (async () => {
       try {
         const content = userContent(withVideos(sent.text, videos), await storeAttachments(images, id)),
-          colle = moodix.colles?.prendre(sent.text, sent.text) ?? [],
+          colle = axolithe.colles?.prendre(sent.text, sent.text) ?? [],
           message = { role: 'user', content, ...(colle.length ? { colle } : {}) };
         sent.colles = textesColles(sent.text, colle);
         const read = await (

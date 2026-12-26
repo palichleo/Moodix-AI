@@ -2,7 +2,7 @@
 # {sparse_structure_flow,sparse_structure_vae,structured_latent_flow}.py, trellis/models/structured_latent_vae/
 # {base,decoder_mesh}.py, trellis/models/__init__.py (from_pretrained) and trellis/modules/utils.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix (30/11/2026): only the four networks of the image-to-3D pipeline that make a mesh are kept
+# Changed for Axolithe (30/11/2026): only the four networks of the image-to-3D pipeline that make a mesh are kept
 # (no encoders, no Gaussian nor radiance-field decoders, no « elastic » training variants, no fp32 conversion, no
 # weight initialisation: the weights are read from the files); `load` builds a network without memory, then lays
 # the tensors of its file on the card in the types TRELLIS gives them (in place of from_pretrained, which made
@@ -698,7 +698,7 @@ class SLatMeshDecoder(SparseTransformerBase):
 
 
 # The decoder of Gaussians (0.6.576: what the colours of the texture are read in) -------------------------------------
-# Taken from TRELLIS (commit 193e050): trellis/models/structured_latent_vae/decoder_gs.py. Changed for Moodix: its
+# Taken from TRELLIS (commit 193e050): trellis/models/structured_latent_vae/decoder_gs.py. Changed for Axolithe: its
 # offsets of perturbation are those of the file (a buffer of its weights), never drawn again; the output is the raw
 # features of the Gaussians of each voxel, made into Gaussians by runner/trellis/gaussians.py (no Gaussian class).
 

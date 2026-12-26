@@ -16,7 +16,7 @@ import {
 import { newMontage, validateMontage } from './fixtures/contrats.mjs';
 
 // (0.6.161) The arranger of the Bobine, its version for measuring (claude_design/arrangeur/CONTRAT.md): a
-// chat model answers a plan, read by the server (moodix-agent, passages/arrangeur), then laid here after the end
+// chat model answers a plan, read by the server (axolithe-agent, passages/arrangeur), then laid here after the end
 // of the bobine as takes to create, without touching anything the user laid.
 const C = '22222222-2222-4222-8222-222222222222',
   id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;

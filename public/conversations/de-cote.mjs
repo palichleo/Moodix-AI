@@ -4,11 +4,11 @@
  */
 import { UNTITLED } from './registre.mjs';
 
-export function conversationsDeCote(moodix) {
+export function conversationsDeCote(axolithe) {
   const {
     $, state, demander, asideOf, workIn, allAsides, keepDraft, shownHere, titleOf, rememberConversation,
     setConversationTitle,
-  } = moodix;
+  } = axolithe;
   /**
    * (21/12) Sans l'historique, une conversation mise de côté que rien ne retient plus (ni réponse ni création) est
    * effacée de la page quand elle la quitte : rien d'autre ne la garde. Celle où un travail continue ne la quitte jamais.
@@ -29,11 +29,11 @@ export function conversationsDeCote(moodix) {
    * a work of it (0.6.103: without the history, the one shown leaving for the one set aside).
    */
   function setAside(force = false) {
-    // (21/12) Sa création, ou la réponse que Moodix AI y écrit (workIn).
+    // (21/12) Sa création, ou la réponse qu'Axolithe y écrit (workIn).
     if (!state.conversationId || (!force && !workIn(state.conversationId))) return false;
     // One set aside before (its work over) leaves the page, saved as it was; what was being written in it comes back
     // when it is opened again (0.6.88: it went with it). (21/12) Plusieurs à la fois : seules celles que plus rien ne
-    // retient partent ; celle où Moodix AI répond encore, ou une création se fait, reste avec sa page vivante.
+    // retient partent ; celle où Axolithe répond encore, ou une création se fait, reste avec sa page vivante.
     leaveIdleAsides();
     const nodes = document.createDocumentFragment();
     nodes.append(...$('messages').childNodes);
@@ -102,7 +102,7 @@ export function conversationsDeCote(moodix) {
    * A work begins in the conversation shown while the one set aside, without the history, waits there
    * (0.6.90): the history keeps nothing of it to lead back to it. (21/12) La miniature qui y ramenait n'est plus.
    * Asked first, as when another is set aside in its place; it leaves the page once the user says so.
-   * (21/12) Seulement celles que plus rien ne retient : une conversation où Moodix AI répond encore reste.
+   * (21/12) Seulement celles que plus rien ne retient : une conversation où Axolithe répond encore reste.
    */
   function mayBeginBeside() {
     // (Rien en jeu : vrai, tout de suite. Sinon, la réponse à attendre.)

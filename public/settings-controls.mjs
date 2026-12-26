@@ -1,9 +1,9 @@
-// The context of a local LLM (rust/crates/moodix-models/src/contexte.rs): never under 32 K, the first choice, which
+// The context of a local LLM (rust/crates/axolithe-models/src/contexte.rs): never under 32 K, the first choice, which
 // is also the one of an LLM never set; up to what the model says it takes (`contextMax` of its facts), 1 M at most
 // and for a model that does not say.
 export const CONTEXT_SIZES = Object.freeze([32768, 65536, 131072, 262144, 524288, 1048576]);
 export const OUTPUT_LIMITS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768]);
-// « Automatique » (`null`, moodix-models/src/sortie.rs) : ce que le contexte laisse, 32 000 tokens au plus. Le défaut, au bout
+// « Automatique » (`null`, axolithe-models/src/sortie.rs) : ce que le contexte laisse, 32 000 tokens au plus. Le défaut, au bout
 // de l'échelle : aucun nombre ne laisse une réponse aussi longue dans tous les contextes.
 const AUTO = null;
 const format = value => (value === AUTO ? 'Automatique' : `${new Intl.NumberFormat('fr-FR').format(value)} tokens`);
@@ -122,8 +122,8 @@ export function setupTokenControls($) {
 const TEMPERATURES = ['0', '0,5', '1', '1,5', '2'],
   PAS = 5;
 /**
- * La température d'un LLM local (`Temperature`, moodix-models/src/reglages.rs), tenue en centièmes. « Automatique » : la poignée est à
- * celle que Moodix prend pour ce modèle ; la bouger en choisit une, « Rétablir » rend l'automatique.
+ * La température d'un LLM local (`Temperature`, axolithe-models/src/reglages.rs), tenue en centièmes. « Automatique » : la poignée est à
+ * celle qu'Axolithe prend pour ce modèle ; la bouger en choisit une, « Rétablir » rend l'automatique.
  */
 export function setupTemperatureControl($) {
   const saisie = $('llm-temperature'),
@@ -145,7 +145,7 @@ export function setupTemperatureControl($) {
     saisie.value = String(centiemes);
     montrer();
   }
-  /** `temperature` : « auto » ou la sienne ; `automatic` : celle que Moodix prend pour ce modèle (ses faits). */
+  /** `temperature` : « auto » ou la sienne ; `automatic` : celle qu'Axolithe prend pour ce modèle (ses faits). */
   function setValues({ temperature = 'auto', automatic = 0.7 } = {}) {
     automatique = Math.round(automatic * 100);
     choisie = temperature !== 'auto';

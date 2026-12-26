@@ -27,7 +27,7 @@ def remove(path, attempts=20, pause=0.1):
 def colours(height):
     """The ffmpeg filter every video the user will see goes through, whatever wrote its pictures: brought to
     the colour matrix a player guesses from their height when a file does not say (BT.709 from 720 rows on,
-    SMPTE 170M below; `matrice` in rust/crates/moodix-media/src/assemblage.rs), and said in the file. Left to
+    SMPTE 170M below; `matrice` in rust/crates/axolithe-media/src/assemblage.rs), and said in the file. Left to
     ffmpeg, it was always the second, unsaid: from 720 rows on a player showed the red 802020 as 892821.
     What reads a video here follows what its file says, and takes one that says nothing for what it was
     written as: the older ones keep their colours.

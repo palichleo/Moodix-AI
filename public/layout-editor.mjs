@@ -141,14 +141,14 @@ export function keptInSight({ go = null, line = null, words = null }) {
   return union(go, said);
 }
 
-/** (Under a proposal of Moodix AI, as its images: AI_INPUTS of studio.mjs.) */
+/** (Under a proposal of Axolithe, as its images: AI_INPUTS of studio.mjs.) */
 export const LAYOUT_PROPOSED =
-  'Les boîtes de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.';
+  'Les boîtes de cette proposition sont celles d’Axolithe : demandez-lui dans le chat pour en changer.';
 
 /**
  * The editor, for one Studio. `draft()` and `workflow()`: the draft and the model in hand; `render()` draws the Studio
  * again, `goable()` greys « Générer » in place as it follows the prompt being typed; `busy()`: why nothing can be
- * changed now ('' when it can: a take being made); `proposed()`: a proposal of Moodix AI is answered, its boxes are
+ * changed now ('' when it can: a take being made); `proposed()`: a proposal of Axolithe is answered, its boxes are
  * its own (shown as it has them, they go with it: studio.mjs, edits); `closeOthers()` and `othersOpen()`: the other
  * windows of the Studio, one thing open at a time.
  */
@@ -218,7 +218,7 @@ export function setupLayoutEditor({
   /**
    * Why « Générer » is greyed by the boxes, '' when it is not (B24, B27): a box to describe, its words to write, the
    * layout too long for MOSS Image. Only with their piece, under a model that reads them; never under a proposal of
-   * Moodix AI, answered as it is.
+   * Axolithe, answered as it is.
    */
   function reason(model = workflow()) {
     if (!present() || !reads(model) || !list().length || proposed()) return '';

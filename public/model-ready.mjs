@@ -17,7 +17,7 @@ function pause(signal) {
  * (0.6.774, relecture de l'interface, N) What a message needs before it goes, said where it is set: `null` when it can
  * go (a remote model, or a local one with its file and its engine), else `{ said, tab }`. The LLM chosen, its engine
  * missing (an installation of llama.cpp that did not end): Application, where it is installed. It said « Choisissez
- * votre LLM » and opened Moodix AI, where all was done already.
+ * votre LLM » and opened Axolithe, where all was done already.
  */
 export function beforeSending(config = {}, status = null) {
   if (status?.remote || (config.enginePath && config.modelPath)) return null;
@@ -26,7 +26,7 @@ export function beforeSending(config = {}, status = null) {
       said: 'Le moteur llama.cpp manque : installez-le dans Paramètres › Application.',
       tab: 'application',
     };
-  return { said: 'Choisissez votre LLM dans Paramètres › Moodix AI avant le premier envoi.', tab: 'ai' };
+  return { said: 'Choisissez votre LLM dans Paramètres › Axolithe avant le premier envoi.', tab: 'ai' };
 }
 
 export async function waitForModel(api, signal, onStatus) {

@@ -5,15 +5,15 @@ import { cloudAmount } from '../cloud-spending.mjs';
 import { generationPlace, namedCards } from '../graphics-cards.mjs';
 import { isGreyed } from './moteurs.mjs';
 
-export function ouvertureDesParametres(moodix) {
+export function ouvertureDesParametres(axolithe) {
   const {
     $, state, mediaDialog, api, notice, updateControls, ligneLlama, refreshTrash, applyModelLibrary, refreshHistory,
     openLLMPage, llmServerId, showPathEnds, keepSetting,
-  } = moodix;
+  } = axolithe;
   /** (21/12) Paramètres › Cloud, on the page of Exa, its key field ready (the free limit of Exa reached). */
   function openExaKey() {
     openSettings();
-    moodix.settingsTabs.select('cloud', { focus: true });
+    axolithe.settingsTabs.select('cloud', { focus: true });
     void state.cloudUI?.open('exa', true);
   }
   /** (0.6.650) The amount spent this month on the cloud, at the right of its tab (cloud-spending.mjs). */
@@ -30,8 +30,8 @@ export function ouvertureDesParametres(moodix) {
    * (missing-file.mjs), and to the pages of the models.
    */
   function tokenSaved(hasToken) {
-    document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
-    void moodix.workflowsUI.refresh({ settings: false }).catch(() => {});
+    document.dispatchEvent(new CustomEvent('axolithe:token', { detail: { hasToken } }));
+    void axolithe.workflowsUI.refresh({ settings: false }).catch(() => {});
   }
   /**
    * (0.6.800) The settings closed (Échap, a click beside them, a conversation opened from them): at once, nothing
@@ -39,26 +39,26 @@ export function ouvertureDesParametres(moodix) {
    * holds first, and says once what it cannot keep (native-workflow-ui.mjs, requestBack): no question there either.
    */
   function requestSettingsClose(after) {
-    if (moodix.workflowsUI.isEditing?.()) return moodix.workflowsUI.requestBack(() => moodix.settingsGuard.requestClose(after));
-    return moodix.settingsGuard.requestClose(after);
+    if (axolithe.workflowsUI.isEditing?.()) return axolithe.workflowsUI.requestBack(() => axolithe.settingsGuard.requestClose(after));
+    return axolithe.settingsGuard.requestClose(after);
   }
   function openSettings() {
     if ($('settings').open) return;
     state.filePicker?.abort();
-    moodix.workflowsUI.cancelSettings();
+    axolithe.workflowsUI.cancelSettings();
     const session = (state.settingsSession = (state.settingsSession || 0) + 1);
     state.settingsLoading = true;
     state.settingsReady = false;
     state.environmentAsked = false;
     $('config-error').hidden = true;
-    moodix.settingsSearch.reset();
-    if (mediaDialog.open) moodix.assetsUI.closeWindow();
-    moodix.coquille.montrer();
+    axolithe.settingsSearch.reset();
+    if (mediaDialog.open) axolithe.assetsUI.closeWindow();
+    axolithe.coquille.montrer();
     $('settings').scrollTop = 0;
     $('settings-body').scrollTop = 0;
-    moodix.settingsTabs.opened();
+    axolithe.settingsTabs.opened();
     updateControls();
-    // (0.6.650) The amount of the month at the right of « Cloud », and the update of Moodix at the bottom left: looked
+    // (0.6.650) The amount of the month at the right of « Cloud », and the update of Axolithe at the bottom left: looked
     // for at the launch, and again here when the last look is ten minutes old.
     void showCloudAmount();
     state.miseAJour.ouverts();
@@ -69,13 +69,13 @@ export function ouvertureDesParametres(moodix) {
     // (0.6.452) The dictation: its model, a download under way, its settings.
     // (0.6.800) What the settings were still keeping when they closed is kept first: read before, they would show
     // what it was about to replace.
-    const kept = moodix.settingsAutosave.flush();
-    void kept.then(() => moodix.dictationUI.load());
+    const kept = axolithe.settingsAutosave.flush();
+    void kept.then(() => axolithe.dictationUI.load());
     // (0.6.660) Ajouter un LLM: the LLM advised for this card, or none.
     void state.llmAdd?.load();
     Promise.all([
       kept.then(() => api('bootstrap')).then(response => response.json()),
-      kept.then(() => moodix.workflowsUI.refresh()),
+      kept.then(() => axolithe.workflowsUI.refresh()),
       kept.then(() => api('models')).then(response => response.json()),
       // The APIs and the ChatGPT account: a failure leaves the rest of the settings.
       state.remoteUI?.load().catch(() => null),
@@ -92,16 +92,16 @@ export function ouvertureDesParametres(moodix) {
           state.saveHistory = initial.preferences.saveHistory;
           if (historyChanged) void refreshHistory().catch(error => notice(error.message));
           // Read after what was still being kept (kept, above): what the server holds now.
-          moodix.graphicsUI.load(initial.preferences.gpus);
+          axolithe.graphicsUI.load(initial.preferences.gpus);
         }
         $('engine-path').value = state.config.enginePath || '';
-        moodix.tokenControls.setValues(state.config);
-        moodix.computeControls.setValues(state.config);
+        axolithe.tokenControls.setValues(state.config);
+        axolithe.computeControls.setValues(state.config);
         // What the fields of the generation hold now is what is kept (the part « generation » compares to it).
-        state.generationKept = JSON.stringify(moodix.workflowsUI.values());
+        state.generationKept = JSON.stringify(axolithe.workflowsUI.values());
         state.settingsReady = true;
         state.paintGraphicsCards?.();
-        moodix.settingsSearch.refresh();
+        axolithe.settingsSearch.refresh();
       })
       .catch(error => {
         if (session !== state.settingsSession || !$('settings').open) return;
@@ -125,9 +125,9 @@ export function ouvertureDesParametres(moodix) {
     state.settingsSession = (state.settingsSession || 0) + 1;
     state.settingsLoading = false;
     state.settingsReady = false;
-    moodix.settingsSearch.reset();
+    axolithe.settingsSearch.reset();
     state.filePicker?.abort();
-    moodix.workflowsUI.cancelSettings();
+    axolithe.workflowsUI.cancelSettings();
     updateControls();
   }
   /**
@@ -136,23 +136,23 @@ export function ouvertureDesParametres(moodix) {
    * `data-settings-target`: the element to show when the place is a part of a page.
    */
   function openFound({ item, line, panel }) {
-    moodix.settingsSearch.reset();
+    axolithe.settingsSearch.reset();
     // (0.6.731) A place of Paramètres › Cloud, whose pages are drawn from its accounts: shown by it (cloud-settings.mjs).
     if (item.dataset.settingsCloud) {
-      moodix.settingsTabs.select('cloud');
+      axolithe.settingsTabs.select('cloud');
       void state.cloudUI?.reveal(item.dataset.settingsCloud);
       return;
     }
     const tab = panel?.dataset.settingsPanel,
       page = item.closest?.('[data-settings-page]')?.dataset.settingsPage || '';
-    if (tab) moodix.settingsTabs.select(tab);
+    if (tab) axolithe.settingsTabs.select(tab);
     // La page « llm » est celle d'un LLM, rien n'y est écrit sans lui : celui déjà ouvert, sinon celui en usage ;
     // sans LLM local, « Ajouter un LLM ».
     if (page === 'llm') {
       const known = state.detectedModels || [],
         id = [state.llmPageId, $('detected-model').value].find(value => known.some(entry => entry.id === value));
-      if (!openLLMPage(id ?? known[0]?.id)) return void moodix.settingsPages.open(tab, 'ajout', { focus: true });
-    } else if (tab && page) moodix.settingsPages.open(tab, page);
+      if (!openLLMPage(id ?? known[0]?.id)) return void axolithe.settingsPages.open(tab, 'ajout', { focus: true });
+    } else if (tab && page) axolithe.settingsPages.open(tab, page);
     const click = item.dataset.settingsClick && $(item.dataset.settingsClick);
     if (click && !click.disabled) click.click();
     const target = (item.dataset.settingsTarget && $(item.dataset.settingsTarget)) || line;
@@ -178,7 +178,7 @@ export function ouvertureDesParametres(moodix) {
     if (!$('settings')?.open) return;
     const remote = state.status?.remote,
       active = (state.detectedModels || []).find(item => item.id === $('detected-model')?.value);
-    moodix.graphicsUI.show({
+    axolithe.graphicsUI.show({
       cards: namedCards(state.systemInfo?.gpus),
       llm: {
         place: remote ? (remote.leaves === false ? 'address' : 'cloud') : 'local',
@@ -186,7 +186,7 @@ export function ouvertureDesParametres(moodix) {
         // The groups of cards enough for the LLM in use (/api/models).
         enough: active && llmServerId(active) === state.llmActiveId ? state.llmCards : null,
       },
-      generation: { place: generationPlace(moodix.workflowsUI.capabilities?.()) },
+      generation: { place: generationPlace(axolithe.workflowsUI.capabilities?.()) },
     });
   }
   /**
@@ -194,7 +194,7 @@ export function ouvertureDesParametres(moodix) {
    * Cloud from another tab: its list, the line of `id` (or what leads to it) lit, and `why` said above it.
    */
   function openCloudLit(id, why = '') {
-    moodix.settingsTabs.select('cloud');
+    axolithe.settingsTabs.select('cloud');
     void state.cloudUI?.light(id, why);
   }
   /** « Localiser » un fichier, dans la fenêtre du système : le moteur, un modèle, son projecteur. */

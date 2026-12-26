@@ -1,12 +1,12 @@
 /**
- * (0.6.680) Paramètres › Modèles, the table of what Moodix knows how to do (maquette du 05/12, planche « Modèles »):
+ * (0.6.680) Paramètres › Modèles, the table of what Axolithe knows how to do (maquette du 05/12, planche « Modèles »):
  * a row a usage, its model PAR DÉFAUT and the others (AUSSI), each a chip that opens the page of its model. The rows
- * and the models come from the server (`GET /api/capabilities`, moodix-agent/table.rs: runner/families and
+ * and the models come from the server (`GET /api/capabilities`, axolithe-agent/table.rs: runner/families and
  * lib/tasks.json), never from a list written here; what a model of this computer lacks or is doing (a download, a
  * card it cannot run on) from the lines of /api/generation (`models`, models-page.mjs). Nothing here draws: the words,
  * the states and the refusals, for public/models-ui.mjs to put on the page.
  *
- * One entry of the server is one model as Moodix runs it (a workflow, or a model of an account). It is named as the
+ * One entry of the server is one model as Axolithe runs it (a workflow, or a model of an account). It is named as the
  * page « Modèles » named it before: the name of its line (« MiniMax H3 », not « MiniMax H3 Omni »), with what it
  * makes when its line holds several (« Real-ESRGAN · Vidéos »).
  */
@@ -66,7 +66,7 @@ export function stateOf(entry, { lines, workflows, downloads } = {}) {
   if (!line) return { state: entry.ready ? 'ready' : 'problem', note: entry.reason || '', bytes: 0 };
   const own = { ...line, workflows: line.workflows.filter(item => item.id === entry.id) },
     shown = lineOf(own, workflows, downloads);
-  // « off » (not offered to Moodix AI) is a switch, not a state of its files: those decide.
+  // « off » (not offered to Axolithe) is a switch, not a state of its files: those decide.
   if (shown.state === 'off') {
     const record = (workflows ?? []).find(item => item.id === entry.id);
     return record?.ready === false
@@ -77,7 +77,7 @@ export function stateOf(entry, { lines, workflows, downloads } = {}) {
 }
 
 /**
- * (22/12) Ce que fait un usage, dit comme partout dans Moodix (« Créer », « Modifier », « Upscale »). La page Création
+ * (22/12) Ce que fait un usage, dit comme partout dans Axolithe (« Créer », « Modifier », « Upscale »). La page Création
  * montre un genre à la fois : son nom ne le redit pas. Un usage que la page ne connaît pas garde le nom du serveur.
  */
 const USAGE_NAMES = Object.freeze({ image: 'Créer', image_edit: 'Modifier', video: 'Créer', extend: 'Prolonger', upscale: 'Upscale' });
@@ -86,11 +86,11 @@ export const usageName = usage => USAGE_NAMES[usage?.id] ?? usage?.label ?? '';
 const WHOLE_NAMES = Object.freeze({ image_edit: 'Modifier une image', upscale: 'Upscale' });
 export const usageWhole = usage => WHOLE_NAMES[usage?.id] ?? usage?.label ?? '';
 
-/** Why a model's chip is greyed (the bubble says it), or '': not offered to Moodix AI, or this computer cannot. */
+/** Why a model's chip is greyed (the bubble says it), or '': not offered to Axolithe, or this computer cannot. */
 export function heldOf(entry, usage, state) {
   if (state.state === 'unavailable') return state.note || 'Indisponible sur cet ordinateur.';
-  // (A usage of the Studio alone, Moodix AI never makes it: its switch says nothing there.)
-  if (!usage?.hand && entry.offered === false) return 'Pas proposé à Moodix AI : il reste dans le Studio.';
+  // (A usage of the Studio alone, Axolithe never makes it: its switch says nothing there.)
+  if (!usage?.hand && entry.offered === false) return 'Pas proposé à Axolithe : il reste dans le Studio.';
   return '';
 }
 
@@ -111,7 +111,7 @@ export function chipOf(entry, usage, context) {
     said.push(
       ['Cloud', entry.priceFrom != null ? entry.priceLabel : '', accountNames(entry)].filter(Boolean).join(' · '),
     );
-  if (isDefault) said.push(explicit ? 'Par défaut · choisi par vous' : 'Par défaut · choix de Moodix');
+  if (isDefault) said.push(explicit ? 'Par défaut · choisi par vous' : 'Par défaut · choix d’Axolithe');
   if (held) said.push(held);
   else if (state.state === 'download') said.push('À télécharger · ' + sizeText(state.bytes));
   else if (state.state === 'downloading') said.push('Téléchargement en cours');
@@ -180,8 +180,8 @@ function onlyHere(first, also, context) {
 
 /**
  * Why a model cannot be the default of a usage (a chip dropped on its cell, « Prendre par défaut »), or '' when it can.
- * Refused with its reason: a model that does not do it, one this computer cannot run, one not offered to Moodix AI
- * (the chat would take a model the user withheld from it; a usage of the Studio alone is not asked of Moodix AI).
+ * Refused with its reason: a model that does not do it, one this computer cannot run, one not offered to Axolithe
+ * (the chat would take a model the user withheld from it; a usage of the Studio alone is not asked of Axolithe).
  */
 export function dropRefusal(capabilities, modelId, usageId, context = {}) {
   const usage = (capabilities?.usages ?? []).find(item => item.id === usageId),
@@ -192,7 +192,7 @@ export function dropRefusal(capabilities, modelId, usageId, context = {}) {
   const state = stateOf(entry, context);
   if (state.state === 'unavailable') return state.note || `${name} ne tourne pas sur cet ordinateur.`;
   if (!usage.hand && entry.offered === false)
-    return `${name} n’est pas proposé à Moodix AI : allumez-le dans sa page d’abord.`;
+    return `${name} n’est pas proposé à Axolithe : allumez-le dans sa page d’abord.`;
   return '';
 }
 
@@ -236,7 +236,7 @@ export function purposesOf(capabilities, entry, context = {}) {
 
 /**
  * The files of a model on its page: « 4 fichiers trouvés » and what they are (« modèle · encodeur de texte · VAE ·
- * tokenizer »), or how many are missing. `offer`: what Moodix would download of it (its missing files), when it
+ * tokenizer »), or how many are missing. `offer`: what Axolithe would download of it (its missing files), when it
  * knows. { total, found, names, label }.
  */
 export function filesOf(record, family, offer) {

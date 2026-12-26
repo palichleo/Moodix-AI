@@ -18,10 +18,10 @@ import {
  */
 const ACCORD = [
   'Chaque création est payée par ce compte : son prix est montré, puis votre accord est demandé, à chaque fois.',
-  'Une vidéo lancée ne peut plus être arrêtée : elle sera payée, même si Moodix cesse de la suivre.',
+  'Une vidéo lancée ne peut plus être arrêtée : elle sera payée, même si Axolithe cesse de la suivre.',
   'Le prompt et les images données partent chez ce service, puis chez le fabricant du modèle.',
   'Il faut avoir 18 ans.',
-  'Un plafond de dépenses par mois, tenu par Moodix pour les créations.',
+  'Un plafond de dépenses par mois, tenu par Axolithe pour les créations.',
 ];
 const account = (id, name, extra = {}) => ({
   id,
@@ -93,7 +93,7 @@ test('chaque compte dit à quoi il sert et son état, jamais une adresse e-mail'
   assert.equal(by.chatgpt.state, 'Abonnement · connecté');
   assert.ok(!JSON.stringify(mine).includes('example.com'), 'aucune adresse e-mail');
   assert.deepEqual(by.openrouter.badges, [
-    { text: 'MOODIX AI', on: true },
+    { text: 'AXOLITHE', on: true },
     { text: 'CRÉATIONS', on: true },
   ]);
   assert.equal(by.openrouter.state, 'Compte · connecté · il reste 13,40 $ sur 20 $');
@@ -104,8 +104,8 @@ test('chaque compte dit à quoi il sert et son état, jamais une adresse e-mail'
     offers.map(item => item.id),
     ['claude', 'exa', 'runware'],
   );
-  // (21/12) Exa : après les comptes de Moodix AI, gratuit et facultatif.
-  assert.deepEqual(offers[1].badges, [{ text: 'MOODIX AI', on: true }]);
+  // (21/12) Exa : après les comptes d'Axolithe, gratuit et facultatif.
+  assert.deepEqual(offers[1].badges, [{ text: 'AXOLITHE', on: true }]);
   assert.equal(offers[1].state, 'Clé · aucune');
   assert.equal(offers[1].offer, 'La recherche web, gratuit et facultatif');
   // Runware ne crée pas encore : son badge est éteint.
@@ -360,7 +360,7 @@ test('la page d’OpenRouter : ses dépenses, ce que dit OpenRouter à part, « 
   assert.equal(refuse.attributes['aria-checked'], 'true', 'refusé par défaut');
 });
 
-test('la page d’un compte prend la fiche de Moodix AI par son nom, jamais par son rang (0.6.730)', async () => {
+test('la page d’un compte prend la fiche d’Axolithe par son nom, jamais par son rang (0.6.730)', async () => {
   const said = [],
     gone = [];
   // Les fiches de remote-llm-ui.mjs, dans un autre ordre qu'avant : un service d'abord, un titre au milieu.
@@ -407,7 +407,7 @@ test('la page d’un compte prend la fiche de Moodix AI par son nom, jamais par 
   assert.deepEqual(said, ['Changer la clé claude', 'choisi claude']);
   await ui.open('service:s1');
   find(pages.account, 'Modifier').click();
-  assert.deepEqual(gone, ['ai'], 'vers Moodix AI…');
+  assert.deepEqual(gone, ['ai'], 'vers Axolithe…');
   assert.equal(said.at(-1), 'éditeur s1', '…l’éditeur de ce service ouvert dans sa sous-page');
 });
 
@@ -422,7 +422,7 @@ test('(0.6.791) les pages de Cloud sont les siennes : « ‹ Cloud », tout ce q
   await ui.load();
   const back = box => box.all.find(item => item.classList.contains('settings-back'));
   // « Ajouter un compte » : tout ce qui s'ajoute, « ‹ Cloud », que le cadre des Paramètres mène (data-settings-back).
-  // Plus d'origine « Moodix AI » (0.6.790) : les comptes de chat ont leur page dans Moodix AI, Cloud n'y mène plus.
+  // Plus d'origine « Axolithe » (0.6.790) : les comptes de chat ont leur page dans Axolithe, Cloud n'y mène plus.
   ui.go('add', { name: 'Ajouter un LLM', back: () => assert.fail('Cloud ne ramène dans aucun autre onglet') });
   for (const offered of [/ChatGPT/, /Claude/, /Runware/, /Hugging Face/, /Mistral, OpenAI, Groq/])
     assert.match(pages.add.textContent, offered);
@@ -430,7 +430,7 @@ test('(0.6.791) les pages de Cloud sont les siennes : « ‹ Cloud », tout ce q
   assert.match(back(pages.add).textContent, /Cloud/);
   assert.equal('settingsBack' in back(pages.add).dataset, true);
   // La page d'un compte : « ‹ Cloud » aussi, le compte montré dit (app.js : l'adresse d'un service ouverte d'ici).
-  await ui.open('openrouter', false, { name: 'Moodix AI', back: () => assert.fail('pas d’autre onglet') });
+  await ui.open('openrouter', false, { name: 'Axolithe', back: () => assert.fail('pas d’autre onglet') });
   assert.deepEqual([ui.page(), ui.current()], ['account', 'openrouter']);
   assert.equal(back(pages.account).attributes['aria-label'], 'Revenir à Cloud');
   assert.equal('settingsBack' in back(pages.account).dataset, true);
@@ -478,7 +478,7 @@ test('(D-1) le registre mis de côté : une ligne dans Cloud, « J’ai vu », e
 test('(D-2) une création perdue de vue : sa phrase, « Retrouver » (dit sur sa ligne), « J’ai vu »', async () => {
   const cloud = emptyCloud();
   cloud.accounts[0] = account('openrouter', 'OpenRouter', { connected: true });
-  const said = 'Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée.',
+  const said = 'Une vidéo demandée en ligne était en cours quand Axolithe s’est arrêté : elle a pu être payée.',
     lost = id => ({
       id,
       at: '2026-12-05T10:00:00Z',
@@ -509,7 +509,7 @@ test('(D-2) une création perdue de vue : sa phrase, « Retrouver » (dit sur sa
   await ui.load();
   const first = lineOf(pages.home, 'l1');
   assert.ok(first, 'la ligne de la création perdue de vue');
-  assert.match(first.textContent, /Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée\./);
+  assert.match(first.textContent, /Une vidéo demandée en ligne était en cours quand Axolithe s’est arrêté : elle a pu être payée\./);
   assert.match(first.textContent, /Seedance 2\.0 Mini · OpenRouter · 0,38 \$/);
   assert.ok(find(first, 'Retrouver') && find(first, 'J’ai vu'));
   // « Retrouver » : où elle en est, sur sa ligne ; rien d'autre ne part.

@@ -1,5 +1,5 @@
 /**
- * Moodix vous pose une question : elle prend la place de la saisie (public/chat/demandes/question.mjs, saisie.mjs), dans la même
+ * Axolithe vous pose une question : elle prend la place de la saisie (public/chat/demandes/question.mjs, saisie.mjs), dans la même
  * file que le reste (file.mjs). Ce qu'on écrivait ne se perd pas, et aucune touche ne répond toute seule.
  */
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
 import { blocDeQuestion } from '../public/chat/demandes/question.mjs';
 import { messagesQuiAttendent } from '../public/chat/saisie/attendre.mjs';
 import { envoi } from '../public/chat/saisie/envoyer.mjs';
-import { assembler } from './fixtures/moodix.mjs';
+import { assembler } from './fixtures/axolithe.mjs';
 import { attendre, poserPage } from './fixtures/page.mjs';
 
 const mots = zone => zone.querySelectorAll('.interroge-mot').map(mot => mot.textContent);
@@ -95,7 +95,7 @@ test('elle prend la place de la saisie : une phrase, une ligne par réponse, rie
   const bloc = page.question();
   assert.equal(cadre.children[0], bloc, 'au-dessus de la case');
   assert.deepEqual([racine.hidden, racine.children.length], [true, 0], 'rien au bout du fil');
-  assert.equal(bloc.querySelector('.interroge-phrase').textContent, 'Moodix a déjà répondu 25 fois dans ce message. Continuer ?');
+  assert.equal(bloc.querySelector('.interroge-phrase').textContent, 'Axolithe a déjà répondu 25 fois dans ce message. Continuer ?');
   assert.deepEqual(mots(bloc), ['Continuer', 'Arrêter']);
   assert.equal(bloc.querySelector('.interroge-suite').textContent, 'Ce qui est fait le reste');
   assert.deepEqual(bloc.querySelectorAll('.interroge-touche').map(une => une.textContent), ['1', 'Échap']);
@@ -368,9 +368,9 @@ test('vos mots répondent : ils attendent d’abord au serveur, puis la question
   await envoyer();
   assert.deepEqual([fait, prompt.value], [[['occupée', true], ['tours', 'Finis 2025'], ['attend'], ['répondue']], '']);
   // Refusés par le serveur, ils sont de nouveau dans la case, et la question attend toujours.
-  const refuse = lEnvoi({ refus: 'Moodix ne répond pas.' });
+  const refuse = lEnvoi({ refus: 'Axolithe ne répond pas.' });
   await refuse.envoyer();
-  assert.deepEqual([refuse.fait, refuse.prompt.value], [[['occupée', true], ['tours', 'Finis 2025'], ['dit', 'Moodix ne répond pas.'], ['occupée', false]], 'Finis 2025']);
+  assert.deepEqual([refuse.fait, refuse.prompt.value], [[['occupée', true], ['tours', 'Finis 2025'], ['dit', 'Axolithe ne répond pas.'], ['occupée', false]], 'Finis 2025']);
   const vide = lEnvoi();
   vide.prompt.value = '  ';
   await vide.envoyer();
@@ -403,7 +403,7 @@ test('dans la vue d’un sous-agent, vos mots sont pour lui ; qu’il ne peut pa
   assert.deepEqual([fini.fait, fini.prompt.value], [[['occupée', true], ['au sous-agent', 'Finis 2025'], ['occupée', false]], 'Finis 2025']);
 });
 
-test('« Continuer ? » d’un agent en fond : vos mots sont pour Moodix et ne lui répondent pas, sauf dans sa conversation', async () => {
+test('« Continuer ? » d’un agent en fond : vos mots sont pour Axolithe et ne lui répondent pas, sauf dans sa conversation', async () => {
   const { fait, prompt, envoyer } = lEnvoi({ fond: true });
   await envoyer();
   assert.deepEqual([fait, prompt.value], [[['occupée', true], ['tours', 'Finis 2025'], ['attend'], ['occupée', false]], '']);

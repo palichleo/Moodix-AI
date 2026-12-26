@@ -25,7 +25,7 @@ export function modeleEnMain(studio) {
   const refilming = () => etat.mode === 'video' && Boolean(etat.extending) && etat.refilmId !== null && etat.extending.id === etat.refilmId;
   /**
    * (0.6.256) The take of the page Agrandir or Interpoler, when it is the page in hand (its kind's). A clip continued
-   * or filmed again, or a proposal of Moodix AI in this page, comes first.
+   * or filmed again, or a proposal of Axolithe in this page, comes first.
    */
   const finishOn = () =>
     etat.finishing && !etat.extending && !(etat.proposal && etat.proposal.mode === etat.mode) && etat.mode === mediaOf(etat.finishing.record) ? etat.finishing : null;
@@ -245,7 +245,7 @@ export function modeleEnMain(studio) {
     if (next !== 'video') etat.extending = null;
     // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
     if (etat.finishing && next !== mediaOf(etat.finishing.record)) etat.finishing = null;
-    // Back in Vidéo while a proposal of Moodix AI waits there: the clip it continues is its own, not
+    // Back in Vidéo while a proposal of Axolithe waits there: the clip it continues is its own, not
     // lost with a look at Image or Son (it was then shown, and its length sent, as a new video's).
     else if (etat.proposal?.mode === 'video' && etat.proposal.values) etat.extending = etat.proposal.extending ?? null;
     render();

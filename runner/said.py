@@ -22,7 +22,7 @@ RAM_SHORT = ('DefaultCPUAllocator: not enough memory', "DefaultCPUAllocator: can
 RAM_SHORT += ('[WinError 1455]', '[WinError 8]')
 
 # What the card says when it is full: told by the application, which knows the size asked for
-# (rust/crates/moodix-engines/src/python/echec.rs reads these words). Left whole.
+# (rust/crates/axolithe-engines/src/python/echec.rs reads these words). Left whole.
 CARD = re.compile(
     'out of memory|outofmemoryerror|failed to create gpu mapping|device not ready|cudaerrormemoryallocation'
     '|cudacachingallocator',
@@ -72,11 +72,11 @@ UNREAD = 'L’image ou la vidéo donnée ne se lit pas : choisissez-en une autre
 CAMERA = 'Ce mouvement de caméra ne convient pas : modifiez-le, puis réessayez.'
 LENGTH = 'Cette durée ne convient pas à {family} : choisissez-en une autre.'
 UNWRITTEN = 'La vidéo est calculée, mais son fichier n’a pas pu être écrit : vérifiez la place libre sur le disque.'
-ENGINE = 'La création s’est arrêtée sur une erreur du moteur : réessayez, ou redémarrez Moodix.'
+ENGINE = 'La création s’est arrêtée sur une erreur du moteur : réessayez, ou redémarrez Axolithe.'
 FAILED = {
     'convert': 'La conversion s’est arrêtée sur une erreur : réessayez, ou choisissez un autre fichier.',
-    'frames': 'Les images de cette vidéo n’ont pas pu être lues : réessayez, ou redémarrez Moodix.',
-    'make_scene': 'La scène n’a pas pu être préparée : réessayez, ou redémarrez Moodix.',
+    'frames': 'Les images de cette vidéo n’ont pas pu être lues : réessayez, ou redémarrez Axolithe.',
+    'make_scene': 'La scène n’a pas pu être préparée : réessayez, ou redémarrez Axolithe.',
 }
 
 # (what the engine says, what the user is told), the first that fits. `{1}`: what the words hold there.
@@ -84,7 +84,7 @@ RULES = [
     # LoRAs.
     (
         r'^Unsupported LoRA kind \((\w+)\)',
-        'Le LoRA {file} est d’un type que Moodix ne lit pas ({1}) : retirez-le, ou choisissez-en un autre.',
+        'Le LoRA {file} est d’un type qu’Axolithe ne lit pas ({1}) : retirez-le, ou choisissez-en un autre.',
     ),
     (
         r'^Incompatible LoRA|^Invalid LoRA alpha|MSR (?:LoRA pair|LoRA tensors|slot)|(?:Invalid|Unsupported) IC-LoRA',
@@ -164,7 +164,7 @@ RULES = [
     (r'has no depth$', 'Le point choisi n’a pas de profondeur : placez-le sur le sujet, puis réessayez.'),
     # The card and the libraries.
     (r'requires (?:a )?CUDA', '{family} demande une carte graphique NVIDIA, et le moteur n’en trouve pas.'),
-    (r'^Missing installed|^Missing packages', 'Il manque une bibliothèque au moteur de création : redémarrez Moodix.'),
+    (r'^Missing installed|^Missing packages', 'Il manque une bibliothèque au moteur de création : redémarrez Axolithe.'),
     # What came out.
     (r'^Non-finite', LOST),
     (r'^(?:Audio mux|Continuation export) failed', UNWRITTEN),
@@ -175,7 +175,7 @@ RULES = [
     # Files.
     (
         r'^Unsupported GGUF|^Not a GGUF',
-        'Le fichier GGUF {file} n’est pas d’une version que Moodix lit : choisissez-en un autre.',
+        'Le fichier GGUF {file} n’est pas d’une version qu’Axolithe lit : choisissez-en un autre.',
     ),
     (
         r'safetensors (?:header|metadata|checkpoint|trailing)|^Duplicate JSON|^Invalid tensor |^Invalid GGUF'
@@ -270,7 +270,7 @@ def said(error, method='generate', params=None):
     if method not in SHOWN or CARD.search(text):
         return text
     if isinstance(error, ImportError):
-        return 'Une bibliothèque du moteur de création ne s’ouvre pas : réessayez, ou redémarrez Moodix.'
+        return 'Une bibliothèque du moteur de création ne s’ouvre pas : réessayez, ou redémarrez Axolithe.'
     if isinstance(error, KeyError):
         # (0.6.363) A key says itself alone, between quotes: « 'model.diffusion_model.blocks.0.weight' ».
         if len(error.args) == 1 and '.' in str(error.args[0]):

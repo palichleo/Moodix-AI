@@ -26,7 +26,7 @@ export function setupCoquille({ $, page = document, fermer }) {
     },
     true,
   );
-  // Un nouvel onglet ou un autre, au clavier, dans la fenêtre de Moodix.
+  // Un nouvel onglet ou un autre, au clavier, dans la fenêtre d'Axolithe.
   page.addEventListener?.('keydown', evenement => {
     if (!reglages.open || !evenement.ctrlKey || evenement.altKey || !page.documentElement.dataset.fenetre) return;
     if (['tab', 't', 'w'].includes(evenement.key.toLowerCase())) fermer();

@@ -12,14 +12,14 @@ export function garder(studio) {
   let saveButton = null;
   let savedJust = null;
   // The model each mode showed last: another one, and the blocks of the images say so for a
-  // moment (moodix-design.md 21).
+  // moment (axolithe-design.md 21).
   const shownModel = {};
   // « Enregistrer »: the modes whose model showed its saved settings already, what each model
   // showed first (compared with, until it is saved), the floppy disk drawn, and the last saving.
   const presetShown = {},
     baselines = {};
   /**
-   * What « Enregistrer » keeps for a model (moodix-design.md 7; 7 bis 1): its length, its format
+   * What « Enregistrer » keeps for a model (axolithe-design.md 7; 7 bis 1): its length, its format
    * and size, its seed, its LoRAs and their strength, as the Studio has them now. Only what the
    * workflow leaves free: a value « Fixe » in Configuration › Workflows is neither kept nor given
    * back (no bar of length, of size or seed is offered for it; its LoRAs keep their switch and

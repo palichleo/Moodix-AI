@@ -3,9 +3,9 @@
  * F:\Programmation\essai-3d\plateau-3d-30-11, captures A1 to A6; the measures of essai H).
  *
  * Two icons at the right of the head of the screen, as Image · Vidéo · Son: the image | the maquette (a cube). With
- * an image of start, LTX 2.5 and the camera of the ball on, Moodix makes the scene of that image by itself (the
+ * an image of start, LTX 2.5 and the camera of the ball on, Axolithe makes the scene of that image by itself (the
  * engine, runner/scene.py) and the take is guided by it: the page films it in grey along the ball, sends the frames
- * (moodix-agent/passages/maquette.rs checks them and writes the guide), and LTX 2.5 reads it with « Layout to Render ». After each
+ * (axolithe-agent/passages/maquette.rs checks them and writes the guide), and LTX 2.5 reads it with « Layout to Render ». After each
  * gesture on the ball the screen plays the movement in grey once and stays on its end; a click on it plays it again;
  * the image icon brings the image back. Without what it needs, the cube is greyed and its bubble says why.
  *
@@ -18,11 +18,11 @@
  */
 
 export const MAQUETTE_SAID = {
-  noStart: 'Il faut une image de début : Moodix en tire le relief.',
+  noStart: 'Il faut une image de début : Axolithe en tire le relief.',
   model: name => `${name} ne suit pas le relief d’une image : LTX 2.5 le fait.`,
   other: 'Le relief est celui de l’image de début d’une nouvelle vidéo.',
-  proposed: 'La vidéo proposée par Moodix AI suit les mots de la caméra, pas son trajet exact.',
-  preparing: 'Moodix prépare le relief de l’image',
+  proposed: 'La vidéo proposée par Axolithe suit les mots de la caméra, pas son trajet exact.',
+  preparing: 'Axolithe prépare le relief de l’image',
   subjects: 'Avec des sujets, la vidéo suit les mots de la caméra, pas son trajet exact.',
   follow: 'Suivre le sujet : la vidéo suit les mots de la caméra, pas un trajet exact.',
   noCamera: 'Allumez la caméra : la vidéo en suivra le trajet.',
@@ -131,7 +131,7 @@ export const sceneSize = ({ width, height }) => ({
 
 /**
  * Why the cube is greyed, '' when the maquette guides the take: `context` is what the Studio has in hand (its model,
- * whether it is a new video, its image of start, its ball), `status` what Moodix lacks (`{ lora, depth }`, each ''
+ * whether it is a new video, its image of start, its ball), `status` what Axolithe lacks (`{ lora, depth }`, each ''
  * when it is there), `scene` the scene of that image (its `error`).
  */
 export function maquetteReason(context, status, scene = null) {
@@ -193,7 +193,7 @@ export function warning(scene, poses) {
   return least < NEAR * info.distance && least < NEARER * first ? MAQUETTE_SAID.near : '';
 }
 
-/** The frames of a guide as the server reads them (moodix-agent/passages/maquette.rs): each its length, then its PNG. */
+/** The frames of a guide as the server reads them (axolithe-agent/passages/maquette.rs): each its length, then its PNG. */
 export function framesBody(pngs) {
   const parts = [];
   for (const png of pngs) {
@@ -350,7 +350,7 @@ export function createMaquette({ api, context, onChange = () => {}, draw = world
     scene = null;
   const canWebgl = typeof document === 'undefined' ? false : canDraw();
 
-  /** What Moodix lacks for it, read again at most every 20 s (a LoRA put in its folder meanwhile). */
+  /** What Axolithe lacks for it, read again at most every 20 s (a LoRA put in its folder meanwhile). */
   function readStatus() {
     if (statusAsked || (status && Date.now() - statusAt < 20000)) return;
     statusAsked = api('studio/maquette')
@@ -459,7 +459,7 @@ export function createMaquette({ api, context, onChange = () => {}, draw = world
   }
 
   /**
-   * The guide of a proposal, drawn at its size and its length and given to it (moodix-create):
+   * The guide of a proposal, drawn at its size and its length and given to it (axolithe-create):
    * `asked` is what lit() gave when it was asked.
    */
   async function guide(proposed, asked, { signal } = {}) {

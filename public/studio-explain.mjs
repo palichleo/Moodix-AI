@@ -1,12 +1,12 @@
 import { formatOf } from './formats.mjs';
 
 /**
- * What Moodix AI understood, said at the top of the Studio's screen while the proposal waits for « Générer »
- * (0.6.95), and while its take is made (0.6.540). In the Chat the user reads the words of Moodix over the card of
+ * What Axolithe understood, said at the top of the Studio's screen while the proposal waits for « Générer »
+ * (0.6.95), and while its take is made (0.6.540). In the Chat the user reads the words of Axolithe over the card of
  * the proposal; in the Studio nothing said what was meant unless they opened the chat of the Agent again.
  *
  * (0.6.540) One sentence, the summary of the mock-up of 1/12 (summaryOf): what the call says of itself, the
- * first sentence of the words of Moodix AI; when there is none (the local model often calls its
+ * first sentence of the words of Axolithe; when there is none (the local model often calls its
  * tool without a word), the application says the proposal itself, from what it holds. Nothing more is asked of
  * the model for it: the local chat model follows long instructions badly, what must hold comes from the
  * application.
@@ -147,8 +147,8 @@ export function firstSentence(said) {
 /**
  * (0.6.540) The summary of a proposal at the top of the Studio (PLAN.md of 1/12, part 4), in this order: what the
  * call says of itself (`resume`, then `intention`, which a video asks for: « shown on the card »), the first
- * sentence of the words of Moodix AI; else the sentence of the application. `spoken`:
- * false for that last one, headed « Proposition » (the application speaks, not Moodix AI).
+ * sentence of the words of Axolithe; else the sentence of the application. `spoken`:
+ * false for that last one, headed « Proposition » (the application speaks, not Axolithe).
  */
 export function summaryOf({ said = '', request = {}, purpose = '' } = {}) {
   const args = argumentsOf(request),
@@ -163,7 +163,7 @@ export function summaryOf({ said = '', request = {}, purpose = '' } = {}) {
  * most, in the middle of the screen where what it makes will come: nothing moves when a proposal comes or goes. Cut, its words are whole in its bubble; nothing unfolds,
  * nothing fades.
  *
- * Made once for a proposal and moved from one drawing of the Studio to the next. `said`: the words of Moodix AI for
+ * Made once for a proposal and moved from one drawing of the Studio to the next. `said`: the words of Axolithe for
  * it, '' when it wrote none.
  */
 export function explanation({ node, said = '', request = {}, purpose = '' }) {
@@ -171,10 +171,10 @@ export function explanation({ node, said = '', request = {}, purpose = '' }) {
     box = node('div', 'studio-explain' + (spoken ? '' : ' is-sentence')),
     line = node('p', 'studio-explain-text');
   line.id = 'studio-explain-text';
-  // Who says it: Moodix AI for its own words; « Proposition » for the sentence of the application, as
+  // Who says it: Axolithe for its own words; « Proposition » for the sentence of the application, as
   // the card of the Chat heads it (« PROPOSITION · VIDÉO · LTX 2.5 »).
-  // (A space between them: read aloud, « Moodix AI » is not one word with the first of its words.)
-  const who = node('span', 'studio-explain-who', spoken ? 'Moodix AI' : 'Proposition');
+  // (A space between them: read aloud, « Axolithe » is not one word with the first of its words.)
+  const who = node('span', 'studio-explain-who', spoken ? 'Axolithe' : 'Proposition');
   line.append(who, ' ', node('span', 'studio-explain-said', words));
   box.append(line);
   let watch = null;
@@ -198,7 +198,7 @@ export function explanation({ node, said = '', request = {}, purpose = '' }) {
  * sendMessage). Any other words answer it as a message.
  */
 // (0.6.560, his trial of 1/12: said then, typed since) « vas-y génère pour voir », « ouais vas-y vas-y génère »,
-// « vas-y génère, génère » were taken for messages: the proposal was declined, Moodix AI wrote it all again and it
+// « vas-y génère, génère » were taken for messages: the proposal was declined, Axolithe wrote it all again and it
 // waited again. Words of going (one at least) among words of accord and small words, and nothing else.
 const GOES = ['vas y', 'allez y', 'go', 'lance', 'lance la', 'lance le', 'lance ça', "c'est parti", 'génère', 'genere'],
   GOES_MORE = ['génère la', 'génère le', 'génère ça', 'générer', 'tu peux y aller', 'on y va', 'envoie'],

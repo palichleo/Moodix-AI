@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ETATS } from '../crates/moodix-setup/interface/etats-essai.mjs';
+import { ETATS } from '../crates/axolithe-setup/interface/etats-essai.mjs';
 import { PRETE, lancer } from './essai-installeur.mjs';
 
 const attendre = ms => new Promise(suite => setTimeout(suite, ms)),
@@ -60,7 +60,7 @@ export async function gestes(programme) {
     await touche('Enter');
     await attendre(400);
     assert.equal(await ecran(), 'dossiers');
-    assert.equal(await vue.evaluer('document.activeElement.textContent'), 'Où installer Moodix', 'le titre se lit à l’arrivée');
+    assert.equal(await vue.evaluer('document.activeElement.textContent'), 'Où installer Axolithe', 'le titre se lit à l’arrivée');
     await vue.evaluer(`globalThis.elle = document.querySelector('[role="switch"]')`);
     await presser('[role="switch"]');
     assert.equal(await vue.evaluer(`elle.isConnected && elle.getAttribute('aria-checked')`), 'false', 'la même, qui glisse');

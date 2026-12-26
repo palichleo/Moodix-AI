@@ -1,4 +1,4 @@
-"""The small holes of a mesh closed (written for Moodix, 2/12/2026; numpy only).
+"""The small holes of a mesh closed (written for Axolithe, 2/12/2026; numpy only).
 
 The mesh TRELLIS.2 extracts from its grid (runner/trellis2) has small holes where a few voxels are missing: dots of
 the background seen through the object. Its authors close them with CuMesh (a CUDA library of their own); this does

@@ -7,7 +7,7 @@ import { brouillons } from '../public/conversations/brouillons.mjs';
 import { conversationsDeCote } from '../public/conversations/de-cote.mjs';
 import { ouverture } from '../public/conversations/ouvrir.mjs';
 import { registre } from '../public/conversations/registre.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 
 /**
  * (21/12) A node of the page as the conversations set aside move them: appended, it leaves its parent; a fragment
@@ -150,7 +150,7 @@ const record = (title, content) => ({ messages: [{ role: 'user', content }], rev
 test('(21/12) two conversations answering, the user goes to a third: both stay set aside, their pages alive', async t => {
   const page = await pageOfAsides(t, { stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
   const { fields, seen, state } = page;
-  // Moodix AI answers in A; the user opens B, and writes there: B answers too.
+  // Axolithe answers in A; the user opens B, and writes there: B answers too.
   page.beginTurn('A');
   await page.loadConversation('B');
   assert.deepEqual([state.conversationId, [...state.asides.keys()], fields.messages.names()], ['B', ['A'], ['b1']]);
@@ -454,7 +454,7 @@ test('(21/12) the messages that waited at the server go into the page of their c
     [['a1', 'Et la nuit ?', 'a-block'], ['c1'], ['m1']],
   );
 
-  // Moodix already kept something in A's block: the message goes under it, what follows in a new block, in A's page.
+  // Axolithe already kept something in A's block: the message goes under it, what follows in a new block, in A's page.
   const next = page.toursUI.livres({ view: { article: block }, talkId: 'A', arrivees: waited('m3', 'Et le jour ?'), coupe: true });
   assert.deepEqual([said(state.asides.get('A').nodes).slice(-3), next.article.parentNode === state.asides.get('A').nodes], [['a-block', 'Et le jour ?', 'next'], true]);
   // A's answer over, those still waiting begin the next: drawn in A's page, the answer followed there.

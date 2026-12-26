@@ -2,7 +2,7 @@
  * Le fond : ce qui est derrière toute la page (index.html, « .room »). Du bas vers le haut : le noir de la teinte
  * choisie, les halos, la lumière choisie (« data-lighting » : essence, anodisee, irisee, prise), la vignette, le grain.
  * Dans le Studio et devant une prise ouverte, la lumière est toujours celle de la dernière prise montrée.
- * Les réglages : room.mjs. L'essence : essence.mjs. Les couleurs de chaque teinte sont encore dans moodix.css.
+ * Les réglages : room.mjs. L'essence : essence.mjs. Les couleurs de chaque teinte sont encore dans axolithe.css.
  */
 .room {
   position: fixed;
@@ -67,7 +67,7 @@
   transition: opacity 1.1s ease;
 }
 
-/* ---------- l'anodisée : la même matière, immobile et diffuse. Plus forte quand Moodix travaille (« data-fond »). */
+/* ---------- l'anodisée : la même matière, immobile et diffuse. Plus forte quand Axolithe travaille (« data-fond »). */
 .room-anodisee {
   position: absolute;
   inset: 0;

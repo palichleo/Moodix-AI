@@ -1,5 +1,5 @@
 /**
- * Le dossier dans la saisie (20/12) : celui que Moodix AI lit et modifie pour toutes les conversations du projet. Jamais
+ * Le dossier dans la saisie (20/12) : celui qu'Axolithe lit et modifie pour toutes les conversations du projet. Jamais
  * grisé ; montré seulement quand la capacité Agent est allumée (éteinte, il ne sert à rien). Son panneau dit le dossier
  * et son chemin, en change ou le retire (l'agent travaille alors sur tout l'ordinateur), et montre les accords retenus
  * pour le projet, chacun retirable.
@@ -10,7 +10,7 @@ import { boutonIcone } from './composants/bouton.mjs';
 import { icone, noeud } from './composants/noeud.mjs';
 import { basculer, fermer as fermerLePanneau, ouvertIci, panneau, replacer } from './composants/panneau.mjs';
 
-const SANS = 'Moodix travaille sur tout l’ordinateur.',
+const SANS = 'Axolithe travaille sur tout l’ordinateur.',
   CREATIONS = 'Vos créations restent dans le projet, jamais dans ce dossier.';
 
 /** Un accord retenu, comme le menu le dit. */
@@ -52,7 +52,7 @@ export function annonceDistante(vue, remote) {
     ou = vue.workspace ? `dans « ${vue.workspace.name} »` : 'sur cet ordinateur';
   const dites = (Array.isArray(vue.avertis) ? vue.avertis : []).filter(a => a?.service === service),
     faite = (!agent || dites.some(a => a.dossier === dossier)) && (!images || dites.some(a => a.images === true)),
-    part = [agent && `ce que Moodix AI lit ${ou}`, images && 'une copie réduite de vos créations'].filter(Boolean);
+    part = [agent && `ce qu’Axolithe lit ${ou}`, images && 'une copie réduite de vos créations'].filter(Boolean);
   return { service, dossier, images, faite, phrase: `Avec ${nom}, ${part.join(' et ')} ${part.length > 1 ? 'partent' : 'part'} chez ce service.` };
 }
 

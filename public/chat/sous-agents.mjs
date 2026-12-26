@@ -1,7 +1,7 @@
 /**
- * Les sous-agents de Moodix AI (l'outil `task`) : une ligne chacun dans la réponse pendant qu'il travaille, son signe,
+ * Les sous-agents d'Axolithe (l'outil `task`) : une ligne chacun dans la réponse pendant qu'il travaille, son signe,
  * son nom, ce qu'il fait, son temps ; la réponse finie, dans sa trace, là où ils ont été lancés. Un clic entre dans sa
- * conversation (vue-sous-agent.mjs). Ce qu'un sous-agent écrit à Moodix en route se lit sous sa ligne.
+ * conversation (vue-sous-agent.mjs). Ce qu'un sous-agent écrit à Axolithe en route se lit sous sa ligne.
  *
  * L'état vient du tour du sous-agent, suivi sur le fil par sa conversation, et de la demande d'accord que la
  * conversation principale pose à son nom ; une conversation rouverte le relit dans le résultat de l'appel (`<task …>`)
@@ -9,7 +9,7 @@
  *
  * Vous écrivez pendant qu'il travaille : plus aucune réponse ne l'attend, et son tour le dit (`fond`). Sa ligne quitte la réponse
  * pour la bande au-dessus de la saisie (bande.mjs) ; ses questions, il les pose lui-même ; son rapport arrive plus tard, dans un message
- * que Moodix lit et que la page ne montre pas (`resultatDe`).
+ * qu'Axolithe lit et que la page ne montre pas (`resultatDe`).
  */
 import { icone, noeud } from '../composants/noeud.mjs';
 import { signe } from '../composants/signe.mjs';
@@ -19,9 +19,9 @@ import { avecSonChemin, dureeDite, etapeLue, ligneDite, tempsDit } from './trace
 
 /** Le nom de l'outil qui lance un sous-agent. */
 const OUTIL = 'task';
-/** Ce que le résultat dit d'un sous-agent arrêté par l'utilisateur (moodix-outils, `sous_agent::rendu`). */
+/** Ce que le résultat dit d'un sous-agent arrêté par l'utilisateur (axolithe-outils, `sous_agent::rendu`). */
 export const ARRETE_PAR_VOUS = 'The user stopped this subagent.';
-/** Ce que Moodix écrit d'un sous-agent coupé en route (Moodix fermé), sans qu'il ait été arrêté. */
+/** Ce qu'Axolithe écrit d'un sous-agent coupé en route (Axolithe fermé), sans qu'il ait été arrêté. */
 export const COUPE = 'Interrupted before it finished. To continue its work, call task again with this id as task_id.';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
@@ -39,7 +39,7 @@ const BULLES = {
   echec: 'Échec',
   interrompu: 'Interrompu',
 };
-/** Ce qu'une étape « attend » d'un sous-agent dit quand il attend son tour (moodix-boucle, `etape` en cours). */
+/** Ce qu'une étape « attend » d'un sous-agent dit quand il attend son tour (axolithe-boucle, `etape` en cours). */
 const SON_TOUR = 'son tour';
 const LA_CREATION = 'la fin de la création';
 
@@ -147,7 +147,7 @@ export function etatDuSousAgent({ tour = null, rapport = null, accord = false, v
     if (rapport.arrete) return dit('arrete');
     return dit(rapport.erreur === COUPE ? 'interrompu' : 'echec');
   }
-  // Arrêté pendant que la page le suivait : par vous, ou avec la réponse principale ; en fond, sinon, c'est Moodix qui s'est fermé.
+  // Arrêté pendant que la page le suivait : par vous, ou avec la réponse principale ; en fond, sinon, c'est Axolithe qui s'est fermé.
   if (tour?.etat === 'interrompu' && tour.fond && !tour.fin?.arrete) return dit('interrompu');
   if (tour && FINIS.includes(tour.etat)) return dit({ fini: 'fini', interrompu: 'arrete', echec: 'echec' }[tour.etat]);
   if (accord || tour?.etape?.accord === true || (tour?.etat === 'attente' && QUESTIONS.includes(tour.attente?.kind))) return dit('accord');
@@ -228,12 +228,12 @@ function dessinerLaLigne(nom, ouvrir) {
     },
   };
 }
-/** Ce qu'un sous-agent écrit à Moodix en route. `rendre(cible, texte)` : mis en forme comme une réponse. */
+/** Ce qu'un sous-agent écrit à Axolithe en route. `rendre(cible, texte)` : mis en forme comme une réponse. */
 function dessinerLeMessage(nom, texte, rendre) {
   const corps = noeud('div', { classe: 'texte' });
   if (rendre) rendre(corps, texte);
   else corps.textContent = texte;
-  return noeud('div', { classe: 'sous-agent-message', role: 'note', 'aria-label': `${nom}, à Moodix` }, noeud('p', { classe: 'sous-agent-de', texte: `${nom}, à Moodix` }), corps);
+  return noeud('div', { classe: 'sous-agent-message', role: 'note', 'aria-label': `${nom}, à Axolithe` }, noeud('p', { classe: 'sous-agent-de', texte: `${nom}, à Axolithe` }), corps);
 }
 
 /**
@@ -334,7 +334,7 @@ export function registreDesSousAgents({
     if (tour?.fond && fiche.dansLeFil) retirerDuFil(fiche);
     if (tour?.fond || avant?.fond) {
       const attend = tour?.etat === 'attente' && QUESTIONS.includes(tour.attente?.kind);
-      // (`fond` : ce que vous écrivez pendant ce temps est pour Moodix, et n'y répond pas.)
+      // (`fond` : ce que vous écrivez pendant ce temps est pour Axolithe, et n'y répond pas.)
       accorder({ tourId: (tour ?? avant).id, talkId: fiche.principale, demande: attend ? { ...tour.attente, fond: true } : null });
     }
     repeindre(fiche);
@@ -477,7 +477,7 @@ export function registreDesSousAgents({
       view.trace?.delegue(evenement.appel);
       battre();
     },
-    /** (Le fil) Un sous-agent écrit à Moodix pendant son travail : montré aussitôt, là où la réponse en est. */
+    /** (Le fil) Un sous-agent écrit à Axolithe pendant son travail : montré aussitôt, là où la réponse en est. */
     message({ view, evenement }) {
       if (typeof evenement?.texte !== 'string' || !evenement.texte.trim()) return null;
       const lue = parConversation.get(evenement.conversation),
@@ -534,7 +534,7 @@ export function registreDesSousAgents({
     },
     /** Il y en a en fond, où que ce soit : le modèle travaille pour eux, et vous laisse passer. */
     enFond: () => [...parAppel.values()].some(travailleEnFond),
-    /** Ceux que Moodix arrêterait en se fermant, d'après le serveur ; muet, ce que la page en sait : `[{nom}]`. */
+    /** Ceux qu'Axolithe arrêterait en se fermant, d'après le serveur ; muet, ce que la page en sait : `[{nom}]`. */
     auDepart: () =>
       auServeur().then(
         tours => tours.map(tour => ({ nom: tour.fond.nom })),

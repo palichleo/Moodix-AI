@@ -41,13 +41,13 @@ const quiSeFont = tour => [tour?.creation?.call?.id, tour?.attente?.call?.id].fi
 /** La ligne interne d'une création lancée à la main (le Studio, la bobine, les boutons d'une prise). */
 const lanceeALaMain = message => Boolean(message?.internal) && typeof message.content === 'string' && STUDIO_LINE.test(message.content);
 
-export function relecture(moodix) {
+export function relecture(axolithe) {
   const {
     $, state, node, userMessage, assistantMessage, renderText, shownHere, turnActions, unsentNote, scrollToBottom,
-  } = moodix;
+  } = axolithe;
   /**
    * Les messages d'une conversation, tels que la page les relit ; `live` : le tour que le serveur y conduit encore. Rend la vue
-   * de chaque message de Moodix, par sa place dans `messages`.
+   * de chaque message d'Axolithe, par sa place dans `messages`.
    */
   function renderTranscript(messages, incomplete = false, { live = null } = {}) {
     const views = new Map(),
@@ -68,7 +68,7 @@ export function relecture(moodix) {
         if (aLaMain) laisser();
         // Le plan d'un film montré plus haut : il y est déjà.
         if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
-        // La suite d'une création, un avis qui a rappelé Moodix : une réponse à part, sous celle au message écrit entre-temps.
+        // La suite d'une création, un avis qui a rappelé Axolithe : une réponse à part, sous celle au message écrit entre-temps.
         if (message.internal && ouvreUnTour(message)) laisser();
         if (message.internal || message.role === 'tool') continue;
         if (message.role === 'user') {
@@ -99,7 +99,7 @@ export function relecture(moodix) {
               ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été généré.'
               : 'Aucune réponse finale reçue.';
           // The takes it names, small under its words.
-          if (text) moodix.citedTakes.show(view, text);
+          if (text) axolithe.citedTakes.show(view, text);
           if (creation)
             relireLaCreation({
               view,
@@ -149,7 +149,7 @@ export function relecture(moodix) {
     $('messages').append(article);
   }
   /**
-   * Ce que `appel` a donné, sous les mots de sa réponse : un film, une création, ou ce que Moodix a demandé de vos prises.
+   * Ce que `appel` a donné, sous les mots de sa réponse : un film, une création, ou ce qu'Axolithe a demandé de vos prises.
    * `vivante` : la réponse se fait encore ; `enCours` : cette création aussi, que son tour montre (d'une série, ici, les
    * prises déjà faites).
    */
@@ -160,7 +160,7 @@ export function relecture(moodix) {
     if (montree || enCours) return;
     let question = '';
     try {
-      // (0.6.552) A question of Moodix AI answered by the next message: said in its message, as it was.
+      // (0.6.552) A question of Axolithe answered by the next message: said in its message, as it was.
       question = JSON.parse(resultat?.content ?? '').question ?? '';
     } catch {}
     const dit = callNote(appel, resultat);
@@ -176,12 +176,12 @@ export function relecture(moodix) {
     // Remonté dans le fil, ce qu'on y lit reste sous les yeux.
     const place = placeDuFil($('chat-area'), $('messages'), state.stickToBottom);
     $('messages').replaceChildren();
-    moodix.citedTakes.forget();
+    axolithe.citedTakes.forget();
     const views = renderTranscript(state.messages, false, { live });
     turnActions();
     // (Its message unsent said where the thread ends, 0.6.103.)
     unsentNote();
-    if (!live) moodix.sansReponse(id);
+    if (!live) axolithe.sansReponse(id);
     if (!remettreLaPlace($('chat-area'), $('messages'), place)) scrollToBottom();
     return views;
   }

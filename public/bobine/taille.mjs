@@ -8,7 +8,7 @@ import { cadreDuFormat } from '../studio/format.mjs';
 
 export function setupTaille(b) {
   // (0.6.519) The bobines whose format or resolution was chosen here by hand: they no longer take those of their
-  // first video (firstShape). Kept while the page lives; the file has no place for it (moodix-store/bobines/modele.rs keeps its
+  // first video (firstShape). Kept while the page lives; the file has no place for it (axolithe-store/bobines/modele.rs keeps its
   // own fields).
   const handSized = new Set();
   // (0.6.867, maquette « Polar V2 ») The format and the resolution of the bobine under its screen, in one button and its

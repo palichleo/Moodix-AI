@@ -1,4 +1,4 @@
-/** Étape 4 du Chat, ses créations : ce que Moodix propose de créer, ce qui se crée, ce qu'il a rendu. */
+/** Étape 4 du Chat, ses créations : ce qu'Axolithe propose de créer, ce qui se crée, ce qu'il a rendu. */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { auPetitChat, enCours, ouvrir } from './fil.mjs';
@@ -183,7 +183,7 @@ export default {
     },
     { seule: true },
   ),
-  // Lancée à la main après une réponse : pas de ligne « Moodix » au-dessus d'elle.
+  // Lancée à la main après une réponse : pas de ligne « Axolithe » au-dessus d'elle.
   'x-main': Object.assign(
     a =>
       relue(a, 'Le phare', ids => [

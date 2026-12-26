@@ -1,8 +1,8 @@
 /**
- * Les Autorisations (Paramètres › Moodix AI) : ce que Moodix AI fait sans vous demander, fournisseur par fournisseur.
+ * Les Autorisations (Paramètres › Axolithe) : ce qu'Axolithe fait sans vous demander, fournisseur par fournisseur.
  * Deux cartes-onglets (Création, une nuit en carrés ; Agent, des lignes de code), puis une pastille par fournisseur
  * connecté, chacune avec son menu. Le sens des choix n'est écrit que dans le menu ouvert. (Maquette « toute
- * l'interface », page Moodix AI.)
+ * l'interface », page Axolithe.)
  *
  * - Agent : « Vos LLM locaux », puis un fournisseur par compte connecté dans l'ordre de l'onglet Cloud (ChatGPT, Claude,
  *   OpenRouter, puis chaque service à son adresse), puis un serveur sur cet ordinateur. Trois niveaux ; le serveur
@@ -102,7 +102,7 @@ const COULEURS = ['#8f86ff', '#eee8de', '#5fb7b0', '#b06ad0', 'rgba(238, 232, 22
 
 /**
  * Le bloc, dans `racine` (vide). `donnees()` : `{ vue, remote, cloud, creationLocale }` (la vue de GET /api/agent, les
- * connexions de Moodix AI, les comptes de Cloud, le niveau de la Création locale). `reglerAgent(cle, niveau)`,
+ * connexions d'Axolithe, les comptes de Cloud, le niveau de la Création locale). `reglerAgent(cle, niveau)`,
  * `reglerCreation(niveau)`, `basculer(capacite, active)` : ce qu'un choix demande au serveur. `vivant` : `{ vif, avancer }`
  * (vivant/vif.mjs), qui dessine la nuit de la Création.
  */

@@ -1,0 +1,46 @@
+[package]
+name = "axolithe"
+description = "Axolithe : le programme. Sans argument, la fenêtre ; `axolithe serve`, le serveur seul ; `axolithe --navigateur`, dans le navigateur."
+version.workspace = true
+edition.workspace = true
+# La fenêtre (Tauri, GTK 0.19 sous Linux) demande Rust 1.92.
+rust-version = "1.92"
+publish.workspace = true
+
+[[bin]]
+name = "axolithe"
+path = "src/main.rs"
+
+[features]
+default = ["fenetre"]
+# La fenêtre. Sans elle (`--no-default-features`), `axolithe serve` et `axolithe --navigateur` se compilent sans les
+# bibliothèques graphiques : un Linux sans écran, Docker.
+fenetre = ["axolithe-app/fenetre"]
+# Le programme livré (rust/outils/livrer) : les pages de la fenêtre dedans, aucun chemin de ce poste.
+livraison = ["fenetre", "axolithe-app/livraison"]
+# La compilation d'essai : le port de pilotage de WebView2 (AXOLITHE_PILOTAGE_PORT).
+pilotage = ["fenetre", "axolithe-app/pilotage"]
+
+[dependencies]
+axolithe-app.workspace = true
+axolithe-core.workspace = true
+axolithe-machine.workspace = true
+axolithe-server.workspace = true
+axolithe-store.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+
+# Les informations du programme sous Windows : son icône, sa version, son manifeste (les contrôles communs v6 que
+# la fenêtre demande).
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres.workspace = true
+
+[dev-dependencies]
+axolithe-essais.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -34,7 +34,7 @@ test('la dictée : la flèche la finit et envoie, sauf quand autre chose retient
 
 test('un message jamais parti que le fil montre est dit au serveur, qui le garde ; repris dans la saisie, non', async () => {
   const vous = content => ({ role: 'user', content }),
-    moodix = { role: 'assistant', content: 'Un.' },
+    axolithe = { role: 'assistant', content: 'Un.' },
     part = async (avant, plus = {}) => {
       let corps;
       const api = async (route, demande) => {
@@ -45,10 +45,10 @@ test('un message jamais parti que le fil montre est dit au serveur, qui le garde
       await tourParLeServeur({ api, fil: { ecouter: () => () => {} }, ui: rien, view: rien, signal: new AbortController().signal, poser() {}, history: [...avant, vous('Trois ?')], content: 'Trois ?', ...plus }).catch(() => {});
       return corps.auFil === true;
     };
-  assert.equal(await part([vous('Un ?'), moodix, vous('Deux ?')]), true);
-  assert.equal(await part([vous('Un ?'), moodix]), false);
-  assert.equal(await part([vous('Un ?'), moodix, { ...vous('Une note.'), internal: true }]), false);
-  assert.equal(await part([vous('Un ?'), moodix, vous('Deux ?')], { regenerer: true }), false);
+  assert.equal(await part([vous('Un ?'), axolithe, vous('Deux ?')]), true);
+  assert.equal(await part([vous('Un ?'), axolithe]), false);
+  assert.equal(await part([vous('Un ?'), axolithe, { ...vous('Une note.'), internal: true }]), false);
+  assert.equal(await part([vous('Un ?'), axolithe, vous('Deux ?')], { regenerer: true }), false);
 });
 
 test('ce qui était collé part avec le message (`message.colle`), et un message lu le garde pour la saisie', async () => {

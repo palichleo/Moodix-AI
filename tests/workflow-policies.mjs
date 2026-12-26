@@ -8,7 +8,7 @@ test('(0.6.800) the settings save themselves: every field of Génération the se
   // five folders. (0.6.800) No question any more: each is kept at its change (a switch) or once left (a folder).
   // What is sent of Génération (native-workflow-ui.mjs, values() and folderControls).
   // (0.6.664) « Activer la génération locale » and « Demander avant de remplacer un personnage » left the settings.
-  // (21/12) Ce que Moodix AI lance seul a quitté Génération (les Autorisations de Moodix AI, POST /api/auto-launch).
+  // (21/12) Ce qu'Axolithe lance seul a quitté Génération (les Autorisations d'Axolithe, POST /api/auto-launch).
   const saved = [
     'generation-models-dir',
     'native-convert-root',

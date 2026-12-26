@@ -42,7 +42,7 @@ export function ligneDeCamera(studio) {
       mode: etat.mode,
       workflow: workflow ? { name: workflow.name, family: workflow.family } : null,
       other: Boolean(etat.extending || refilming() || finishOn()),
-      // (0.6.558, relecture B6) A proposal of Moodix AI on the screen: its video is made without a guide.
+      // (0.6.558, relecture B6) A proposal of Axolithe on the screen: its video is made without a guide.
       proposed: answering(),
       start: start?.source ? { source: start.source } : null,
       subjects: Boolean(draft.inputs.reference?.some(item => item?.source)),
@@ -109,7 +109,7 @@ export function ligneDeCamera(studio) {
    * (0.6.257 ; 22/12) La ligne « Caméra », sous les images, d'un modèle qui prend la caméra (workflow.camera : true pour
    * des mots du prompt, sa propre liste pour Wan 2.2 Caméra, « angle » ou « turn » pour une image : la ligne s'appelle
    * alors « Angle »). Éteinte, le modèle choisit. `kept` : réglée pour un modèle qui la prend, sous un qui ne la prend
-   * pas : grisée, pourquoi, son × pour l'enlever. Rien dans une suite, ni sous une proposition de Moodix AI.
+   * pas : grisée, pourquoi, son × pour l'enlever. Rien dans une suite, ni sous une proposition d'Axolithe.
    */
   function cameraBlock(workflow, { kept = false } = {}) {
     cameraLine = null;

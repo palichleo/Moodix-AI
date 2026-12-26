@@ -204,7 +204,7 @@ test('(0.6.830) no take narrower than 64 px at the height of its row, none lower
   // A panorama of 30:1, 1 180 px wide: alone in its row, 96 px high, not 39.
   const wide = layoutSheet(items(30, 1), 1180, 160).byKey.get('k0');
   assert.deepEqual([wide.line.cells.length, wide.cell.w, wide.line.height], [1, 1180, 96]);
-  // The formats of Moodix are laid as they are at every height of row.
+  // The formats of Axolithe are laid as they are at every height of row.
   for (const row of [120, 160, 320]) {
     const formats = [9 / 16, 9 / 16, 21 / 9, 9 / 16, 1, 16 / 9, 9 / 16, 9 / 16, 3 / 4, 21 / 9, 9 / 16],
       sheet = layoutSheet(items(...formats), 1180, row);

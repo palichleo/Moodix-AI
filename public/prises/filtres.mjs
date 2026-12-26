@@ -12,7 +12,7 @@ import { KINDS, ROLES, OPINIONS, SECTION_IDS, TALKS, UNFOLD_MS, PANEL, mediaOf, 
  * office de bouton ») Folded, only this button stays (prises/archives.css, `data-folded` on `panel`), and a dot on it says that a
  * filter is on (`active()`). `paint()`: what it says, again, after a filter changed.
  */
-export const FOLD_KEY = 'moodix.archives.filtres';
+export const FOLD_KEY = 'axolithe.archives.filtres';
 export function setupFiltersFold({ panel, button, storage = globalThis.localStorage, active = () => false }) {
   const left = () => {
     try {

@@ -82,13 +82,13 @@ test('les erreurs de démarrage et l’arrêt manuel interrompent l’envoi en a
   }
 });
 
-test('a message without its engine says what is missing and where: Application, not Moodix AI (0.6.774)', () => {
+test('a message without its engine says what is missing and where: Application, not Axolithe (0.6.774)', () => {
   // (Relecture de l'interface, N) The LLM chosen, llama.cpp not installed: it said « Choisissez votre LLM ».
   const missing = beforeSending({ modelPath: 'F:/models/qwen.gguf', enginePath: '' });
   assert.equal(missing.tab, 'application');
   assert.match(missing.said, /llama.cpp manque/);
   assert.deepEqual(beforeSending({ modelPath: '', enginePath: '' }), {
-    said: 'Choisissez votre LLM dans Paramètres › Moodix AI avant le premier envoi.',
+    said: 'Choisissez votre LLM dans Paramètres › Axolithe avant le premier envoi.',
     tab: 'ai',
   });
   assert.equal(beforeSending({ modelPath: 'a.gguf', enginePath: 'llama-server.exe' }), null);

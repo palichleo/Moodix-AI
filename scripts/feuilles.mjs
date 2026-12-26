@@ -1,7 +1,7 @@
 /**
  * Toutes les feuilles de la page en un seul texte, dans l'ordre où le navigateur les prend : celles qu'index.html appelle,
  * et les `@import` de style/style.css, chacun dans sa couche. De quoi comparer deux états du style d'un coup, élément par
- * élément : MOODIX_CHECK_STYLES (check-ui.mjs) et `cote-a-cote.mjs ecarts`.
+ * élément : AXOLITHE_CHECK_STYLES (check-ui.mjs) et `cote-a-cote.mjs ecarts`.
  * `lire(chemin)` : le texte d'un fichier de public/ (« style/style.css »), ou sa promesse.
  */
 import { posix } from 'node:path';

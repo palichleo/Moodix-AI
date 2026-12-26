@@ -20,7 +20,7 @@ export const EFFORT_NAMES = Object.freeze({
 export const effortName = value => EFFORT_NAMES[value] ?? String(value).charAt(0).toUpperCase() + String(value).slice(1);
 // The local model reflects at one of four levels, named in English like those of a remote model. Their values are
 // what goes with a message (`thinking`): false and true are the « Off » and « On » of before, « low » and « medium »
-// give the reflection a budget of tokens (rust/crates/moodix-agent/src/reflexion.rs).
+// give the reflection a budget of tokens (rust/crates/axolithe-agent/src/reflexion.rs).
 export const THINKING_LEVELS = Object.freeze([
   [false, 'Instant'],
   ['low', 'Low'],
@@ -90,7 +90,7 @@ export function shortName(name, quant = '') {
   return whole.slice(0, end - 1).replace(/[-_. ]+$/, '') || whole;
 }
 /**
- * Les LLM de cet ordinateur, les mêmes que « Vos LLM » (Paramètres › Moodix AI) : ceux déjà choisis une fois, puis ceux
+ * Les LLM de cet ordinateur, les mêmes que « Vos LLM » (Paramètres › Axolithe) : ceux déjà choisis une fois, puis ceux
  * trouvés dans leurs dossiers (`trouve`). (23/12, Léo : un modèle neuf était dans les Paramètres, pas ici.)
  */
 const surCetOrdinateur = ({ models, detected = [], facts = {} }) =>
@@ -103,12 +103,12 @@ const surCetOrdinateur = ({ models, detected = [], facts = {} }) =>
 const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'local' || a.model === b.model);
 
 /**
- * (20/12, maquette « Moodix 2 », MdModelMenu, corrigée par Léo) The pill opens one window of glass over itself: a list
+ * (20/12, maquette « Axolithe 2 », MdModelMenu, corrigée par Léo) The pill opens one window of glass over itself: a list
  * that scrolls in its block, then a fixed block of the levels of reflection of the model in use.
  * - RÉCENTS: the five models used last, wherever they are from (the one in use first); LOCAL: the LLMs of this
  *   computer, each with its quantization; GRATUIT: the free models of OpenRouter, when it is connected; CLOUD: one
  *   line per service connected. A service opens its models in the same window (its recent ones first), an arrow back.
- * - A local LLM is chosen here as in Paramètres › Moodix AI (POST /api/models/select): another one that ran leaves
+ * - A local LLM is chosen here as in Paramètres › Axolithe (POST /api/models/select): another one that ran leaves
  *   the card, the one chosen starts with the next message. A remote model: its service and itself in one request
  *   (POST /api/remote/choice, the local model leaving the card): refused, the chat keeps the model it had.
  * - The levels at the foot, centred, without a word before them: those the model in use takes, and only those.
@@ -352,7 +352,7 @@ export function setupModelChoice({
     if (recent.length) parts.push(heading('Récents'), ...recent.map(recentLine));
     const locals = localList();
     parts.push(heading('Sur cet ordinateur'));
-    if (!locals.length) parts.push(said('Aucun LLM sur cet ordinateur : ajoutez-en un dans Paramètres › Moodix AI.'));
+    if (!locals.length) parts.push(said('Aucun LLM sur cet ordinateur : ajoutez-en un dans Paramètres › Axolithe.'));
     parts.push(...locals.map(localLine));
     if (router) {
       const read = listed.get(router.id),
@@ -373,7 +373,7 @@ export function setupModelChoice({
             onclick: () => openService(connection),
           }),
         );
-    } else if (services) parts.push(heading('Cloud'), said('Aucun service connecté : Paramètres › Moodix AI.'));
+    } else if (services) parts.push(heading('Cloud'), said('Aucun service connecté : Paramètres › Axolithe.'));
     else parts.push(heading('Cloud'), waiting('Lecture des services'));
     return parts;
   }
@@ -545,7 +545,7 @@ export function setupModelChoice({
       render();
     }
   }
-  /** A local LLM, as Paramètres › Moodix AI chooses it: another one that ran leaves the card. */
+  /** A local LLM, as Paramètres › Axolithe chooses it: another one that ran leaves the card. */
   const chooseLocal = local =>
     local &&
     working_(async () => {
@@ -709,8 +709,8 @@ export function setupModelChoice({
     // The name and the level for whoever hears it, the reason when no level goes.
     button.setAttribute('aria-label', `${modelTip}. ${after}`);
     // No tip over the menu open over the pill.
-    // Grisé pendant que Moodix répond : il dit pourquoi.
-    if (root.hidden) button.dataset.tip = button.disabled ? `${modelTip}\nIl se change quand Moodix a fini.` : `${modelTip} · ${after}`;
+    // Grisé pendant qu'Axolithe répond : il dit pourquoi.
+    if (root.hidden) button.dataset.tip = button.disabled ? `${modelTip}\nIl se change quand Axolithe a fini.` : `${modelTip} · ${after}`;
     else delete button.dataset.tip;
     if (!root.hidden && !working) draw();
   }

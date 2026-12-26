@@ -202,8 +202,8 @@ export function lire(studio) {
    * and kept meanwhile what the workflow no longer has; and what was just changed there (a policy, a
    * value) takes, for that setting only, the place of what the last take gave (« le plus récent des
    * deux »): a setting turned « Fixe » shows its value, a default its new one. The rest stays, and
-   * nothing moves when nothing changed. A work holding the Studio (a take made, a proposal of Moodix
-   * AI, a character checked) keeps the settings it has: they are its own.
+   * nothing moves when nothing changed. A work holding the Studio (a take made, a proposal of Axolithe,
+   * a character checked) keeps the settings it has: they are its own.
    */
   async function workflowsSaved() {
     const before = etat.info;

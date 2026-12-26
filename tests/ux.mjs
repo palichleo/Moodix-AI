@@ -6,7 +6,7 @@ import { setupCopy } from '../public/copy.mjs';
 import { contextBudget, setupContextMeter } from '../public/context-meter.mjs';
 import { piecesJointes } from '../public/chat/saisie/joindre.mjs';
 import { icon, node } from '../public/page/dessins.mjs';
-import { poserLeMonde } from './fixtures/moodix.mjs';
+import { poserLeMonde } from './fixtures/axolithe.mjs';
 import { poserPage } from './fixtures/page.mjs';
 function element() {
   return {
@@ -400,7 +400,7 @@ test('une image collée pendant qu’une autre se prépare est jointe après ell
 });
 
 test('déposé ou collé pendant une réponse ou un chargement, un fichier dit pourquoi il n’est pas joint', async t => {
-  for (const [retenue, attendu] of [['repond', 'Joindre attend la fin de la réponse.'], ['loadingHistory', 'Moodix finit autre chose : joignez ce fichier dans un instant.']]) {
+  for (const [retenue, attendu] of [['repond', 'Joindre attend la fin de la réponse.'], ['loadingHistory', 'Axolithe finit autre chose : joignez ce fichier dans un instant.']]) {
     const { state, addFiles, jointes, dit } = await ajoutDeFichiers(t);
     state[retenue] = true;
     await addFiles([{ name: 'une' }]);

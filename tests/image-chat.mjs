@@ -6,7 +6,7 @@ import { creationsDuFil } from '../public/chat/fil/creations.mjs';
 import { filDuChat } from '../public/chat/fil/ecrire.mjs';
 import { relecture } from '../public/chat/fil/relire.mjs';
 import { node } from '../public/page/dessins.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
 import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { creationGardee } from '../public/chat/creations/relecture.mjs';
@@ -231,7 +231,7 @@ test('(24/12) une lecture de fichiers relue : son bloc au bout de sa réponse, e
       { role: 'assistant', content: 'Je lis.', bilan: { ms: 6000 } },
       { role: 'user', content: 'Un mot à mon comptable.' },
       { role: 'assistant', content: 'Bonjour.', bilan: { ms: 4000 } },
-      { role: 'user', internal: true, suite: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' },
+      { role: 'user', internal: true, suite: true, content: '<axolithe_reading number="1">\nThe reading is over.\n</axolithe_reading>' },
       { role: 'assistant', content: 'Le total est de 12 €.', bilan: { ms: 41_000 } },
     ],
     suite = reponse => reponse.children.filter(un => !un.hidden && /message-body|lecture/.test(un.className) && (un.textContent || un.className === 'lecture')).map(un => (un.className === 'lecture' ? un.querySelector('.lecture-carres').children.length : un.textContent)),
@@ -308,7 +308,7 @@ test('(21/12) read back while its turn goes on (the page reloaded), the turn goe
   assert.equal(replies.length, 1);
 });
 
-test('« Refaire » a failed creation: at once, or asked under its frame since Moodix started again; « Modifier » asks first, in the Chat', async t => {
+test('« Refaire » a failed creation: at once, or asked under its frame since Axolithe started again; « Modifier » asks first, in the Chat', async t => {
   poserPage(t);
   for (const [bouton, reproposed, expected] of [
     ['Refaire', false, false],

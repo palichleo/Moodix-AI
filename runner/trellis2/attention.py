@@ -2,7 +2,7 @@
 # (LayerNorm32), trellis2/modules/attention/{modules,rope,full_attn}.py and trellis2/modules/sparse/attention/
 # {modules,rope,full_attn,windowed_attn}.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis2/LICENSE.
-# Changed for Moodix (2/12/2026): the attention goes through PyTorch's scaled_dot_product_attention
+# Changed for Axolithe (2/12/2026): the attention goes through PyTorch's scaled_dot_product_attention
 # (runner/trellis/sdpa.py: one call per object, or per window, the same calls as the « varlen » ones of
 # flash-attn) in place of flash-attn, flash-attn 3 and xformers; no environment variables nor backends; no
 # windowed cross-attention (unused); the frequencies of the rotary embeddings are made on the processor even when

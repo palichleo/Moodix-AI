@@ -95,7 +95,7 @@ export function avancement(studio) {
       etat.advance.done.style.width = etat.advanceAt = (known ? percent : 0) + '%';
     }
     if (line) {
-      // (0.6.540) Not over the summary of Moodix AI, said in its place while its take is made (render).
+      // (0.6.540) Not over the summary of Axolithe, said in its place while its take is made (render).
       line.hidden = Boolean(litShown()?.explain);
       line.textContent = etat.working.label || '';
       // (Its time stays beside it: the words of the step change, not the count.)
@@ -120,10 +120,10 @@ export function avancement(studio) {
       (items ?? []).filter(Boolean).map(item => ({ role, preview: item.preview })),
     ));
   }
-  /** Said to screen readers as Moodix AI sets the Studio. */
+  /** Said to screen readers as Axolithe sets the Studio. */
   function status(on) {
     const live = $('live-status');
-    if (live && on) live.textContent = 'Moodix AI règle le Studio.';
+    if (live && on) live.textContent = 'Axolithe règle le Studio.';
   }
   return { stop, elapsed, timeWork, advanceRow, progress, workingStart, status };
 }

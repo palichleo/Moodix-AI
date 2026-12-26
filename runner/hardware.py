@@ -80,8 +80,8 @@ def card_gib(run=subprocess.run, platform=sys.platform, environ=None):
 def reach_gib(run=subprocess.run, platform=sys.platform, environ=None):
     """The video memory of the largest card a creation of this computer can take, in GiB: with several cards,
     the application starts the engine on a smaller one beside the chat model and says the largest
-    (MOODIX_LARGEST_CARD); a creation that needs it is made there. Else the card of this engine."""
-    largest = str((os.environ if environ is None else environ).get('MOODIX_LARGEST_CARD', '')).strip()
+    (AXOLITHE_LARGEST_CARD); a creation that needs it is made there. Else the card of this engine."""
+    largest = str((os.environ if environ is None else environ).get('AXOLITHE_LARGEST_CARD', '')).strip()
     if not largest:
         return card_gib(run, platform, environ)
     return _gib('reach', largest, run, platform)

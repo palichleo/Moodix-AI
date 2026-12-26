@@ -11,8 +11,8 @@ export const untitled = title => title === UNTITLED || title === 'Nouveau chat';
 /** Une création du serveur (`toolJob`) est-elle finie : faite, ratée ou arrêtée ? */
 export const creationFinie = job => ['done', 'error', 'cancelled'].includes(job.state);
 
-export function registre(moodix) {
-  const { $, state } = moodix;
+export function registre(axolithe) {
+  const { $, state } = axolithe;
   /** Who holds the fields of conversation `id` now (conversationId, projectId, messages, archiveSnapshot…). */
   function holderOf(id) {
     // (21/12) Celle mise de côté parmi plusieurs (state.asides).
@@ -52,7 +52,7 @@ export function registre(moodix) {
    * Why nothing else can be made now, in the user's words, when a work goes on in another conversation
    * than the one shown (0.6.81): one creation at a time; '' otherwise.
    * A generation the page does not follow (begun before a reload) is said too.
-   * (21/12) Plus la réponse de Moodix AI dans une autre conversation : chacune a la sienne (le registre des tours), et
+   * (21/12) Plus la réponse d'Axolithe dans une autre conversation : chacune a la sienne (le registre des tours), et
    * son onglet la dit. Sa proposition qui attend dans le Studio, si : le Studio n'en tient qu'une (proposalAway).
    */
   function workHeld() {
@@ -60,11 +60,11 @@ export function registre(moodix) {
       job = state.status?.toolJob,
       // (Non-breaking spaces inside the guillemets: a line never begins with « » ».)
       named = id => `« ${titleOf(id) || UNTITLED} »`,
-      waits = id => `Moodix attend votre accord dans ${named(id)} : répondez-lui d’abord.`;
+      waits = id => `Axolithe attend votre accord dans ${named(id)} : répondez-lui d’abord.`;
     if (work && !shownHere(work.conversationId)) {
       const name = named(work.conversationId);
       if (state.studio?.proposing?.()) return waits(work.conversationId);
-      // (21/12) Une création : « Génération en cours », jamais plus « Moodix répond » (un tour n'est plus state.work).
+      // (21/12) Une création : « Génération en cours », jamais plus « Axolithe répond » (un tour n'est plus state.work).
       // (0.6.466) Between two requests of the queue of the Studio too: no take on the server for a second.
       return `Génération en cours dans ${name} : attendez sa fin.`;
     }
@@ -90,7 +90,7 @@ export function registre(moodix) {
     const id = state.studio.heldFor?.();
     return id && !shownHere(id) ? id : null;
   }
-  // (21/12) Le registre des tours : la réponse que Moodix AI écrit dans une conversation, une au plus par
+  // (21/12) Le registre des tours : la réponse qu'Axolithe écrit dans une conversation, une au plus par
   // conversation (le serveur en conduit plusieurs à la fois). Un tour n'est pas un travail de la page (state.work, une
   // création à la fois) : une conversation reçoit un message pendant qu'une autre répond. Son arrêt, son modèle attendu
   // et sa fin sont les siens (plus de state.controller, state.waitingForModel ni state.turnEnded pour lui).
@@ -120,7 +120,7 @@ export function registre(moodix) {
   function turnOf(id) {
     return (id && state.turns?.get(id)) || null;
   }
-  /** (21/12) Moodix AI répond-il dans la conversation `id` (par défaut celle montrée) ? */
+  /** (21/12) Axolithe répond-il dans la conversation `id` (par défaut celle montrée) ? */
   function answering(id = state.conversationId) {
     return Boolean(turnOf(id));
   }
@@ -136,7 +136,7 @@ export function registre(moodix) {
     return Boolean(state.status?.busy) && !state.sousAgents?.enFond();
   }
   /**
-   * (21/12) La boîte du chat de la conversation montrée attend-elle : Moodix AI y répond. Ni la réponse d'une autre
+   * (21/12) La boîte du chat de la conversation montrée attend-elle : Axolithe y répond. Ni la réponse d'une autre
    * conversation, ni une création, ici ou ailleurs : le serveur donne la carte à chacun à son tour.
    */
   function busyHere() {
@@ -167,7 +167,7 @@ export function registre(moodix) {
   function beginWork(kind, conversationId = state.conversationId, title = '') {
     const work = { kind, conversationId, title: titleOf(conversationId) || title };
     state.work = work;
-    moodix.updateControls();
+    axolithe.updateControls();
     return work;
   }
   /** It ends: the page is free for the next one. */
@@ -179,20 +179,20 @@ export function registre(moodix) {
   /** (21/12) Une création ou une réponse finie : les commandes le disent, et ce qu'un autre onglet a écrit est relu. */
   function worksOver() {
     // (21/12) Celles mises de côté dont le travail est fini quittent la page (avec l'historique).
-    moodix.pruneAsides();
-    moodix.updateControls();
+    axolithe.pruneAsides();
+    axolithe.updateControls();
     // Written by another tab while this work went on (0.6.103): its conversation read again now, and any
     // other whose save was refused meanwhile. (21/12) Encore occupée par un autre travail : relue à la fin de celui-ci.
     for (const id of [...(state.staleIds ?? [])]) {
       state.staleIds.delete(id);
-      void moodix.readAgain(id);
+      void axolithe.readAgain(id);
     }
   }
   /**
    * The take of the Chat being made in the conversation of the work (0.6.96), as its frame tells it
    * (chat/creations/): its request, its step, its fraction, its picture so far, how long it has
    * been in the making as the server counts it (`time`, 0.6.93); `running` once the generator has it,
-   * `ended` once over. The Studio of that conversation, its other view, shows it (studio/moodix/suivre.mjs, watch).
+   * `ended` once over. The Studio of that conversation, its other view, shows it (studio/axolithe/suivre.mjs, watch).
    */
   function chatTake(event) {
     // (21/12) Celle d'une réponse : dans le tour de sa conversation.
@@ -219,7 +219,7 @@ export function registre(moodix) {
   }
   /** The name a work gives its conversation (« named once, by its first message »), wherever it is. */
   function nameHere(id, title) {
-    if (shownHere(id)) return moodix.setConversationTitle(title, { unnamed: true });
+    if (shownHere(id)) return axolithe.setConversationTitle(title, { unnamed: true });
     const aside = asideOf(id);
     if (aside && untitled(aside.title)) aside.title = title;
   }
@@ -230,7 +230,7 @@ export function registre(moodix) {
     // the user came back.
     if (signal?.aborted) return Promise.reject(signal.reason || new DOMException('Annulé', 'AbortError'));
     if (state.work) state.work.waits = true;
-    moodix.updateControls();
+    axolithe.updateControls();
     return new Promise((resolve, reject) => {
       const look = setInterval(() => {
         if (!shownHere(id)) return;
@@ -245,7 +245,7 @@ export function registre(moodix) {
         clearInterval(look);
         signal?.removeEventListener?.('abort', abort);
         if (state.work) state.work.waits = false;
-        moodix.updateControls();
+        axolithe.updateControls();
       }
       signal?.addEventListener?.('abort', abort, { once: true });
     });

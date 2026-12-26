@@ -79,7 +79,7 @@ export function ligneDeLlama({ $, api, lire, dire, mot, marquer, installee, tenu
     try {
       const lues = await (await api('llama/news')).json(),
         { moteur } = lire(),
-        // Celle que Moodix a installée, ou celle que dit son `--version` ; une qui ne la dit pas (celle d'Ollama) n'est pas comparée.
+        // Celle qu'Axolithe a installée, ou celle que dit son `--version` ; une qui ne la dit pas (celle d'Ollama) n'est pas comparée.
         installed = moteur?.version || lues.installed || '',
         missing = moteur ? moteur.state === 'missing' : !lues.engine;
       nouvelles = { ...lues, installed, missing, newer: numeroDe(lues.stable?.tag) > numeroDe(installed) && numeroDe(installed) > 0 };
@@ -134,7 +134,7 @@ export function ligneDeLlama({ $, api, lire, dire, mot, marquer, installee, tenu
     }
   }
 
-  /** Le bouton de la ligne prend `tag` ('' : la stable) ; `notre` : un llama.cpp de Moodix sert déjà. */
+  /** Le bouton de la ligne prend `tag` ('' : la stable) ; `notre` : un llama.cpp d'Axolithe sert déjà. */
   function proposer(tag, notre, bulle = tag) {
     const go = bouton();
     go.textContent = notre ? 'Mettre à jour' : 'Installer';
@@ -178,7 +178,7 @@ export function ligneDeLlama({ $, api, lire, dire, mot, marquer, installee, tenu
           );
           return await installee(result.enginePath);
         } else if (!EN_COURS.includes(travail.state)) {
-          // Moodix a redémarré pendant l'installation : elle s'est arrêtée là, le bouton la reprend.
+          // Axolithe a redémarré pendant l'installation : elle s'est arrêtée là, le bouton la reprend.
           note('');
           return void montrer();
         } else note(travail.step || 'Installation…');

@@ -93,7 +93,7 @@ export function forme(studio) {
     return { ratio: format?.ratio ?? 1, label: format?.id ?? '' };
   }
   /**
-   * What will be made, at the top left of the screen (moodix-design.md 25, 7 bis 13): its format
+   * What will be made, at the top left of the screen (axolithe-design.md 25, 7 bis 13): its format
    * and its length, « 16:9 - 05.17 S »; an image, its format; a sound, its length. Whether it is
    * a draft or a final is said in the details of the creation (a click in the Sortie).
    */
@@ -122,7 +122,7 @@ export function forme(studio) {
    * (0.6.200) The words of the empty screen, in place: a key does not draw the Studio again. Where the take
    * comes only while nothing is begun: no prompt, nothing in a case, no clip continued, no reason said under
    * « Générer », never over the wave of a sound. How to begin with it in a project without takes only, and
-   * not while Moodix AI sets the Studio nor while its proposal waits (0.6.101).
+   * not while Axolithe sets the Studio nor while its proposal waits (0.6.101).
    */
   function sayBlank() {
     if (!etat.blankLines) return;
@@ -165,7 +165,7 @@ export function forme(studio) {
     // (0.6.261) The column of the actions unfolded (112 px) where the stage has no room at its right (a frame in 16:9
     // at 1280 × 720 or 1440 × 900: cut by 41 px, « Agra », « Ani »): drawn over the frame by what lacks.
     over?.style.setProperty?.('--rail-shift', studio.railShift(frame, size) + 'px');
-    // (Ce que Moodix propose se dit au bas du cadre, dedans : scene.css.)
+    // (Ce qu'Axolithe propose se dit au bas du cadre, dedans : scene.css.)
     frame.closest?.('.studio-screen')?.style.setProperty?.('--cadre', size.height + 'px');
     etat.drawn = size;
     readout();

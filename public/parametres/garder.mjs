@@ -1,11 +1,11 @@
 /**
  * Les Paramètres s'enregistrent seuls (settings-autosave.mjs) : leurs parties, un refus dit, le champ en main gardé en partant.
  */
-export function reglagesGardes(moodix) {
+export function reglagesGardes(axolithe) {
   const {
     $, state, api, notice, activeModel, keepLLMMemory, llmChoiceChanged, modelEditorDirty, showKeptLLM, llmRefused,
     saveLLMMemory, showKeptLLMMemory,
-  } = moodix;
+  } = axolithe;
   /**
    * (0.6.800) One part of what POST /api/settings keeps (`config`, `instructions`, `generation`, `llms`): the server
    * leaves the rest as it is. What it keeps now is what the page holds.
@@ -16,12 +16,12 @@ export function reglagesGardes(moodix) {
     state.generation = saved.generation;
     if (typeof saved.instructions === 'string') state.globalInstructions = saved.instructions;
     state.modelName = activeModel()?.name || state.modelName || '';
-    moodix.contextMeter.schedule();
+    axolithe.contextMeter.schedule();
     return saved;
   }
   /** The part `name` of the settings kept now (settings-autosave.mjs). Before they are read, nothing is in hand. */
   function keepSetting(name) {
-    return state.settingsReady ? moodix.settingsAutosave.schedule(name) : Promise.resolve(false);
+    return state.settingsReady ? axolithe.settingsAutosave.schedule(name) : Promise.resolve(false);
   }
   /**
    * A setting refused (out of its bounds, a path that is none, the server busy): said in the notice of the settings,
@@ -36,14 +36,14 @@ export function reglagesGardes(moodix) {
   }
   /** The field in hand, kept: no `change` comes from a field that goes with its window. */
   function keepFieldInHand() {
-    const name = moodix.settingsFields.focused();
+    const name = axolithe.settingsFields.focused();
     if (name === 'llm-memory') keepLLMMemory();
     else if (name) void keepSetting(name);
   }
-  /** What the settings hold in hand, kept, then what waited to be: before a restart, an update, Moodix closed. */
+  /** What the settings hold in hand, kept, then what waited to be: before a restart, an update, Axolithe closed. */
   function settingsKept() {
     if ($('settings').open) keepFieldInHand();
-    return moodix.settingsAutosave.flush();
+    return axolithe.settingsAutosave.flush();
   }
   /**
    * (0.6.800) What the settings keep, part by part (settings-autosave.mjs), each by the route that kept it at
@@ -51,7 +51,7 @@ export function reglagesGardes(moodix) {
    * running), and the page greys it before (updateControls): refused all the same, a part goes back to what is kept.
    */
   function partiesDesParametres() {
-    moodix.settingsAutosave.part('instructions', {
+    axolithe.settingsAutosave.part('instructions', {
       dirty: () => $('global-instructions').value !== (state.globalInstructions || ''),
       async save() {
         const sent = $('global-instructions').value;
@@ -63,7 +63,7 @@ export function reglagesGardes(moodix) {
         $('global-instructions').value = state.globalInstructions || '';
       },
     });
-    moodix.settingsAutosave.part('engine', {
+    axolithe.settingsAutosave.part('engine', {
       dirty: () => $('engine-path').value.trim() !== (state.config.enginePath || ''),
       async save() {
         const sent = $('engine-path').value;
@@ -75,53 +75,53 @@ export function reglagesGardes(moodix) {
         $('engine-path').value = state.config.enginePath || '';
       },
     });
-    moodix.settingsAutosave.part('generation', {
-      dirty: () => JSON.stringify(moodix.workflowsUI.values()) !== state.generationKept,
+    axolithe.settingsAutosave.part('generation', {
+      dirty: () => JSON.stringify(axolithe.workflowsUI.values()) !== state.generationKept,
       async save() {
-        const sent = JSON.stringify(moodix.workflowsUI.values()),
+        const sent = JSON.stringify(axolithe.workflowsUI.values()),
           before = JSON.parse(state.generationKept || '{}'),
           // Ce qui a changé ici, seul : un dossier changé dans une autre fenêtre reste ce qu'il y est devenu.
           changed = Object.entries(JSON.parse(sent)).filter(([key, value]) => before[key] !== value),
           saved = await keepSettings({ generation: Object.fromEntries(changed) });
         state.generationKept = sent;
         // Its fields as the server keeps them (a path without its quotes), unless one changed meanwhile.
-        if (!$('settings').open || JSON.stringify(moodix.workflowsUI.values()) !== sent) return;
-        moodix.workflowsUI.saved(saved);
-        state.generationKept = JSON.stringify(moodix.workflowsUI.values());
+        if (!$('settings').open || JSON.stringify(axolithe.workflowsUI.values()) !== sent) return;
+        axolithe.workflowsUI.saved(saved);
+        state.generationKept = JSON.stringify(axolithe.workflowsUI.values());
       },
       revert() {
-        moodix.workflowsUI.saved({ generation: state.generation });
-        state.generationKept = JSON.stringify(moodix.workflowsUI.values());
+        axolithe.workflowsUI.saved({ generation: state.generation });
+        state.generationKept = JSON.stringify(axolithe.workflowsUI.values());
       },
     });
-    moodix.settingsAutosave.part('llm', {
+    axolithe.settingsAutosave.part('llm', {
       dirty: () => llmChoiceChanged() || modelEditorDirty(),
-      save: moodix.saveLLM,
+      save: axolithe.saveLLM,
       revert: showKeptLLM,
       say: llmRefused,
     });
-    moodix.settingsAutosave.part('llm-memory', {
+    axolithe.settingsAutosave.part('llm-memory', {
       dirty: () => Object.keys(state.llmDrafts || {}).length > 0,
       save: saveLLMMemory,
       revert: showKeptLLMMemory,
     });
     // The room and the watermark (Interface, Génération), with the other preferences.
-    moodix.settingsAutosave.part('room', {
-      dirty: () => moodix.interfaceUI.dirty(),
-      save: () => moodix.interfaceUI.save(),
-      revert: () => moodix.interfaceUI.revert(),
+    axolithe.settingsAutosave.part('room', {
+      dirty: () => axolithe.interfaceUI.dirty(),
+      save: () => axolithe.interfaceUI.save(),
+      revert: () => axolithe.interfaceUI.revert(),
     });
     // (0.6.452) The language and the words of the dictation; its microphone, in this browser.
-    moodix.settingsAutosave.part('dictation', {
-      dirty: () => moodix.dictationUI.dirty(),
-      save: () => moodix.dictationUI.save(),
-      revert: () => moodix.dictationUI.revert(),
+    axolithe.settingsAutosave.part('dictation', {
+      dirty: () => axolithe.dictationUI.dirty(),
+      save: () => axolithe.dictationUI.save(),
+      revert: () => axolithe.dictationUI.revert(),
     });
     // Where each engine runs (Application › Cartes graphiques), with the other preferences: kept during a creation too.
-    moodix.settingsAutosave.part('gpus', {
-      dirty: () => moodix.graphicsUI.dirty(),
-      save: () => moodix.graphicsUI.save(),
-      revert: () => moodix.graphicsUI.revert(),
+    axolithe.settingsAutosave.part('gpus', {
+      dirty: () => axolithe.graphicsUI.dirty(),
+      save: () => axolithe.graphicsUI.save(),
+      revert: () => axolithe.graphicsUI.revert(),
     });
   }
   return { keepSettings, keepSetting, settingsRefused, keepFieldInHand, settingsKept, partiesDesParametres };

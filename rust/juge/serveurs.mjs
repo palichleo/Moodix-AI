@@ -88,24 +88,24 @@ export function demander(url, { methode = 'GET', chemin = '/', entetes = {}, cor
 }
 
 /** Les seuls fournisseurs accessibles sont les doublures locales. */
-export async function demarrer(dossiers, { depot, moodix, fournisseurs }) {
+export async function demarrer(dossiers, { depot, axolithe, fournisseurs }) {
   // Un dossier préparé : le nouveau serveur part de sa reprise, comme au premier lancement chez l'utilisateur.
   let donnees = dossiers.donnees;
   if (dossiers.preparation !== 'vide') {
-    const repris = spawnSync(moodix, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], {
+    const repris = spawnSync(axolithe, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], {
       encoding: 'utf8',
-      env: { ...process.env, MOODIX_CONFIGURATION: dossiers.racine, MOODIX_COFFRE: 'memoire' },
+      env: { ...process.env, AXOLITHE_CONFIGURATION: dossiers.racine, AXOLITHE_COFFRE: 'memoire' },
     });
     if (repris.status !== 0) throw new Error(`la reprise a échoué :\n${repris.stderr}`);
     donnees = dossiers.nouvelles;
   }
   const processus = spawn(
-    moodix,
+    axolithe,
     ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
     {
       cwd: depot,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, RUST_LOG: 'warn', MOODIX_CONFIGURATION: dossiers.racine, MOODIX_COFFRE: 'memoire', MOODIX_FOURNISSEURS: fournisseurs },
+      env: { ...process.env, RUST_LOG: 'warn', AXOLITHE_CONFIGURATION: dossiers.racine, AXOLITHE_COFFRE: 'memoire', AXOLITHE_FOURNISSEURS: fournisseurs },
     },
   );
   const url = await adresseDans(processus, [processus.stdout, processus.stderr]);
@@ -136,7 +136,7 @@ export async function demarrer(dossiers, { depot, moodix, fournisseurs }) {
 }
 
 const NAVIGATEURS = [
-  process.env.MOODIX_BROWSER,
+  process.env.AXOLITHE_BROWSER,
   'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',

@@ -9,7 +9,7 @@
  * second one while it writes. A save asked twice before it runs is made once (the second finds nothing to save).
  *
  * A save that fails is said (`say`: the notice of the settings) and its part goes back to what is kept: what the page
- * shows is always what Moodix holds. Nothing is said of a save that went well; `kept` is told it (what the status of the
+ * shows is always what Axolithe holds. Nothing is said of a save that went well; `kept` is told it (what the status of the
  * server still says, hidden by `started`, comes back then).
  */
 export function setupSettingsAutosave({ say = () => {}, started = () => {}, kept = () => {} } = {}) {

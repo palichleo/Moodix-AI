@@ -1,13 +1,13 @@
 [package]
-name = "moodix-livrer"
-description = "Outil du dépôt : fait le programme livré (moodix, la fenêtre et le serveur), vérifie qu'il ne garde aucun chemin de ce poste, et écrit la liste de ses bibliothèques et de leurs licences."
+name = "axolithe-livrer"
+description = "Outil du dépôt : fait le programme livré (axolithe, la fenêtre et le serveur), vérifie qu'il ne garde aucun chemin de ce poste, et écrit la liste de ses bibliothèques et de leurs licences."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "moodix-livrer"
+name = "axolithe-livrer"
 path = "src/main.rs"
 
 [lints]

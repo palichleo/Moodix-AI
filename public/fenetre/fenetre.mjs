@@ -2,11 +2,12 @@
  * La barre de la fenêtre commande la fenêtre : son vide la déplace (un double-clic l'agrandit ou la rend), Réduire,
  * Agrandir ou Restaurer, Fermer.
  *
- * Seulement dans la fenêtre de Moodix (`html[data-fenetre]`, posé par rust/crates/moodix-app/src/fenetre/cadre.js) :
+ * Seulement dans la fenêtre d'Axolithe (`html[data-fenetre]`, posé par rust/crates/axolithe-app/src/fenetre/cadre.js) :
  * la page y monte jusqu'en haut de la fenêtre et a cinq droits sur elle, et rien d'autre (mod.rs, droits_de_la_page).
  * Les trois boutons sont ceux de la barre du démarrage (dist/bar.html), au même dessin et à la même place : au relais,
  * rien ne change.
  */
+import { donner } from '../ancien-nom.mjs';
 
 /** Son vide : ni un bouton, ni les onglets, ni ce qui est ouvert. */
 const dansLeVide = cible => !cible?.closest?.('button, a, input, textarea, select, [role="tab"], [data-no-drag], [popover]');
@@ -56,7 +57,7 @@ export function setupWindowBar({
   etat();
   fenetre
     .isMaximized?.()
-    .then(grande => win.moodixCadre?.(grande))
+    .then(grande => win.axolitheCadre?.(grande))
     .catch(() => {});
   doc.getElementById('window-minimize').onclick = () => fenetre.minimize();
   agrandir.onclick = () => fenetre.toggleMaximize();
@@ -69,13 +70,13 @@ export function setupWindowBar({
   };
   doc.getElementById('window-close').onclick = fermer;
   // La croix, Alt+F4 et la barre des tâches font la même demande au système ; un programme ou un agent travaille encore, la
-  // fenêtre demande ici où en est la question (rust/crates/moodix-app/src/fenetre/fermeture.rs), et veut un mot tout de suite.
-  win.moodixFermeture = () => {
+  // fenêtre demande ici où en est la question (rust/crates/axolithe-app/src/fenetre/fermeture.rs), et veut un mot tout de suite.
+  donner(win, 'axolitheFermeture', () => {
     if (maintenant() - acceptee < ACCEPTEE) return 'acceptee';
     if (questionOuverte()) return 'ouverte';
     void fermer();
     return 'posee';
-  };
+  });
   function unefoisTiree(depart) {
     const suivre = event => {
         if (Math.hypot(event.clientX - depart.clientX, event.clientY - depart.clientY) < TIREE) return;

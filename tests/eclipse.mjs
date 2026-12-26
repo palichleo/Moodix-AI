@@ -8,7 +8,7 @@ import { registerHooks } from 'node:module';
 // Les adresses de la page de l'installateur (« /vivant/… ») sont celles de public/.
 const PUBLIC = new URL('../public/', import.meta.url);
 registerHooks?.({ resolve: (nom, contexte, suite) => suite(nom.startsWith('/') && !nom.startsWith('//') ? new URL(nom.slice(1), PUBLIC).href : nom, contexte) });
-const { ALLURES, finesse, juger, poserCouronne } = await import('../rust/crates/moodix-setup/interface/couronne.mjs');
+const { ALLURES, finesse, juger, poserCouronne } = await import('../rust/crates/axolithe-setup/interface/couronne.mjs');
 
 const vivre = (e, secondes, dt = 1 / 60) => {
   for (let t = 0; t < secondes; t += dt) pas(e, dt);

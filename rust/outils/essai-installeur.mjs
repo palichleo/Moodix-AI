@@ -1,14 +1,14 @@
 // Conduit le vrai installeur sans le montrer (compilation de mise au point, Windows) :
 //
-//   node rust/outils/essai-installeur.mjs etats --programme <installer-moodix.exe> --captures <dossier> [nom…]
+//   node rust/outils/essai-installeur.mjs etats --programme <installer-axolithe.exe> --captures <dossier> [nom…]
 //   node rust/outils/essai-installeur.mjs ouverture --programme <…> [--fois 7]
 //   node rust/outils/essai-installeur.mjs gestes --programme <…>
-//   node rust/outils/essai-installeur.mjs parcours --programme <…> --paquet <moodix-….zip> [--captures <dossier>]
+//   node rust/outils/essai-installeur.mjs parcours --programme <…> --paquet <axolithe-….zip> [--captures <dossier>]
 //
 // « etats » : chaque écran, mis dans son état par les messages que la fenêtre enverrait (rien ne s'installe), et son
 // image. « ouverture » : le temps entre le lancement et la page dessinée. « gestes » : la souris, le clavier, les bulles et
 // ce qu'une avancée touche (essai-installeur-gestes.mjs). « parcours » : installer, couper, reprendre,
-// réparer, mettre à jour par-dessus un vrai Moodix ouvert, désinstaller, réinstaller, pour de vrai (sans les
+// réparer, mettre à jour par-dessus un vrai Axolithe ouvert, désinstaller, réinstaller, pour de vrai (sans les
 // téléchargements), bouton par bouton (essai-installeur-parcours.mjs). La fenêtre est voilée, à sa vraie place ; tout
 // s'écrit sous une racine d'essai, effacée ensuite.
 import { spawn } from 'node:child_process';
@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ETATS } from '../crates/moodix-setup/interface/etats-essai.mjs';
+import { ETATS } from '../crates/axolithe-setup/interface/etats-essai.mjs';
 
 const attendre = ms => new Promise(suite => setTimeout(suite, ms));
 const portLibre = () =>
@@ -37,8 +37,8 @@ export async function lancer(programme, { racine, arguments: plus = [], env = {}
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      MOODIX_INSTALLEUR_VOILE: '1',
-      MOODIX_COFFRE: 'memoire',
+      AXOLITHE_INSTALLEUR_VOILE: '1',
+      AXOLITHE_COFFRE: 'memoire',
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} ${navigateur}`.trim(),
       ...env,
     },
@@ -183,7 +183,7 @@ async function commander() {
   const programme = option('--programme'),
     captures = option('--captures'),
     fois = Number(option('--fois') ?? 7);
-  if (!programme) throw new Error('--programme <installer-moodix.exe> (compilation de mise au point)');
+  if (!programme) throw new Error('--programme <installer-axolithe.exe> (compilation de mise au point)');
   if (quoi === 'etats') process.exitCode = (await etats(programme, captures ?? 'captures', suite)) ? 1 : 0;
   else if (quoi === 'ouverture') await ouverture(programme, fois);
   else if (quoi === 'gestes') await (await import('./essai-installeur-gestes.mjs')).gestes(programme);

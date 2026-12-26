@@ -681,7 +681,7 @@
     "license": {
       "name": "Apache-2.0",
       "url": "https://spdx.org/licenses/Apache-2.0.html",
-      "limits": "Fichier de Comfy-Org (Apache-2.0), repaquetage de Wan 2.2 Fun Camera (alibaba-pai/Wan2.2-Fun-A14B-Control-Camera, Apache-2.0) ; il est converti sur cet ordinateur dans le format du moteur de Moodix."
+      "limits": "Fichier de Comfy-Org (Apache-2.0), repaquetage de Wan 2.2 Fun Camera (alibaba-pai/Wan2.2-Fun-A14B-Control-Camera, Apache-2.0) ; il est converti sur cet ordinateur dans le format du moteur d’Axolithe."
     }
   },
   "wan2.2_fun_camera_low_noise_14B_int8_convrot.safetensors": {
@@ -694,7 +694,7 @@
     "license": {
       "name": "Apache-2.0",
       "url": "https://spdx.org/licenses/Apache-2.0.html",
-      "limits": "Fichier de Comfy-Org (Apache-2.0), repaquetage de Wan 2.2 Fun Camera (alibaba-pai/Wan2.2-Fun-A14B-Control-Camera, Apache-2.0) ; il est converti sur cet ordinateur dans le format du moteur de Moodix."
+      "limits": "Fichier de Comfy-Org (Apache-2.0), repaquetage de Wan 2.2 Fun Camera (alibaba-pai/Wan2.2-Fun-A14B-Control-Camera, Apache-2.0) ; il est converti sur cet ordinateur dans le format du moteur d’Axolithe."
     }
   },
   "wan2.2_i2v_high_int8_convrot.safetensors": {

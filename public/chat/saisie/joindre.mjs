@@ -22,8 +22,8 @@ export function userContent(text, images) {
     : text;
 }
 
-export function piecesJointes(moodix) {
-  const { $, state, node, icon, api, notice, prepareImages, updateControls, busyHere } = moodix;
+export function piecesJointes(axolithe) {
+  const { $, state, node, icon, api, notice, prepareImages, updateControls, busyHere } = axolithe;
   const colles = suiviDesColles();
   /** « Retirer » : la pièce `index` de `state[liste]` quitte le message, son « #ref » aussi. Elle reste dans le projet. */
   function retirer(nom, liste, index, reference) {
@@ -53,7 +53,7 @@ export function piecesJointes(moodix) {
     });
     state.videos.forEach((video, index) => {
       const box = node('div', 'attachment is-video'),
-        resource = moodix.assetsUI.resource(video.id);
+        resource = axolithe.assetsUI.resource(video.id);
       box.title = `${video.label} · ${video.name}`;
       if (resource?.previewUrl) {
         const preview = node('img');
@@ -72,7 +72,7 @@ export function piecesJointes(moodix) {
       written = withReference(box.value, label, start ?? box.selectionStart ?? box.value.length, box.selectionEnd ?? undefined);
     taper(box, written.text, written.caret);
     // Écrit comme au clavier, il rouvrait la liste des références sous le « #ref » qu'elle vient d'écrire.
-    moodix.referencePicker.close();
+    axolithe.referencePicker.close();
     updateControls();
   }
   /** « #ref3 » taken out of the message with its attachment. */
@@ -95,8 +95,8 @@ export function piecesJointes(moodix) {
     // Retenu, il le dit, comme le bouton « + » : déposé ou collé, le fichier disparaissait sans un mot.
     if (busyHere() && !state.studio?.proposing?.()) return notice('Joindre attend la fin de la réponse.');
     if (state.projectWorking || state.preparing || state.loadingHistory)
-      return notice('Moodix finit autre chose : joignez ce fichier dans un instant.');
-    // (0.6.551) Joined while a proposal of Moodix waits in the Studio: it is for the message that answers it.
+      return notice('Axolithe finit autre chose : joignez ce fichier dans un instant.');
+    // (0.6.551) Joined while a proposal of Axolithe waits in the Studio: it is for the message that answers it.
     if (files.filter(file => !isVideo(file)).length + state.images.length > 64)
       return notice('Vous pouvez joindre 64 images au maximum par message.');
     state.preparing = true;
@@ -107,7 +107,7 @@ export function piecesJointes(moodix) {
     notice('');
     try {
       for (const file of files) {
-        const [reference] = await moodix.assetsUI.importFiles([file], { project });
+        const [reference] = await axolithe.assetsUI.importFiles([file], { project });
         if (!reference) continue;
         // Already joined to this message (the same file again, the same reference): nothing more.
         if (
@@ -120,7 +120,7 @@ export function piecesJointes(moodix) {
         if (isVideo(file)) state.videos.push({ id: reference.id, label: reference.label, name: reference.name });
         else images.push({ file, reference });
       }
-      if (images.length && moodix.seesImages()) {
+      if (images.length && axolithe.seesImages()) {
         const before = state.images.filter(image => !image.file);
         // (0.6.292) The images the history already keeps (a message taken back by « Modifier », a conversation
         // opened again) stay as they are, their file with them. Prepared again with the others, one whose copy was

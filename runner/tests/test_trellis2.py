@@ -1,7 +1,7 @@
 """TRELLIS.2 in the engine (0.6.577): what replaces FlexGEMM, flash-attn and O-Voxel (the submanifold convolution,
 the attention of the voxels, the mesh of a flexible dual grid, the trilinear reading of the colours), the sampler,
 the networks built small, and DINOv3, all on the processor (no card). The files of TRELLIS.2-4B and of DINOv3 are
-read when they are where Moodix keeps them (their keys and shapes only), and DINOv3 is compared with transformers'
+read when they are where Axolithe keeps them (their keys and shapes only), and DINOv3 is compared with transformers'
 when both are there."""
 
 import json
@@ -17,7 +17,7 @@ import torch.nn.functional as F
 from runner.trellis2 import attention, dinov3, mesh, models, pipeline, samplers
 from runner.trellis2 import sparse as sp
 
-# Where Moodix keeps the weights on the machine they were taken on (the tests that read them are skipped elsewhere).
+# Where Axolithe keeps the weights on the machine they were taken on (the tests that read them are skipped elsewhere).
 MODELS = Path(r'F:\Programmation\local-UI\models\3d')
 TRELLIS2 = MODELS / 'TRELLIS.2-4B'
 DINOV3 = MODELS / 'dinov3-vitl16-pretrain-lvd1689m'
@@ -609,7 +609,7 @@ class PipelineTests(unittest.TestCase):
 
 
 class WeightsTests(unittest.TestCase):
-    @unittest.skipUnless((TRELLIS2 / 'pipeline.json').is_file(), 'TRELLIS.2-4B is not where Moodix keeps it')
+    @unittest.skipUnless((TRELLIS2 / 'pipeline.json').is_file(), 'TRELLIS.2-4B is not where Axolithe keeps it')
     def test_each_network_of_trellis2_reads_exactly_the_tensors_of_its_file(self):
         names = json.loads((TRELLIS2 / 'pipeline.json').read_text(encoding='utf-8'))['args']['models']
         for name, place in names.items():
@@ -621,14 +621,14 @@ class WeightsTests(unittest.TestCase):
                                       HeaderStore(base.with_name(base.name + '.safetensors')), 'meta')
                 self.assertGreater(sum(p.numel() for p in network.parameters()), 4 * 10**8)
 
-    @unittest.skipUnless((DINOV3 / 'model.safetensors').is_file(), 'DINOv3 is not where Moodix keeps it')
+    @unittest.skipUnless((DINOV3 / 'model.safetensors').is_file(), 'DINOv3 is not where Axolithe keeps it')
     def test_dinov3_reads_exactly_the_tensors_of_its_file_but_those_it_does_not_use(self):
         network = dinov3.load(DINOV3 / 'config.json', HeaderStore(DINOV3 / 'model.safetensors'), 'meta')
         self.assertEqual(len(network.layer), 24)
         self.assertEqual(len(network.state_dict()) + len(dinov3.UNUSED), len(HeaderStore(DINOV3 / 'model.safetensors')
                                                                              .keys()))
 
-    @unittest.skipUnless((DINOV3 / 'model.safetensors').is_file(), 'DINOv3 is not where Moodix keeps it')
+    @unittest.skipUnless((DINOV3 / 'model.safetensors').is_file(), 'DINOv3 is not where Axolithe keeps it')
     def test_dinov3_gives_the_features_of_transformers(self):
         try:
             from transformers import DINOv3ViTModel

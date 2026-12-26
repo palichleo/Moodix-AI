@@ -2,13 +2,13 @@
 # trellis2_image_to_3d.py, trellis2/modules/image_feature_extractor.py (DinoV3FeatureExtractor.__call__) and
 # trellis2/representations/mesh/base.py (MeshWithVoxel.query_attrs).
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis2/LICENSE.
-# Changed for Moodix (2/12/2026): the steps of Trellis2ImageTo3DPipeline.run as functions given their networks
+# Changed for Axolithe (2/12/2026): the steps of Trellis2ImageTo3DPipeline.run as functions given their networks
 # (each network is loaded for its step and let go after it: runner/pipelines/trellis2.py); the background is cut
 # beforehand (runner/objects/cutout.py: no BiRefNet here); the noise comes from a generator of its own on the
 # processor, seeded as torch.manual_seed seeded TRELLIS.2's (the same numbers); no torchvision; one object; the
 # cascade's decoder that makes the voxels finer is a step of its own (finer_coords) between its two samplings;
 # the mesh is returned as the decoder gives it (runner/objects/holes.py closes its holes, as TRELLIS.2 did with
-# CuMesh) and the colours as a volume of voxels read by `attributes_at` (no MeshWithVoxel). (Moodix) Several views
+# CuMesh) and the colours as a volume of voxels read by `attributes_at` (no MeshWithVoxel). (Axolithe) Several views
 # of the same object: a row of conditions each, the sampler averaging their predictions (TRELLIS.2 reads one).
 """The steps of TRELLIS.2 from an image without background to a mesh and its volume of colours."""
 

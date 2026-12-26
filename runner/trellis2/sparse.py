@@ -2,7 +2,7 @@
 # {basic,linear}.py, trellis2/modules/sparse/conv/conv_flex_gemm.py and trellis2/modules/sparse/spatial/
 # spatial2channel.py (SparseChannel2Spatial).
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis2/LICENSE.
-# Changed for Moodix (2/12/2026): one sparse tensor that holds its features and coordinates itself (no spconv,
+# Changed for Axolithe (2/12/2026): one sparse tensor that holds its features and coordinates itself (no spconv,
 # torchsparse nor FlexGEMM data behind it, no VarLenTensor apart: only the encoders used it); what inference reads
 # of it is kept (the layout of the objects, the spatial cache by scale shared by `replace`, the element-wise
 # operations where a dense operand gives one value per object, the concatenation along the channels). The

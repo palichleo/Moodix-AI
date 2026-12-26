@@ -2,7 +2,7 @@
 # trellis/modules/spatial.py, trellis/modules/utils.py, trellis/modules/attention/{full_attn,modules}.py and
 # trellis/modules/transformer/{blocks,modulated}.py.
 # Copyright (c) Microsoft Corporation. MIT License: see runner/trellis/LICENSE.
-# Changed for Moodix: the attention goes through runner.trellis.sdpa (no xformers, no flash-attn, no backend read
+# Changed for Axolithe: the attention goes through runner.trellis.sdpa (no xformers, no flash-attn, no backend read
 # from the environment); only what the image-to-3D pipeline of TRELLIS uses is kept (no rotary positions, no
 # windowed dense attention, no checkpointing, no plain transformer blocks); the files are put together.
 """The dense modules of TRELLIS: normalisations, patches, attention and the modulated transformer block of the
@@ -194,7 +194,7 @@ class AbsolutePositionEmbedder(nn.Module):
         self.channels = channels
         self.in_channels = in_channels
         self.freq_dim = channels // in_channels // 2
-        # (Moodix: on the processor in so many words, the network being made on the meta device: runner.trellis.models)
+        # (Axolithe: on the processor in so many words, the network being made on the meta device: runner.trellis.models)
         self.freqs = torch.arange(self.freq_dim, dtype=torch.float32, device='cpu') / self.freq_dim
         self.freqs = 1.0 / (10000**self.freqs)
 

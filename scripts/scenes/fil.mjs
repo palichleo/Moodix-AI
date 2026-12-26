@@ -1,4 +1,4 @@
-/** Étape 3, le fil du Chat : ce que Moodix fait pendant une réponse, sa trace, son plan, ses sous-agents, sa réponse finie. */
+/** Étape 3, le fil du Chat : ce qu'Axolithe fait pendant une réponse, sa trace, son plan, ses sous-agents, sa réponse finie. */
 import { conversation as garder, recharger } from './chat.mjs';
 
 export const TOUR = 'essai',

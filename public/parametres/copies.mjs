@@ -1,5 +1,5 @@
 /**
- * Les anciennes copies de modèles (`<données>/model-cache`) : Moodix n'en fait plus et ne les ouvre plus. Une ligne de
+ * Les anciennes copies de modèles (`<données>/model-cache`) : Axolithe n'en fait plus et ne les ouvre plus. Une ligne de
  * Paramètres › Application dit la place qu'elles prennent ; elles ne sont effacées que sur un clic confirmé. Sans
  * copie, pas de ligne.
  */

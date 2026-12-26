@@ -5,16 +5,16 @@ import { thinkingLevel } from '../../model-choice.mjs';
 import { texteDe as texteEnAttente } from '../attente.mjs';
 import { textesColles } from './colles.mjs';
 
-export function messagesQuiAttendent(moodix) {
+export function messagesQuiAttendent(axolithe) {
   const {
     $, state, api, notice, tourVivant, turnOf, updateControls, holderOf, remettreDansLaSaisie, answering, shownHere,
     readAgain, asideOf, userMessage, messagesOf,
-  } = moodix;
-  /** (21/12) Un message peut-il attendre au serveur ? Moodix AI répond ici (le serveur conduit), rien n'est proposé. */
+  } = axolithe;
+  /** (21/12) Un message peut-il attendre au serveur ? Axolithe répond ici (le serveur conduit), rien n'est proposé. */
   function peutAttendre() {
     return Boolean(reponseQuiPrend() && $('prompt').value.trim());
   }
-  /** Moodix AI répond ici et prend un message de plus, écrit ou dicté (ses mots pas encore là). */
+  /** Axolithe répond ici et prend un message de plus, écrit ou dicté (ses mots pas encore là). */
   function reponseQuiPrend() {
     const ici = state.conversationId;
     return Boolean(
@@ -33,12 +33,12 @@ export function messagesQuiAttendent(moodix) {
   async function repondreEnMots(question) {
     const text = $('prompt').value.trim(),
       sousAgent = state.vueSousAgent?.ouverte(),
-      pourMoodix = !sousAgent && state.demandes.enCours()?.demande.fond;
+      pourAxolithe = !sousAgent && state.demandes.enCours()?.demande.fond;
     if (!text) return;
     question.occuper(true);
     // (La vue d'un sous-agent ouverte : ils sont pour lui. Refusés, ils sont encore dans la saisie.)
     const partis = sousAgent ? (await state.vueSousAgent.envoyer(text), $('prompt').value.trim() !== text) : (await mettreEnAttente()) === true;
-    if (partis && !pourMoodix) question.enMots();
+    if (partis && !pourAxolithe) question.enMots();
     else question.occuper(false);
   }
   /** (21/12) Le message de la saisie mis en attente au serveur : sa pastille au-dessus de la saisie, la saisie vidée. Vrai : il y attend. */
@@ -48,7 +48,7 @@ export function messagesQuiAttendent(moodix) {
       film = state.view !== 'studio',
       instructions = state.conversationInstructions ?? '',
       text = $('prompt').value.trim(),
-      colle = moodix.colles?.prendre($('prompt').value, text) ?? [],
+      colle = axolithe.colles?.prendre($('prompt').value, text) ?? [],
       message = { role: 'user', content: text, ...(colle.length ? { colle } : {}) },
       remettre = () => remettreDansLaSaisie(talkId, { text, colles: textesColles(text, colle) });
     // Vidée tout de suite : « Entrée » une deuxième fois n'envoie rien de plus.
@@ -96,7 +96,7 @@ export function messagesQuiAttendent(moodix) {
     // (Le serveur se dit libre juste après elle. Retenu plus longtemps par autre chose, le message ne partirait pas.)
     for (let essai = 0; essai < 20 && libre() && state.sendHeld; essai++) await new Promise(fin => setTimeout(fin, 150));
     if (!libre() || state.sendHeld) return remettre();
-    await moodix.sendMessage({ preventDefault() {}, answer: text, colle });
+    await axolithe.sendMessage({ preventDefault() {}, answer: text, colle });
   }
   /**
    * (21/12) Une réponse finie avec des messages en attente : le serveur en lance une nouvelle avec eux. Ils quittent leur
@@ -119,18 +119,18 @@ export function messagesQuiAttendent(moodix) {
     // (21/12) Dans la page de sa conversation, montrée ou mise de côté (une autre répond peut-être à l'écran).
     if (shownHere(talkId) || asideOf(talkId))
       for (const arrivee of partis) userMessage(texteEnAttente(arrivee.message), [], [], messagesOf(talkId));
-    await moodix.followServerTurn(talkId, live);
+    await axolithe.followServerTurn(talkId, live);
   }
   /**
    * (23/12) Une réponse qu'aucun message n'a lancée : la suite d'une création (« une image, puis sa vidéo », un message écrit entre les
-   * deux), ou Moodix qui reprend la parole (une lecture finie, le dernier de ses agents en fond). Elle est suivie dès qu'elle se montre,
+   * deux), ou Axolithe qui reprend la parole (une lecture finie, le dernier de ses agents en fond). Elle est suivie dès qu'elle se montre,
    * une fois finie la réponse que cette page suit.
    */
   async function suivreLaReponseQuiVientSeule(id) {
     while (answering(id)) await turnOf(id).ended;
     if (state.saveHistory) return readAgain(id, { dit: false });
     const live = shownHere(id) && (await tourVivant(api, id));
-    if (live && !answering(id)) await moodix.followServerTurn(id, live);
+    if (live && !answering(id)) await axolithe.followServerTurn(id, live);
   }
   return { peutAttendre, reponseQuiPrend, repondreEnMots, mettreEnAttente, suivreLaSuite, suivreLaReponseQuiVientSeule };
 }

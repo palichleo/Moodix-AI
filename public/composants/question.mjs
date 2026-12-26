@@ -1,5 +1,5 @@
 /**
- * Une question de Moodix : elle remplace celles du navigateur, qui arrêtaient toute la page et n'avaient rien d'elle. Ce qui
+ * Une question d'Axolithe : elle remplace celles du navigateur, qui arrêtaient toute la page et n'avaient rien d'elle. Ce qui
  * la pose attend la réponse, puis regarde de nouveau si la suite est toujours possible (la page a continué dessous) :
  *
  *   if (!(await demander('Retirer la clé Exa ?', { mots: 'La recherche continue sans clé.', oui: 'Retirer' }))) return;

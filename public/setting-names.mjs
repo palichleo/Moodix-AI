@@ -1,9 +1,9 @@
 /**
  * The name of each setting of a workflow as Paramètres › Modèles shows it (native-workflow-ui.mjs),
  * and of the values it shows by a word. (0.6.94) Read by the server too: a value it refuses, or a
- * value it needs and is not given, is said under that same name (moodix-models/workflows/mod.rs), never by
+ * value it needs and is not given, is said under that same name (axolithe-models/workflows/mod.rs), never by
  * its key in English (« steps is required »). (0.6.102) So is a value it leaves aside or brings within
- * its limits (the notes of moodix-agent/catalogue.rs), and a setting of the Studio that has no name of its own.
+ * its limits (the notes of axolithe-agent/catalogue.rs), and a setting of the Studio that has no name of its own.
  * (0.6.198) And on the card of a proposal in the Chat, which had a table of its own (« Force des
  * références », « Graine », « Cadence (i/s) »): `settingName` below. The settings of the subjects say
  * « sujets », as their cases (« … des références MSR » before); the sound is « Son » (« Audio »).
@@ -78,13 +78,13 @@ const SHORT_NAMES = { seconds: 'Durée (s)', language: 'Langue', subject: 'Qui r
 export const settingName = key => SHORT_NAMES[key] ?? SETTING_NAMES[key] ?? key;
 /**
  * (0.6.128) What is part of a request: written or chosen at each creation, by the user in the Studio
- * or by Moodix AI in the chat (the prompt, the size, the length, the version, the words of a song,
+ * or by Axolithe in the chat (the prompt, the size, the length, the version, the words of a song,
  * who is who, how much an upscale enlarges, how much of an image to modify is redone). Everything
- * else a model declares is a setting of the model: Moodix gives it a value, the user alone changes
- * it (Paramètres › Modèles for good, the Studio for one creation), and Moodix AI never does.
- * Decisions of 19/11: « étape et guidage doivent toujours être réglables, mais jamais Moodix AI.
+ * else a model declares is a setting of the model: Axolithe gives it a value, the user alone changes
+ * it (Paramètres › Modèles for good, the Studio for one creation), and Axolithe never does.
+ * Decisions of 19/11: « étape et guidage doivent toujours être réglables, mais jamais Axolithe.
  * […] C’est valable pour tous les réglages. », then « le débruitage, la résolution, le temps doivent
- * encore être choisis par Moodix » while the model is offered to it (« Proposé à Moodix AI »).
+ * encore être choisis par Axolithe » while the model is offered to it (« Proposé à Axolithe »).
  */
 export const ASKED = new Set([
   'prompt',

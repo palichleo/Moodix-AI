@@ -1,4 +1,4 @@
-/** Ce que Moodix vous demande, au bout du fil, et ses questions, à la place de la saisie (public/chat/demandes/). */
+/** Ce qu'Axolithe vous demande, au bout du fil, et ses questions, à la place de la saisie (public/chat/demandes/). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demandesDAccord, ecritDe, objetDe, phraseDe, quiDemande, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
@@ -276,7 +276,7 @@ test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', a
   const { racine, cadre, accords, envoyes, vue } = monter(t);
   accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q9', reponses: 400 } });
   assert.equal(cadre.querySelector('.interroge').getAttribute('aria-label'), 'Continuer ?');
-  assert.equal(dit(cadre, 'interroge-phrase'), 'Moodix a déjà répondu 400 fois dans ce message. Continuer ?');
+  assert.equal(dit(cadre, 'interroge-phrase'), 'Axolithe a déjà répondu 400 fois dans ce message. Continuer ?');
   assert.equal(racine.hidden, true, 'rien au bout du fil');
   assert.deepEqual(reponses(cadre), ['Continuer', 'Arrêter']);
   vue();
@@ -285,11 +285,11 @@ test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', a
   assert.deepEqual(envoyes, [['t9', 'q9', 'allow']]);
 });
 
-test('le sous-agent qui demandait votre accord quand Moodix s’est fermé : « Continuer ? », avec son nom', async t => {
+test('le sous-agent qui demandait votre accord quand Axolithe s’est fermé : « Continuer ? », avec son nom', async t => {
   const { cadre, accords, envoyes, vue } = monter(t);
   accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q10', qui: 'Trouver les exports' } });
   assert.equal(cadre.querySelector('.interroge').getAttribute('aria-label'), 'Trouver les exports : Continuer ?');
-  assert.equal(dit(cadre, 'interroge-phrase'), 'Le sous-agent « Trouver les exports » attendait votre accord quand Moodix s’est fermé. Continuer ?');
+  assert.equal(dit(cadre, 'interroge-phrase'), 'Le sous-agent « Trouver les exports » attendait votre accord quand Axolithe s’est fermé. Continuer ?');
   assert.deepEqual(reponses(cadre), ['Continuer', 'Arrêter']);
   vue();
   laReponse(cadre, 'Arrêter').click();
@@ -299,7 +299,7 @@ test('le sous-agent qui demandait votre accord quand Moodix s’est fermé : « 
 
 test('« Continuer ? » que le serveur refuse : c’est dit, et la question se répond de nouveau', async t => {
   const dits = [],
-    { cadre, accords, vue } = monter(t, { repondre: async () => Promise.reject(new Error('Moodix ne répond pas.')), notice: mot => dits.push(mot) });
+    { cadre, accords, vue } = monter(t, { repondre: async () => Promise.reject(new Error('Axolithe ne répond pas.')), notice: mot => dits.push(mot) });
   accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q9', reponses: 400 } });
   vue();
   for (const fois of [1, 2]) {
@@ -392,7 +392,7 @@ test('ses mots relus : corrigés dans le texte, ils partent tels que vous les la
   assert.equal(element.querySelector('img').getAttribute('src'), '/v/2.webp');
   assert.equal(element.querySelectorAll('.interroge-vignette use')[0].getAttribute('href'), '#k-son');
   const textes = element.querySelectorAll('textarea');
-  assert.equal(textes[0].getAttribute('aria-label'), 'Ce que Moodix a compris de la prise 2');
+  assert.equal(textes[0].getAttribute('aria-label'), 'Ce qu’Axolithe a compris de la prise 2');
   textes[0].value = '  Une brume plus épaisse.  ';
   textes[1].value = '';
   assert.deepEqual(reponses(element), ['C’est ça', 'Non, pas ça']);
@@ -425,7 +425,7 @@ test('laquelle ? Un clic sur une prise répond ; « Aucune des deux » n’en ch
   laReponse(poser(deux).element, 'Aucune des deux').click();
   assert.deepEqual(recues.at(-1), {});
   assert.deepEqual(reponses(poser([...deux, { take: 7 }]).element), ['Aucune']);
-  // Vos mots à la place : aucune n'est choisie. Sans question du modèle, celle de Moodix.
+  // Vos mots à la place : aucune n'est choisie. Sans question du modèle, celle d'Axolithe.
   recues.length = 0;
   const sans = blocDuChoix({ question: '', prises: deux, repondre: reponse => recues.push(reponse) });
   sans.enMots();

@@ -12,7 +12,7 @@ export function panneauDeLaBobine(studio) {
   let syncTimer = 0;
   /**
    * (0.6.600) The take to create chosen on the timeline, told by the bobine (onElement): set in the panel. Told again
-   * when it changed there (an image dropped on its track, its length pulled, its text written by Moodix AI): the panel
+   * when it changed there (an image dropped on its track, its length pulled, its text written by Axolithe): the panel
    * follows it, unless it is what the panel itself sent. Null: it is gone (made, taken away, undone), the panel is free
    * again.
    */

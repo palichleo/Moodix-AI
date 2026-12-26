@@ -8,7 +8,7 @@ import { dragFor, setupWindowBar } from '../public/fenetre/fenetre.mjs';
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
 test('les icônes de la fenêtre sont celles de la barre du démarrage : au relais, rien ne change', async () => {
-  const [page, barre] = await Promise.all([read('../public/index.html'), read('../rust/crates/moodix-app/dist/bar.html')]);
+  const [page, barre] = await Promise.all([read('../public/index.html'), read('../rust/crates/axolithe-app/dist/bar.html')]);
   for (const nom of ['min', 'max', 'rest', 'x']) {
     const dessin = page.match(new RegExp(`<symbol id="k-${nom}" viewBox="0 0 24 24">(.*?)</symbol>`))?.[1];
     assert.ok(dessin && barre.includes(`viewBox="0 0 24 24" aria-hidden="true">${dessin}</svg>`), nom);
@@ -107,7 +107,7 @@ test('Alt+F4, la barre des tâches : la même question que la croix, jamais deux
       getElementById: id => (boutons[id] ??= { dataset: {}, setAttribute() {}, addEventListener() {} }),
       hasFocus: () => true,
     },
-    win = { addEventListener() {}, MutationObserver: class { observe() {} }, __TAURI__: { window: { getCurrentWindow: () => ({ close: () => faits.push(win.moodixFermeture()) }) } } };
+    win = { addEventListener() {}, MutationObserver: class { observe() {} }, __TAURI__: { window: { getCurrentWindow: () => ({ close: () => faits.push(win.axolitheFermeture()) }) } } };
   setupWindowBar({
     doc,
     win,
@@ -117,7 +117,7 @@ test('Alt+F4, la barre des tâches : la même question que la croix, jamais deux
   });
   const attendre = () => new Promise(setImmediate),
     demander = async () => {
-      const dit = win.moodixFermeture();
+      const dit = win.axolitheFermeture();
       await attendre();
       return dit;
     };
@@ -129,7 +129,7 @@ test('Alt+F4, la barre des tâches : la même question que la croix, jamais deux
   // Oui : la fenêtre se ferme, et redemande à la page en le faisant.
   questions[0].repondre(true);
   await attendre();
-  assert.deepEqual([faits, win.moodixFermeture()], [['acceptee'], 'acceptee']);
+  assert.deepEqual([faits, win.axolitheFermeture()], [['acceptee'], 'acceptee']);
   // Restée ouverte (une création) puis rouverte : un oui d'avant ne vaut plus.
   heure += 5000;
   assert.equal(await demander(), 'posee');
@@ -140,10 +140,10 @@ test('Alt+F4, la barre des tâches : la même question que la croix, jamais deux
   heure += 5000;
   void boutons['window-close'].onclick();
   await attendre();
-  assert.deepEqual([win.moodixFermeture(), questions.length], ['ouverte', 1]);
+  assert.deepEqual([win.axolitheFermeture(), questions.length], ['ouverte', 1]);
 });
 
-test('dans un navigateur, ou sans fenêtre de Moodix, la barre ne commande rien', () => {
+test('dans un navigateur, ou sans fenêtre d’Axolithe, la barre ne commande rien', () => {
   const doc = { documentElement: { dataset: {} }, getElementById: () => ({}) };
   assert.equal(setupWindowBar({ doc, win: {} }), null);
   assert.equal(setupWindowBar({ doc, win: { __TAURI__: { window: { getCurrentWindow: () => ({}) } } } }), null);
@@ -166,14 +166,14 @@ test('la page y dessine la barre en haut : 40 px, ses trois boutons, et son cadr
   assert.match(regle('.decoupe-noir'), /fill: var\(--noir\);/);
   assert.match(await read('../public/style/valeurs.css'), /--barre: 40px;/);
   assert.match(regle('.barre-fenetre > button'), /width: 46px;\s+height: 40px;[\s\S]*color: var\(--gris-1\);/);
-  // Les boutons de la fenêtre : dans la fenêtre de Moodix seulement, 10 px après Chat · Studio.
+  // Les boutons de la fenêtre : dans la fenêtre d'Axolithe seulement, 10 px après Chat · Studio.
   assert.match(regle('.barre-fenetre'), /display: none;/);
   assert.match(regle('html[data-fenetre] .barre-fenetre'), /display: flex;/);
   assert.match(regle('.barre-ou'), /margin: 0 10px 0 12px;/);
   // La fenêtre pas agrandie : le cadre de la page, ses côtés et son bas, commence là où finissent les deux coins de la
   // découpe (40 + 14 px), sans trait en haut, et du même ivoire.
   assert.match(
-    await read('../public/moodix.css'),
+    await read('../public/axolithe.css'),
     /html\[data-fenetre='cadre'\]::after \{[^}]*inset: 54px 0 0;[^}]*border: solid rgba\(238, 232, 222, 0\.1\);\s*border-width: 0 1px 1px;/,
   );
   assert.equal(FORME.barre + FORME.coin, 54);

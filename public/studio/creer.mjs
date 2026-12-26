@@ -5,13 +5,13 @@ import { askMenu } from '../glass-menu.mjs';
 import { accepterLePrix } from '../prix.mjs';
 
 // La résolution est choisie avant de quitter la prise. Annuler laisse la fenêtre en place.
-const ANIMATE_KEY = 'moodix-animer-resolution';
+const ANIMATE_KEY = 'axolithe-animer-resolution';
 
-export function creationsALaMain(moodix) {
+export function creationsALaMain(axolithe) {
   const {
     $, state, node, api, notice, waitForModel, shownHere, assistantMessage, messagesOf, unsentNote, turnActions,
     loadConversation, mayBeginBeside, beginWork, updateControls, closeChat, revealStudio, syncGenerating, endWork,
-  } = moodix;
+  } = axolithe;
   // (0.6.92: no « ● Studio » in the message box of the Studio's chat any more, nor what showed it.)
 
   /**
@@ -63,7 +63,7 @@ export function creationsALaMain(moodix) {
     } finally {
       signal.removeEventListener('abort', couper);
       if (shownHere(talkId)) turnActions();
-      moodix.contextMeter.schedule();
+      axolithe.contextMeter.schedule();
     }
   }
   /** (0.6.612) Whether the chat model sees images: its projector of vision, or its connection (remote-llm-ui.mjs). */
@@ -140,10 +140,10 @@ export function creationsALaMain(moodix) {
         await closeChat();
         await revealStudio();
         if (signal.aborted || !shownHere(talkId)) return null;
-        following = moodix.studioUI.followAgain(null, { animate: { record, index } });
-        if (!following) throw Error(moodix.studioUI.finishBlocked() || 'Attendez la fin de la génération en cours.');
-        onProgress = moodix.studioUI.follow;
-        onProgress('Moodix AI regarde l’image…', null);
+        following = axolithe.studioUI.followAgain(null, { animate: { record, index } });
+        if (!following) throw Error(axolithe.studioUI.finishBlocked() || 'Attendez la fin de la génération en cours.');
+        onProgress = axolithe.studioUI.follow;
+        onProgress('Axolithe regarde l’image…', null);
         await waitForModel(api, signal, status => {
           state.status = status;
           updateControls();
@@ -158,19 +158,19 @@ export function creationsALaMain(moodix) {
       ).json();
       if (proposal.missing)
         throw Error(`${proposal.workflowName || 'Son modèle'} n’est pas sur cet ordinateur : téléchargez-le d’abord.`);
-      const edits = resolution ? await moodix.studioUI.resolutionEdits(proposal, resolution) : null;
+      const edits = resolution ? await axolithe.studioUI.resolutionEdits(proposal, resolution) : null;
       if (edits)
         proposal = await (
           await api('tools/revise', { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits }, { signal })
         ).json();
-      if (following) moodix.studioUI.followRequest(proposal);
+      if (following) axolithe.studioUI.followRequest(proposal);
       // Dans la file, le serveur la garde ; un service, lui, la reçoit aussitôt.
       const partie = () => work && (work.aPartir = false);
       if (proposal.cloud) partie();
-      const result = await moodix.creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress, onQueued: partie });
+      const result = await axolithe.creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress, onQueued: partie });
       if (following) {
         following = false;
-        await moodix.studioUI.settled(result);
+        await axolithe.studioUI.settled(result);
       }
       if (result.record || result.failed) state.status = await (await api('status')).json();
       if (result.record) return result.record;
@@ -179,7 +179,7 @@ export function creationsALaMain(moodix) {
       throw Object.assign(Error(result.error || 'La génération a échoué.'), { shown: animate });
     } catch (error) {
       if (following) {
-        await moodix.studioUI.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
+        await axolithe.studioUI.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
         error.shown = true;
       }
       if (signal.aborted) return null;

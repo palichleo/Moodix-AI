@@ -4,7 +4,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { demarrage } from '../public/page/demarrage.mjs';
 import { memoryOf, modelesLocaux } from '../public/parametres/llm/modele.mjs';
-import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
+import { assembler, poserLeMonde } from './fixtures/axolithe.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
 // (Le démarrage de la page la demande.)
@@ -19,7 +19,7 @@ async function demarrer(t, settingsSession = 0) {
   let repos;
   document.documentElement = $('racine');
   poserLeMonde({ requestIdleCallback: (rappel, { timeout }) => ((repos = rappel), assert.ok(timeout <= 2000)) }, t);
-  const moodix = assembler(
+  const axolithe = assembler(
     {
       $,
       state: etat,
@@ -30,10 +30,10 @@ async function demarrer(t, settingsSession = 0) {
     modelesLocaux,
     demarrage,
   );
-  moodix.lireLesLLMEnAvance();
+  axolithe.lireLesLLMEnAvance();
   const passer = () => new Promise(setImmediate);
   await passer();
-  return { lues, mises, etat, dessinee: async () => (moodix.screensReady(), passer()), repos: async () => (repos?.(), passer()), attendRepos: () => Boolean(repos) };
+  return { lues, mises, etat, dessinee: async () => (axolithe.screensReady(), passer()), repos: async () => (repos?.(), passer()), attendRepos: () => Boolean(repos) };
 }
 
 test('la liste des LLM ne retarde pas l’ouverture : lue une fois la page dessinée, puis au repos', async t => {

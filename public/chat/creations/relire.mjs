@@ -14,7 +14,7 @@ const absente = erreur => (/^Cette prise /.test(erreur) ? erreur : `Original ind
  * `api` ; `poserLaPrise` (prise.mjs) ; `noter(place, phrase, sur)`, `rater(place, cadre, erreur, sur)` (creations.mjs) ;
  * `attendre({ view, appel, forme, nombre, talkId, depuis })` : elle attend dans la file, on l'y suit ; `rejoindre({ view, appel,
  * nombre })` : cette page l'y suivait déjà, ses cadres viennent dans `view` ; `perdues()` : `Map(appel → phrase)`, les créations
- * payantes que Moodix n'a pas suivies jusqu'à leur fin.
+ * payantes qu'Axolithe n'a pas suivies jusqu'à leur fin.
  */
 export function relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre, perdues = async () => new Map() }) {
   /** Les prises de chaque conversation qui se dessine : lues une fois pour toutes ses créations. */

@@ -479,7 +479,7 @@ export function creationsDuChat({
       return fin.arretee && !fin.record && !fin.depense ? { stopped: true } : conclure({ place, cle, cadre, request, talkId, fin });
     },
 
-    /** L'image d'un personnage que Moodix vient de faire, avant de le mettre dans la vidéo : `ok`, `again` ou `cancel`. */
+    /** L'image d'un personnage qu'Axolithe vient de faire, avant de le mettre dans la vidéo : `ok`, `again` ou `cancel`. */
     verifierPersonnage: ({ talkId, signal }) =>
       new Promise((suite, arret) => {
         const cle = `personnage-${talkId}`,
@@ -523,7 +523,7 @@ export function creationsDuChat({
     finir: view => vider(view.generations, undefined, appel => Boolean(suivis.get(appel)?.oubli) && !suivis.get(appel).finie),
     /**
      * La réponse finie, sa conversation (`messages`) dit-elle d'une création autre chose que la page ? Arrêtée trop tard, elle est
-     * quand même faite ; perdue de vue (Moodix arrêté net), elle garde de quoi se refaire. Vrai : elle est à redessiner.
+     * quand même faite ; perdue de vue (Axolithe arrêté net), elle garde de quoi se refaire. Vrai : elle est à redessiner.
      */
     aRedessiner: messages =>
       messages

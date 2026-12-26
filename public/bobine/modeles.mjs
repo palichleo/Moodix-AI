@@ -7,7 +7,7 @@ import { creationOf, isTodo, orList, partsOf, subjectsTaken, takesPhoto, withIte
 // (0.6.461, Bobine Pro, B04) The model of a take to create that has none of its own (« Oui, LTX 2.5 », 20/11), and where
 // this browser keeps the one last chosen in a card.
 export const DEFAULT_MODEL = 'ltx25';
-const MODEL_KEY = 'moodix.bobine.model';
+const MODEL_KEY = 'axolithe.bobine.model';
 
 export function setupModeles(b) {
   // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
@@ -105,7 +105,7 @@ export function setupModeles(b) {
     }
   }
   /**
-   * (0.6.461, Bobine Pro, B04) `next` with its new takes to create (laid by a gesture, by Moodix AI, absent from `from`)
+   * (0.6.461, Bobine Pro, B04) `next` with its new takes to create (laid by a gesture, by Axolithe, absent from `from`)
    * made with the model last chosen; not LTX 2.5 while a take has it by default (it has no model of its own then).
    * (0.6.464, relecture des lots 5 et 6, n° 2) Only to a take it makes as it is (fits): MiniMax H3 was given an image laid
    * as « une nouvelle prise, qui part de cette image », and left that image out; Wan 2.2 a take laid with a click, without

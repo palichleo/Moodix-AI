@@ -11,7 +11,7 @@ Abréviations :
   la prise rangée, ancien contre nouveau au caractère près), suivie du cas.
 - **Suites** : le même outil, des suites d'étapes sur une même proposition (la demande, des changements sur sa carte,
   « Générer », « Relancer », « Modifier », « Refaire »), comparées après chaque étape, suivies du nom de la suite.
-- **creation.rs** : `moodix-create/tests/creation.rs` ; **cloud_et_creation.rs**, **distant_*.rs** : même dossier.
+- **creation.rs** : `axolithe-create/tests/creation.rs` ; **cloud_et_creation.rs**, **distant_*.rs** : même dossier.
 - **Juge** : le scénario `creation` du juge (`rust/juge/scenarios/creation.mjs`), les deux serveurs comparés.
 - **Porté** : essai écrit pendant cette relecture (dans creation.rs sauf mention).
 
@@ -19,7 +19,7 @@ Abréviations :
 
 | Ancien essai | Où en Rust |
 |---|---|
-| native deltas assemble tool arguments; text never becomes a tool | Sans objet ici : la lecture du flux du modèle est la boucle (étape 6, `moodix-boucle`). |
+| native deltas assemble tool arguments; text never becomes a tool | Sans objet ici : la lecture du flux du modèle est la boucle (étape 6, `axolithe-boucle`). |
 | approval pins workflow, is consumed once, and enforces a turn limit | creation.rs `deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une` (consommée une fois) ; l'empreinte : `preparer_le_travail` et `creer` (dans le code, sans essai) ; la limite : cloud_et_creation.rs (cloud), dans le code pour les locales (`execution.rs`, `demande.rs`). |
 | a failed GPU release keeps the LLM stopped and records the error | creation.rs `reprendre_la_carte_lache_par_la_page_va_au_bout` (libération ratée : `blocked`, l'erreur dite, la place tenue). |
 | concurrent execute claims one approval before asynchronous preflight | creation.rs `deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une`. |
@@ -35,7 +35,7 @@ Abréviations :
 | cancelling while global approval is saved never unloads the language model | **Porté** `arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat` (défaut trouvé et corrigé). |
 | cancelling a pending approval releases its reference copies and prevents later execution | Dans le code (`arreter` retire la proposition ; les copies ne se font qu'à l'acceptation), sans essai. |
 | an active resource is passed as its original file, and deactivating it before execution keeps the model loaded | Grille (références) ; `verifier_les_references` avant la carte, sans essai à part. |
-| a verb with no matching workflow explains which inputs are available | `moodix-agent::catalogue` (route), juge `creation`. |
+| a verb with no matching workflow explains which inputs are available | `axolithe-agent::catalogue` (route), juge `creation`. |
 | an image the user named and a proposal leaves out is said on it, until it is given | Suites (« nommée : … » : la note et `cited` à travers prompt, image ajoutée puis retirée, modèle changé) ; « jusqu’à ce qu’elle soit donnée » : non (aucune référence dans le projet factice). |
 | a workflow that takes no image says so of the image the user named | Suites (« nommée : par un modèle qui ne prend pas d’image »). |
 | (0.6.208) an image named and left out keeps its number | Suites (« nommée : … » : `reference` gardé dans `cited.left`). |
@@ -54,7 +54,7 @@ Abréviations :
 | a creation stopped while the engine is checked is said stopped (0.6.314) | **Porté** `arretee_pendant_la_verification_du_moteur_est_dite_arretee`. |
 | a take the history could not keep is said by what it is (0.6.402) | Dans le code (`ranger`), sans essai. |
 | a creation of a conversation erased cannot be made again from a page left open (0.6.403) | **Porté** `une_creation_d_une_conversation_effacee_ne_se_relance_plus`. |
-| the runner reports model loading, video and sound decoding, and saving | `etapes.rs` `une_etape_se_dit_en_mots`, `moodix-engines` `progression.rs`. |
+| the runner reports model loading, video and sound decoding, and saving | `etapes.rs` `une_etape_se_dit_en_mots`, `axolithe-engines` `progression.rs`. |
 
 ## tests/native-tool-runtime.mjs (16)
 
@@ -67,29 +67,29 @@ Abréviations :
 | the time of a take is counted by the server from the go to its file written (0.6.93) | creation.rs (même essai : `generation_time.total_ms`) ; repris au lancement : `une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement`. |
 | native video approval shows the resolved fixed stage and cannot use global image authorization | Grille (vidéos : profil montré) ; **porté** `un_son_et_une_video_demandent_chacun_leur_confirmation`. |
 | native continuation stages the original video instead of a sampled image | Grille (« suite », « suite 6 s »). |
-| draft promotion retains seed and writable choices while final profile remains reviewable | Suites (« brouillon promu », « … : appel invalide », « … par Moodix AI », « brouillon d’une suite, promu », « styles : brouillon promu » : graine, durée, LoRA repris, version finale tenue, puis « Relancer » et « Refaire »). |
+| draft promotion retains seed and writable choices while final profile remains reviewable | Suites (« brouillon promu », « … : appel invalide », « … par Axolithe », « brouillon d’une suite, promu », « styles : brouillon promu » : graine, durée, LoRA repris, version finale tenue, puis « Relancer » et « Refaire »). |
 | an enhanced prompt is kept with the image, and only when enhancement ran | Dans le code (`ranger` : `utilise` seulement avec `expandPrompt`), sans essai. |
 | an image attached in the chat is upscaled from the file the user gave | Suites (« jointe : agrandie ») ; « Refaire » d’une telle prise : **corrigé** (défaut de l’ancien code, PORTAGE.md), creation.rs `refaire_une_prise_partie_d_une_image_jointe_reprend_son_original`. |
 | a source the worker refuses fails before the chat model is unloaded, and its staged copy is removed | Dans le code (`verifier` du moteur dans `preparer_le_travail`, `liberer_les_copies`), sans essai. |
 | a sound is always confirmed with its token, runs as audio and is saved as audio | **Porté** `un_son_et_une_video_demandent_chacun_leur_confirmation` ; grille (son). |
 | a character replaced in a video runs by itself like the other videos, unless the user asked to confirm each | Dans le code (`part_seule`), sans essai. |
-| a video made in another conversation of the project is continued from its own conversation | Suites (« autre conversation : … » : suite, de Moodix AI, agrandie puis suite, ajoutée sur la carte). |
-| a generation the card has no memory for fails in the user's words, the chat model given back | `moodix-engines` `echec.rs` (les mots) ; le modèle rendu : `rendre_apres`, sans essai. |
-| (0.6.612) « Refaire »: the same creation from its own record, a new seed | `moodix-agent::passages::refaire` (3 essais) ; le chemin du créateur : juge `creation`. |
+| a video made in another conversation of the project is continued from its own conversation | Suites (« autre conversation : … » : suite, d’Axolithe, agrandie puis suite, ajoutée sur la carte). |
+| a generation the card has no memory for fails in the user's words, the chat model given back | `axolithe-engines` `echec.rs` (les mots) ; le modèle rendu : `rendre_apres`, sans essai. |
+| (0.6.612) « Refaire »: the same creation from its own record, a new seed | `axolithe-agent::passages::refaire` (3 essais) ; le chemin du créateur : juge `creation`. |
 
 ## tests/tool-proposals.mjs (42)
 
 | Ancien essai | Où en Rust |
 |---|---|
 | the call the schema of create_video demands promotes a draft | Suites (« brouillon promu… »). |
-| the card of a continuation by LTX 2.5 shows and takes what the model may pass | Grille (« suite ») ; `moodix-agent::catalogue`. |
+| the card of a continuation by LTX 2.5 shows and takes what the model may pass | Grille (« suite ») ; `axolithe-agent::catalogue`. |
 | inputs a family does not combine are refused on the card, and held greyed (MiniMax) | Suites (« ajout : ensemble refusé (MiniMax) », « modèle : image de début tenue et grisée », « … grisée puis remise »). |
 | an input changes role under the name of the slot or of the verb's role | Suites (« rôles : … » : `start_image`, `start`, `end`, `msr_image`, deux à la fois, plus de place, index absent). |
 | a clip upscaled or smoothed in its own conversation is traced back to its original | Suites (« origine : … », « suite : d’une vidéo agrandie faite ici »). |
-| a length the model made up is dropped when the only numbers name a reference, a take or a format | `moodix-agent::longueur` (`ce_qui_nomme_n_est_pas_une_longueur`). |
+| a length the model made up is dropped when the only numbers name a reference, a take or a format | `axolithe-agent::longueur` (`ce_qui_nomme_n_est_pas_une_longueur`). |
 | the format of a clip follows the image it starts from | Grille (« image de début »). |
 | an image joined to the message, given the role of first frame on the proposal, gives the clip its format | Suites (« jointe : sujet devenu image de début, le format la suit »). |
-| the lengths told to the model before a continuation are those a continuation adds | Grille (« suite 6 s ») ; `moodix-agent::catalogue` (`lengths`). |
+| the lengths told to the model before a continuation are those a continuation adds | Grille (« suite 6 s ») ; `axolithe-agent::catalogue` (`lengths`). |
 | a frame only means something for a video: an image reference named with one is passed as its file | Dans le code (`entrees::images_fixes`), sans essai. |
 | the record of an upscale or a smoothing keeps the size, the rate and the frame count the engine reports | Grille (« upscale », « interpolate » : la fiche) ; `ranger` (`faits`). |
 | a seed typed on a proposal stays the user's through the changes that follow | Grille (« taille changée » garde la graine) ; `seed_given` (`changes`). |
@@ -102,27 +102,27 @@ Abréviations :
 | every image of a series asked in the Chat has the LoRAs saved for its model | Dans le code (`Serie::styles`), sans essai. |
 | a LoRA saved for a model whose file is gone is left out, and the proposal says which | `styles.rs` (`les_notes_des_styles`). |
 | a draft promoted to its final keeps the LoRAs of the user | Suites (« styles : brouillon promu »). |
-| a length asked in seconds is counted at the rate of the profile the clip is made with | Grille (« 16:9 et 5 s », « 9:16 et 30 s ») ; `moodix-models` (`le_resolveur…`). |
-| Krea 2: the denoise passed with an image to modify stays from 0.6 to 0.7 | `moodix-models` `le_debruitage_de_krea_ne_vaut_qu_avec_une_image_a_modifier` ; grille (« image à modifier »). |
-| a continuation the user did not ask for, of a take that cannot be made again, is sent back (0.6.113) | `moodix-agent::suite` (`suite_non_demandee`) ; le renvoi : suites (« suite non demandée : d’une image »). |
+| a length asked in seconds is counted at the rate of the profile the clip is made with | Grille (« 16:9 et 5 s », « 9:16 et 30 s ») ; `axolithe-models` (`le_resolveur…`). |
+| Krea 2: the denoise passed with an image to modify stays from 0.6 to 0.7 | `axolithe-models` `le_debruitage_de_krea_ne_vaut_qu_avec_une_image_a_modifier` ; grille (« image à modifier »). |
+| a continuation the user did not ask for, of a take that cannot be made again, is sent back (0.6.113) | `axolithe-agent::suite` (`suite_non_demandee`) ; le renvoi : suites (« suite non demandée : d’une image »). |
 | a continuation nobody asked for is proposed as the new video it stands for (0.6.114) | Suites (« suite non demandée : une nouvelle vidéo » : puis modèle changé, relancée, refaite ; « suite demandée »). |
 | (0.6.211) the camera chosen in the Studio: its sentence after the prompt of the job | Grille (« caméra ») ; `camera.rs` (`la_phrase_suit_le_prompt`). |
 | (0.6.521) the angle of an image set on the ball of the Studio | Grille (« angle ») ; `camera.rs` (`l_angle_d_une_image`). |
-| the model of a video of Moodix AI chosen in its card: what it does not take stays greyed (0.6.476) | Suites (« modèle : … », et ~150 suites tirées de Moodix AI). |
+| the model of a video of Axolithe chosen in its card: what it does not take stays greyed (0.6.476) | Suites (« modèle : … », et ~150 suites tirées d’Axolithe). |
 | the × of the card takes an image out of it (0.6.476) | Suites (« retrait : de chaque façon », « … tenue et grisée » : `{ held: n }`). |
 | a model of the card that is not on this computer: its download offered (0.6.476) | Suites, monde « manque » (« télécharger : … » : l’offre, puis un autre modèle, « Relancer », « Refaire »). |
 | (0.6.479) a model of the card lacking only the engine | Suites, monde « manque » (pi H3 n’attend que son moteur). |
 | a model the card cannot take is refused in its words, the proposal kept (0.6.476) | Suites (Wan 2.2 sans image de début, sans la carte qu’il faut ; la proposition reste et se change encore). |
-| an image of Moodix AI whose model does not take every image given: said in its notes and its record | Grille (« Moodix AI · image, une référence » : notes et `routing_notes`). |
-| a video of Moodix AI is made by LTX 2.5, never by MiniMax H3 Omni in its place (0.6.493) | Grille (« Moodix AI · vidéo… », cinq cas). |
-| what no model here takes whole is proposed, not refused in the words of the router (0.6.493) | Grille (« Moodix AI · vidéo, sujets ») ; le téléchargement : sans essai. |
+| an image of Axolithe whose model does not take every image given: said in its notes and its record | Grille (« Axolithe · image, une référence » : notes et `routing_notes`). |
+| a video of Axolithe is made by LTX 2.5, never by MiniMax H3 Omni in its place (0.6.493) | Grille (« Axolithe · vidéo… », cinq cas). |
+| what no model here takes whole is proposed, not refused in the words of the router (0.6.493) | Grille (« Axolithe · vidéo, sujets ») ; le téléchargement : sans essai. |
 | a proposal whose card downloads a model waits for its files, then is made for it; else it expires | L’offre et la proposition qui attend : suites (monde « manque ») ; faite pour lui quand les fichiers sont là (`foreseen`) ; elle n'expire plus. |
 | the length, the seed and the version chosen on the card stay through the changes of its model | Suites (« modèle : graine, version, durée gardées », « … durée choisie sur la carte », « … sans version (Wan 2.2) puis avec »). |
-| a model greyed in the list of the card is never the one the bubble of an input says to choose | `moodix-agent::catalogue` (`leftWhy`), sans essai à part. |
-| (0.6.549) the maquette of the Studio: asked by hand, its guide given first, read by the job | `moodix-server/tests/creation.rs` `la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots`, `moodix-agent::passages::maquette` (6) ; le guide lu par le travail : `travail_du_moteur`, sans essai. |
+| a model greyed in the list of the card is never the one the bubble of an input says to choose | `axolithe-agent::catalogue` (`leftWhy`), sans essai à part. |
+| (0.6.549) the maquette of the Studio: asked by hand, its guide given first, read by the job | `axolithe-server/tests/creation.rs` `la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots`, `axolithe-agent::passages::maquette` (6) ; le guide lu par le travail : `travail_du_moteur`, sans essai. |
 | (0.6.690) the « Toujours » of the Distribution, before the camera, kept beside the prompt | Grille (« distribution ») ; `distribution.rs` (2). |
-| (0.6.697) the optional width and height of Qwen-Image-Edit: by hand only | Grille (Qwen-Image-Edit, « taille changée ») ; `moodix-models` (`un_reglage_laisse_a_l_assistant…`). |
-| (0.6.697) an optional input is checked when the workflow is read | `moodix-models` (`un_schema_refuse_l_inconnu_et_tient_les_bornes_de_la_famille`). |
+| (0.6.697) the optional width and height of Qwen-Image-Edit: by hand only | Grille (Qwen-Image-Edit, « taille changée ») ; `axolithe-models` (`un_reglage_laisse_a_l_assistant…`). |
+| (0.6.697) an optional input is checked when the workflow is read | `axolithe-models` (`un_schema_refuse_l_inconnu_et_tient_les_bornes_de_la_famille`). |
 
 ## tests/proposal-start.mjs (6)
 
@@ -139,7 +139,7 @@ Abréviations :
 
 | Ancien essai | Où en Rust |
 |---|---|
-| create_image takes the prompts of the other images (series) | Grille (« série (première) ») ; la définition de l'outil : `moodix-agent` (étape 6). |
+| create_image takes the prompts of the other images (series) | Grille (« série (première) ») ; la définition de l'outil : `axolithe-agent` (étape 6). |
 | several images in one call: the first proposed at once, the others one after another | creation.rs `une_serie_propose_ses_images_une_a_une`. |
 | a series is only for images, of 1 to 19 prompts after the first, each a text | Dans le code (`serie_de`), sans essai. |
 | the first image listed again at the head of the others is made once (0.6.91) | Dans le code (`serie_de`), sans essai. |
@@ -153,24 +153,24 @@ Abréviations :
 
 | Ancien essai | Où en Rust |
 |---|---|
-| a requested length becomes the closest frame count the workflow allows | Grille (durées de chaque vidéo) ; `moodix-models` (résolveur). |
-| the model asks for seconds; the router picks frames and says when it rounded | Grille (« Moodix AI · vidéo, 7 s » : notes). |
-| (0.6.461) a film asked of one clip: the card says where a film is made | `moodix-agent::catalogue` (étape 6, la définition des outils). |
+| a requested length becomes the closest frame count the workflow allows | Grille (durées de chaque vidéo) ; `axolithe-models` (résolveur). |
+| the model asks for seconds; the router picks frames and says when it rounded | Grille (« Axolithe · vidéo, 7 s » : notes). |
+| (0.6.461) a film asked of one clip: the card says where a film is made | `axolithe-agent::catalogue` (étape 6, la définition des outils). |
 | (0.6.943) the length said of a clip is that of the model the video goes to | Idem. |
 | a locked clip length keeps the workflow's value and tells the model | Grille (« 9:16 et 30 s » sur les modèles à durée fixe). |
 | a length the model chose outlives the draft and final profiles | Grille (« version finale » après une durée). |
 | without a chosen length, a continuation adds one profile-length clip | Grille (« suite »). |
 | without a length, a draft is the standard clip, not the short one of its profile | Grille (« texte seul » des vidéos). |
-| a clip length the model made up is recognised: nobody spoke of a length | `moodix-agent::longueur` (3). |
-| the numbers of a list of takes or of references are no length (0.6.306) | `moodix-agent::longueur` (`ce_qui_nomme_n_est_pas_une_longueur`). |
+| a clip length the model made up is recognised: nobody spoke of a length | `axolithe-agent::longueur` (3). |
+| the numbers of a list of takes or of references are no length (0.6.306) | `axolithe-agent::longueur` (`ce_qui_nomme_n_est_pas_une_longueur`). |
 | a length said right after the name of a model is kept (0.6.307) | Idem (`une_longueur_dite_par_le_modele…`). |
-| a workflow whose clips are all shorter than what a continuation renders again says so (0.6.404) | `moodix-agent::catalogue` (`lengths`), sans essai à part. |
+| a workflow whose clips are all shorter than what a continuation renders again says so (0.6.404) | `axolithe-agent::catalogue` (`lengths`), sans essai à part. |
 
 ## tests/continuation-resolution.mjs (15)
 
 | Ancien essai | Où en Rust |
 |---|---|
-| a continuation stays in the workflow, or the model family, that made its source | Grille (« suite », « Moodix AI · suite »). |
+| a continuation stays in the workflow, or the model family, that made its source | Grille (« suite », « Axolithe · suite »). |
 | a continuation is generated at its source size, whatever the draft/final profile | Grille (« suite » : taille de la source). |
 | the approval card shows the source size and the job carries it | Grille (proposition et travail). |
 | the user revises a proposal in place: own values, same seed, size still locked to the source | Suites (« suite : rien à la fin, la vidéo reste », « autre conversation : suite »). |
@@ -183,44 +183,44 @@ Abréviations :
 | a size the workflow sets takes the format of the image the video starts from | Grille (« image de début »). |
 | an image to modify gives Krea 2 its format among the sizes of Krea 2 (0.6.92) | Grille (« image à modifier » de Krea 2). |
 | a proposal follows its start image, the format the model names, and keeps it across versions | Grille (« image de début », « version finale »). |
-| video tools offer a picture format when the workflow sets its own size, never for a continuation | `moodix-agent::catalogue`, sans essai à part. |
+| video tools offer a picture format when the workflow sets its own size, never for a continuation | `axolithe-agent::catalogue`, sans essai à part. |
 | a continuation asked by hand may arrive on an end image, in the slot of LTX 2.5 (0.6.152) | Suites (« suite à la main, avec une image de fin »). |
 
 ## tests/camera.mjs (6)
 
 | Ancien essai | Où en Rust |
 |---|---|
-| each movement of the camera has its fixed sentence, at each speed | `moodix-agent::camera` (`la_phrase_suit_le_prompt`) ; grille (« caméra »). |
-| a choice of camera is of the list or is none; the page of a take names it in French | `moodix-agent::camera` ; le nom en français : la page. |
-| (0.6.212) an orbit and a crane are greyed with why | `moodix-agent::camera` (`un_mouvement_gris_n_est_pas_choisi_mais_reste_fait`). |
-| the sentence goes after the prompt, which ends its own sentence first | `moodix-agent::camera` (`la_phrase_suit_le_prompt`). |
+| each movement of the camera has its fixed sentence, at each speed | `axolithe-agent::camera` (`la_phrase_suit_le_prompt`) ; grille (« caméra »). |
+| a choice of camera is of the list or is none; the page of a take names it in French | `axolithe-agent::camera` ; le nom en français : la page. |
+| (0.6.212) an orbit and a crane are greyed with why | `axolithe-agent::camera` (`un_mouvement_gris_n_est_pas_choisi_mais_reste_fait`). |
+| the sentence goes after the prompt, which ends its own sentence first | `axolithe-agent::camera` (`la_phrase_suit_le_prompt`). |
 | the camera is taken by LTX 2.5, Wan 2.2 and MiniMax H3 for a new video | Grille (« caméra » sur chaque vidéo). |
-| (0.6.222) the camera a model reads itself: its two settings | `moodix-agent::camera`, sans essai à part. |
+| (0.6.222) the camera a model reads itself: its two settings | `axolithe-agent::camera`, sans essai à part. |
 
 ## tests/generation-service.mjs (20)
 
 | Ancien essai | Où en Rust |
 |---|---|
-| checkpoint directory defaults to this installation, custom paths persist, old settings still load | `moodix-create::reglages` (`les_reglages_de_la_generation_se_verifient_comme_avant`) ; `moodix-server/tests/creation.rs` (`les_reglages_s_enregistrent_une_partie_a_la_fois`). |
-| VAE and LoRA folder overrides persist, cover audio VAEs and reject invalid paths | Idem ; `moodix-models` `dossiers.rs`. |
-| browse defaults follow the registered folders | `moodix-models` `dossiers.rs` (`un_composant_est_attendu_dans_le_dossier_de_sa_sorte…`). |
-| closing during asynchronous worker setup cannot spawn an orphan after shutdown | `moodix-engines/tests/moteur_python.rs` (`fermer_pendant_la_poignee_arrete_le_demarrage`). |
+| checkpoint directory defaults to this installation, custom paths persist, old settings still load | `axolithe-create::reglages` (`les_reglages_de_la_generation_se_verifient_comme_avant`) ; `axolithe-server/tests/creation.rs` (`les_reglages_s_enregistrent_une_partie_a_la_fois`). |
+| VAE and LoRA folder overrides persist, cover audio VAEs and reject invalid paths | Idem ; `axolithe-models` `dossiers.rs`. |
+| browse defaults follow the registered folders | `axolithe-models` `dossiers.rs` (`un_composant_est_attendu_dans_le_dossier_de_sa_sorte…`). |
+| closing during asynchronous worker setup cannot spawn an orphan after shutdown | `axolithe-engines/tests/moteur_python.rs` (`fermer_pendant_la_poignee_arrete_le_demarrage`). |
 | private setup remains visible and cancelling a generation wait does not leave shutdown blocked | `moteur_python.rs` (`une_demande_arretee_dans_la_file_la_quitte`, `la_fermeture_repond_a_tout`). |
-| an explicit Python override bypasses private installation and receives app-only caches | `moodix-engines/tests/environnement_python.rs` (`windows_et_linux_prennent_un_python_et_des_caches_prives`). |
-| local generation cannot be switched off any more: a save during the preparation leaves it going | `moodix-create::reglages` (`enabled` toujours vrai), sans essai de la préparation. |
+| an explicit Python override bypasses private installation and receives app-only caches | `axolithe-engines/tests/environnement_python.rs` (`windows_et_linux_prennent_un_python_et_des_caches_prives`). |
+| local generation cannot be switched off any more: a save during the preparation leaves it going | `axolithe-create::reglages` (`enabled` toujours vrai), sans essai de la préparation. |
 | environment verification acknowledges startup without holding the settings request open | `environnement_python.rs` (`la_preparation_est_partagee_dit_ou_elle_en_est_et_s_arrete` : la préparation tourne à part, la demande répond). |
 | launch reconciles an existing private environment even with generation disabled | `environnement_python.rs` (`un_environnement_d_avant_sert_tel_quel…`, `la_verification_est_faite_une_fois…`). |
-| (0.6.479) a model waiting for its engine: switched off, being installed, never installed, stopped | `moodix-engines` `etat.rs` (2) ; `moodix-server/tests/catalogue.rs` (`tout_l_etat_de_la_generation…`). |
+| (0.6.479) a model waiting for its engine: switched off, being installed, never installed, stopped | `axolithe-engines` `etat.rs` (2) ; `axolithe-server/tests/catalogue.rs` (`tout_l_etat_de_la_generation…`). |
 | (0.6.479) the engine a download prepares: on a new installation only, stopped, then started | Étape 3 (téléchargements) et 4 : `environnement_python.rs` (`la_preparation_est_partagee…`) ; le déclenchement par un téléchargement : sans essai Rust trouvé. |
 | (0.6.479) its files here on a new installation: the « Télécharger » of a model prepares the engine | Idem. |
-| (0.6.503) the engine being prepared by a download: its models still lack it, read again | `moodix-server/tests/catalogue.rs` (`tout_l_etat_de_la_generation…`), en partie. |
-| (0.6.506) a tokenizer put one level too deep by an older download is mended at start | `moodix-server/tests/catalogue.rs` (`un_tokenizer_n_est_cherche_que_pour_une_famille_qui_en_a_un`) ; la réparation au lancement : voir PORTAGE.md (étape 3). |
-| the engine is told to import its libraries as it starts, unless the user turned that off (0.6.105) | `moodix-engines` `protocole.rs` (`ready_demande_la_version_1_et_des_capacites`). |
+| (0.6.503) the engine being prepared by a download: its models still lack it, read again | `axolithe-server/tests/catalogue.rs` (`tout_l_etat_de_la_generation…`), en partie. |
+| (0.6.506) a tokenizer put one level too deep by an older download is mended at start | `axolithe-server/tests/catalogue.rs` (`un_tokenizer_n_est_cherche_que_pour_une_famille_qui_en_a_un`) ; la réparation au lancement : voir PORTAGE.md (étape 3). |
+| the engine is told to import its libraries as it starts, unless the user turned that off (0.6.105) | `axolithe-engines` `protocole.rs` (`ready_demande_la_version_1_et_des_capacites`). |
 | an engine that imports its libraries as it starts is their check (0.6.110) | `moteur_python.rs` (`une_bibliotheque_qui_ne_s_importe_pas_est_dite`). |
-| no NVIDIA card: a family says so with its reason, and again when a creation is asked for | `moodix-engines` `materiel.rs`, `moteur_python.rs` (`sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe`). |
-| the folder of each kind of file when none is set apart for it (0.6.131) | `moodix-models` `dossiers.rs`. |
+| no NVIDIA card: a family says so with its reason, and again when a creation is asked for | `axolithe-engines` `materiel.rs`, `moteur_python.rs` (`sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe`). |
+| the folder of each kind of file when none is set apart for it (0.6.131) | `axolithe-models` `dossiers.rs`. |
 | a downloaded file the engine does not read is converted by the engine's own Python (0.6.223) | Étape 3 (conversion d'un modèle) : sans essai Rust trouvé. |
-| a rejected legacy configuration is retained as is, even with a tokenizer to migrate | `moodix-create::reglages` (réglages illisibles gardés) ; la migration du tokenizer : abandonnée exprès (PORTAGE.md, « Abandonnés exprès »). |
+| a rejected legacy configuration is retained as is, even with a tokenizer to migrate | `axolithe-create::reglages` (réglages illisibles gardés) ; la migration du tokenizer : abandonnée exprès (PORTAGE.md, « Abandonnés exprès »). |
 
 ## Ce que la revue a trouvé
 

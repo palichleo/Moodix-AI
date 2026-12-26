@@ -275,7 +275,7 @@ test('oublié, un souvenir sort des « Rappelé » à l’écran et de côté, c
   /** Une réponse affichée, sa trace ouverte. */
   const affichee = () => {
     const article = document.createElement('article'),
-      trace = traceDeReponse({ nom: 'Moodix', outils: { ici: () => 'p1', quandChange: () => {} } });
+      trace = traceDeReponse({ nom: 'Axolithe', outils: { ici: () => 'p1', quandChange: () => {} } });
     trace.relire({ etapes: [rappel()], bilan: { ms: 900 } });
     article.append(trace.tete, trace.bloc);
     article.trace = trace;

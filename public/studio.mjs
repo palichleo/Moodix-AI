@@ -5,7 +5,7 @@ import { creationEnCours } from './studio/encours.mjs';
 import { BUSY_HERE, MODE_OF_VERB, PROPOSE } from './studio/mots.mjs';
 import { mediaOf } from './studio/valeurs.mjs';
 import { tenue } from './studio/tenue.mjs';
-import { lumiere } from './studio/moodix/lumiere.mjs';
+import { lumiere } from './studio/axolithe/lumiere.mjs';
 import { champs } from './studio/regler/champs.mjs';
 import { dessiner } from './studio/ecran/dessiner.mjs';
 import { brouillons } from './studio/brouillons.mjs';
@@ -30,7 +30,7 @@ import { prolonger } from './studio/suite/prolonger.mjs';
 import { versions } from './studio/creation/versions.mjs';
 import { agrandir } from './studio/suite/agrandir.mjs';
 import { rangees } from './studio/saisie/rangees.mjs';
-import { corriger } from './studio/moodix/corriger.mjs';
+import { corriger } from './studio/axolithe/corriger.mjs';
 import { actionsDesPrises } from './studio/prises/actions.mjs';
 import { retirer } from './studio/prises/retirer.mjs';
 import { laBobine } from './studio/bobine/bobine.mjs';
@@ -41,7 +41,7 @@ import { menuDesPrises } from './studio/prises/menu.mjs';
 import { moteur } from './studio/moteur.mjs';
 import { boutonCreer } from './studio/ecran/bouton.mjs';
 import { demande } from './studio/creation/demande.mjs';
-import { repondre } from './studio/moodix/repondre.mjs';
+import { repondre } from './studio/axolithe/repondre.mjs';
 import { barreDeLEcran } from './studio/ecran/barre.mjs';
 import { scene } from './studio/ecran/scene.mjs';
 import { panneauDeLaBobine } from './studio/bobine/panneau.mjs';
@@ -49,8 +49,8 @@ import { piedDuPrompt } from './studio/ecran/pied.mjs';
 import { longueur } from './studio/regler/longueur.mjs';
 import { formulaire } from './studio/ecran/formulaire.mjs';
 import { touches } from './studio/touches.mjs';
-import { proposer } from './studio/moodix/proposer.mjs';
-import { suivreLeChat } from './studio/moodix/suivre.mjs';
+import { proposer } from './studio/axolithe/proposer.mjs';
+import { suivreLeChat } from './studio/axolithe/suivre.mjs';
 import { suivreLaFile } from './studio/creation/suivre.mjs';
 import { creer } from './studio/creation/creer.mjs';
 
@@ -59,7 +59,7 @@ import { creer } from './studio/creation/creer.mjs';
  * move, each in the colour of its function: Entrée (blue), the preview and « Générer » (red),
  * Réglages (green), Sortie (yellow). Image, Vidéo or Son is chosen at the top left.
  *
- * The user sets everything and « Générer » is the confirmation. Moodix AI may set the Studio
+ * The user sets everything and « Générer » is the confirmation. Axolithe may set the Studio
  * too: a creation it proposes in the chat comes here, its pointer sets what its workflow leaves
  * to the assistant, and it stops on « Générer »: the user's click is the answer.
  */
@@ -100,12 +100,12 @@ export function setupStudio({
   paying = () => '',
   // The name of a conversation, said where the Studio is held by it.
   nameOf = () => '',
-  // The moment Moodix AI sets the Studio begins (true) or ends (false).
+  // The moment Axolithe sets the Studio begins (true) or ends (false).
   onLock = () => {},
   // Runs an approved proposal in the conversation and writes it there; the result of the
   // generation. Without it, the Studio follows the job itself and nothing is written.
   run = null,
-  // Brings the Studio on screen: a proposal of Moodix AI arrives.
+  // Brings the Studio on screen: a proposal of Axolithe arrives.
   reveal = () => {},
   // Stops the turn of the chat that a generation approved here belongs to.
   stopTurn = () => {},
@@ -125,14 +125,14 @@ export function setupStudio({
   // (0.6.463) Whether that generation made its take all the same (kept): the card alone is to free.
   gpuMade = () => false,
   recoverGPU = async () => {},
-  // The mark of Moodix AI drawn with a mask of its own (app.js, moodixMark): it breathes.
+  // The mark of Axolithe drawn with a mask of its own (app.js, axolitheMark): it breathes.
   mark = null,
   // Faux pour un fichier déposé ou un modèle sans vision. Le mouvement reste alors à écrire.
   onAnimate = () => false,
   // (0.6.602) A take made here (its record): the pill of the conversation says it for a second.
   onMade = () => {},
   // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
-  // what is said to Moodix AI (looking()).
+  // what is said to Axolithe (looking()).
   onLooked = () => {},
   // (0.6.811) What its screen shows may have changed (a take, the bobine, a creation being made): what was looked at is
   // on it or no longer (showsLook()).
@@ -199,13 +199,13 @@ export function setupStudio({
     // La création qui se fait, sur la scène (studio/encours.mjs), et celle qu'elle montre.
     flux: null,
     blankLines: null, // (0.6.253) { size }: the format and the size in the middle of the empty screen (sayBlank)
-    proposal: null, // a proposal of Moodix AI waiting for « Générer »
+    proposal: null, // a proposal of Axolithe waiting for « Générer »
     // La dernière acceptée, que le serveur peut rendre sans l'avoir faite, ou celle que le Chat vient de changer : si la même
     // demande revient, elle repart de là (setUp).
     reprise: null,
-    checking: null, // { record, resolve }: the character Moodix AI made, waiting for the user
-    ai: null, // { stopped } while Moodix AI sets the Studio (its prompt written from a video, writeScene)
-    // (0.6.539) What Moodix AI set, lit until the user changes it or its creation is made:
+    checking: null, // { record, resolve }: the character Axolithe made, waiting for the user
+    ai: null, // { stopped } while Axolithe sets the Studio (its prompt written from a video, writeScene)
+    // (0.6.539) What Axolithe set, lit until the user changes it or its creation is made:
     // { conversation, mode, keys, values } (litFor).
     lit: null,
     aimed: [], // [element, key] of the drawing under way: the fields that may wear the light (lightUp)
@@ -216,7 +216,7 @@ export function setupStudio({
     toolsStale: false,
     shownMedia: null, // { key, element }: what the screen shows, kept from one drawing to the next
     draftsKey: null, // the conversation whose settings are in the Studio (draftKey)
-    // 0.6.81: a work held here (a take made, a proposal of Moodix AI, a character checked) keeps the
+    // 0.6.81: a work held here (a take made, a proposal of Axolithe, a character checked) keeps the
     // Studio in the conversation it began in, { conversation, project }, while the page shows
     // another one, where it is said held; it is that conversation's again when the work ends (letGo).
     heldIn: null,
@@ -251,7 +251,7 @@ export function setupStudio({
      * autre à sa place, sauf s'il est choisi à la main. `attendait` : le bouton est grisé pour cela, à redessiner ensuite.
      */
     attendait: false,
-    // While Moodix AI sets the Studio, the whole Studio is locked (16/11): no click, no key, no drop
+    // While Axolithe sets the Studio, the whole Studio is locked (16/11): no click, no key, no drop
     // reaches it (inert). (0.6.539) It is set at once: locked only while its prompt is written from a video
     // (writeScene); then the user's again (settings, « Refuser », « Générer »), or when the proposal goes.
     aiWorking: false,
@@ -292,7 +292,7 @@ export function setupStudio({
     // Cette ligne telle qu'elle est dessinée, et où elle en était : redessinée, elle repart de là.
     advance: null,
     advanceAt: '0%',
-    // (0.6.95) The line of Moodix AI last drawn, let go once its proposal is.
+    // (0.6.95) The line of Axolithe last drawn, let go once its proposal is.
     explaining: null,
     // (0.6.600, Studio et Bobine réunis, « proposé, à valider » of the note, his choice 11 of 04/12) A take to create of
     // the bobine, chosen on the timeline, is set in the panel of creation: its draft is the draft of Vidéo while it is
@@ -323,7 +323,7 @@ export function setupStudio({
     tops: [],
   };
   /**
-   * Ce que les parties du Studio se donnent, comme celles de la page (app.js, `moodix`) : en tête de son module, ce qu'une partie
+   * Ce que les parties du Studio se donnent, comme celles de la page (app.js, `axolithe`) : en tête de son module, ce qu'une partie
    * reçoit de celles posées avant elle ; `studio.nom`, dans son code, ce qui n'existe qu'après elle.
    */
   const studio = {
@@ -432,10 +432,10 @@ export function setupStudio({
     modelsFolderChanged,
     workflowsSaved,
     checkCharacter,
-    /** Whether a proposal of Moodix AI waits for « Générer », or a character for its check. */
+    /** Whether a proposal of Axolithe waits for « Générer », or a character for its check. */
     proposing: () => Boolean(etat.proposal || etat.checking),
     /**
-     * Whether the Studio holds a work (0.6.81): a take being made, a proposal of Moodix AI waiting,
+     * Whether the Studio holds a work (0.6.81): a take being made, a proposal of Axolithe waiting,
      * a character checked; it stays that conversation's while the page shows another.
      */
     holds,
@@ -443,7 +443,7 @@ export function setupStudio({
     heldFor: () => (etat.heldIn && holds() ? etat.heldIn.conversation : null),
     /** (0.6.160) The project of that work, or null: the Studio and the Bobine are that project's meanwhile. */
     heldProject: () => (etat.heldIn && holds() ? etat.heldIn.project : null),
-    /** While Moodix AI sets the Studio (it is locked, the page holds its places). */
+    /** While Axolithe sets the Studio (it is locked, the page holds its places). */
     settingUp: () => etat.aiWorking,
     /** A work held here may be over (the page asks again): left meanwhile, the Studio follows the page. */
     letGo,
@@ -463,7 +463,7 @@ export function setupStudio({
      * file du serveur n'en est pas : il la garde, et la fait à son retour.
      */
     finit: () => [etat.working, ...[...flights].map(un => un.work)].some(un => un && !(un.queued && !un.started)),
-    /** (22/12) Ce que Moodix redémarré remettra (`reprendre`) : le Studio de chaque conversation, tel qu'il est. */
+    /** (22/12) Ce qu'Axolithe redémarré remettra (`reprendre`) : le Studio de chaque conversation, tel qu'il est. */
     garder() {
       // Une prise regardée pour ce qui l'a faite : le Studio d'avant, pas celui de cette prise.
       const laisses = [...leftDrafts];
@@ -480,7 +480,7 @@ export function setupStudio({
       if (etat.info) render();
     },
     /**
-     * The take on the screen (« PRISE n » at its top left), for what Moodix AI is told of it:
+     * The take on the screen (« PRISE n » at its top left), for what Axolithe is told of it:
      * { take, media }, or null when the screen shows none (nothing made, a file of the disk, a
      * creation being made; (0.6.811) the bobine on the screen: its take was still said there).
      */
@@ -498,12 +498,12 @@ export function setupStudio({
       Boolean(look) && (look.todo ? etat.bound?.id === look.id : etat.screenOn === 'media' && onStage()?.id === look.id),
     /**
      * (0.6.602) What the Studio does, for the pill of the conversation (conversation-corner.mjs, pillView): a creation
-     * under way (its step, how far), Moodix AI writing the takes of the bobine, a proposal or a question waiting, a
+     * under way (its step, how far), Axolithe writing the takes of the bobine, a proposal or a question waiting, a
      * failure (the number of its take).
      */
     activity: () => {
       const writes = montage.state?.().writing,
-        // (0.6.710) Moodix AI laying a film or a suite asked in the conversation (planche PastilleEtats).
+        // (0.6.710) Axolithe laying a film or a suite asked in the conversation (planche PastilleEtats).
         arranges = montage.state?.().arranging,
         steps = etat.working
           ? {
@@ -521,7 +521,7 @@ export function setupStudio({
         failure: etat.failure && etat.failure !== 'Génération arrêtée.' ? { text: etat.failure, take: etat.failedTake } : null,
       };
     },
-    /** The verbs the Studio answers for Moodix AI. */
+    /** The verbs the Studio answers for Axolithe. */
     accepts: name => name in MODE_OF_VERB,
     /**
      * (0.6.147) A take of any conversation leaves it, as from the Sortie (the Pellicule asks it): the

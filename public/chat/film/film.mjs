@@ -216,7 +216,7 @@ export function filmDuChat({ cle, talkId, appel, page }) {
     exporte = await gestes.exporter();
     peindre();
   }
-  /** Moodix AI l'écrit au Studio : sur sa bobine ouverte, dans une neuve, ou de nouveau dans la sienne restée vide. */
+  /** Axolithe l'écrit au Studio : sur sa bobine ouverte, dans une neuve, ou de nouveau dans la sienne restée vide. */
   async function ecrire({ clic = false } = {}) {
     let issue = null;
     note.textContent = '';
@@ -283,7 +283,7 @@ export function filmDuChat({ cle, talkId, appel, page }) {
     /** Relu dans sa conversation (garde.mjs) ; `vivante` : sa réponse se fait encore. */
     relu({ demande: sienne, bobine: ou, erreur }, { vivante = false } = {}) {
       texte = sienne;
-      // (Tant qu'il s'écrit, ce qui en est gardé dit qu'il s'est arrêté là : vrai si Moodix se fermait maintenant.)
+      // (Tant qu'il s'écrit, ce qui en est gardé dit qu'il s'est arrêté là : vrai si Axolithe se fermait maintenant.)
       ecrit = vivante && Boolean(ou && erreur) && !acheve;
       if (erreur && !vivante) note.textContent = erreur;
       if (ou) suivre(ou);

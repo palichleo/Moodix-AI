@@ -158,7 +158,7 @@ export function lengthText(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** The wave of a sound in as many bars (moodix-media/ondes.rs gives as many levels). */
+/** The wave of a sound in as many bars (axolithe-media/ondes.rs gives as many levels). */
 export const BARS = 40;
 /** The levels of a sound (from 0 to 1) in the bars of its tile, as many as it has; none known: a flat wave. */
 export function paintWave(kept, levels) {

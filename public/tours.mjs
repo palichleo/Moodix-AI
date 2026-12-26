@@ -1,5 +1,5 @@
 /**
- * Un tour de Moodix AI conduit par le serveur Rust (rust/ARCHITECTURE.md § 7) : la page envoie la demande
+ * Un tour d'Axolithe conduit par le serveur Rust (rust/ARCHITECTURE.md § 7) : la page envoie la demande
  * (`POST /api/tours`), suit le fil (`tour`) et montre ce qui arrive, comme sendMessage le montrait quand elle
  * conduisait le tour elle-même. Fermée, rechargée ou ouverte deux fois, rien ne se perd : le tour continue au serveur,
  * et la page qui revient le reprend (`reprendre`).
@@ -19,7 +19,7 @@ const FINIS = ['fini', 'interrompu', 'echec'];
 // (`file` : une création acceptée attend derrière une autre ; le modèle a fini d'être attendu.)
 const MODELE_LA = ['modele', 'outil', 'effet', 'attente', 'file', ...FINIS];
 /** Une création finie, le modèle du chat revient sur la carte : ses prises sont déjà là. */
-const PRISES_PRETES = 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.';
+const PRISES_PRETES = 'Vos prises sont prêtes. Axolithe revient sur la carte graphique pour vous répondre.';
 /** Les mots du modèle se dessinent au plus une fois par ce temps (ms) : mettre en forme un long texte coûte. Page cachée, personne ne les lit. */
 const ENTRE_DEUX_DESSINS = 55,
   PAGE_CACHEE = 1000;
@@ -131,7 +131,7 @@ function blocsDuTour({ debut = 0, avant = 0, posees = 0 } = {}) {
     /** Chaque événement dès qu'il arrive, dans l'ordre. */
     entendre(evenement) {
       if (evenement.quoi === 'etat') dernier = evenement;
-      // Ses étapes viennent d'être posées sur un message de Moodix (moodix-boucle, `Carnet::poser`).
+      // Ses étapes viennent d'être posées sur un message d'Axolithe (axolithe-boucle, `Carnet::poser`).
       if (evenement.quoi === 'suite' || (evenement.quoi === 'etat' && evenement.etat === 'outil')) posees = dernier?.tour?.etapes?.length ?? posees;
       if (evenement.quoi !== 'livres' || !evenement.bilan) return;
       coupes.set(evenement, [debut, posees]);
@@ -221,7 +221,7 @@ export async function tourParLeServeur(t) {
     noteRedemandee = '',
     reasked = false,
     id = null,
-    // The words Moodix wrote with its call (the Studio says them over its proposal).
+    // The words Axolithe wrote with its call (the Studio says them over its proposal).
     motsDeLAppel = '',
     // L'image d'un personnage en cours de vérification (de quoi la retirer), et la dernière prise faite ici.
     verification = null,
@@ -416,7 +416,7 @@ export async function tourParLeServeur(t) {
         const request = evenement.demande;
         demandee = quelle(request);
         if (['remarks', 'choice', 'mark', 'film'].includes(request.kind)) view.generation = true;
-        // Its workflow lacks a file: Moodix says it, the card offers the download; the turn ends there.
+        // Its workflow lacks a file: Axolithe says it, the card offers the download; the turn ends there.
         if (request.missing) {
           view.generation = true;
           ui.missingFile(view, request, t.history, talkId);
@@ -428,7 +428,7 @@ export async function tourParLeServeur(t) {
       }
       case 'livres':
         // (21/12) Des messages écrits pendant la réponse partent au modèle : ils rejoignent la conversation, au-dessus
-        // de ce que Moodix écrit ensuite.
+        // de ce qu'Axolithe écrit ensuite.
         view = blocs.livrer(ui, { view, talkId, evenement });
         poser();
         return;
@@ -437,16 +437,16 @@ export async function tourParLeServeur(t) {
         ui.sousAgent?.({ view, talkId, evenement });
         return;
       case 'message-du-sous-agent':
-        // (21/12) Un sous-agent écrit à Moodix AI pendant son travail : montré aussitôt, sous ses blocs.
+        // (21/12) Un sous-agent écrit à Axolithe pendant son travail : montré aussitôt, sous ses blocs.
         ui.messageDuSousAgent?.({ view, talkId, evenement });
         return;
       case 'suite':
-        // Sous la création : ce que Moodix y a adapté, ou ce qui a manqué après elle.
+        // Sous la création : ce qu'Axolithe y a adapté, ou ce qui a manqué après elle.
         sousLaCreation(view, evenement.note);
         nouvelleVue();
         return;
       case 'plan':
-        // A video never shown: Moodix says what it will be, its card comes under its words.
+        // A video never shown: Axolithe says what it will be, its card comes under its words.
         output = evenement.avant ?? '';
         render();
         return;
@@ -532,7 +532,7 @@ export async function tourParLeServeur(t) {
       })
     ).json();
     // Une réponse s'y faisait déjà, demandée d'une autre fenêtre : le message attend au serveur, comme écrit pendant elle.
-    if (tour.enAttente) throw Object.assign(new Error('Moodix répond déjà dans cette conversation.'), { enAttente: tour.enAttente });
+    if (tour.enAttente) throw Object.assign(new Error('Axolithe répond déjà dans cette conversation.'), { enAttente: tour.enAttente });
     id = tour.id;
     t.recu?.(tour);
     traiter = enchainer;
@@ -588,7 +588,7 @@ export async function conversationGardee(api, id) {
   return { messages: closedCalls(record.messages ?? []), revision: record.revision, incomplete: record.incomplete };
 }
 
-/** Un avis posé par Moodix AI : montré partout où la prise est, comme sur une vignette. */
+/** Un avis posé par Axolithe : montré partout où la prise est, comme sur une vignette. */
 export function suivreLesAvis(fil) {
   return fil.ecouter('prise', ({ creation, index, change }) => {
     if (creation && Number.isInteger(index) && change) saidMark(creation, index, change);
@@ -616,7 +616,7 @@ export function vueDuTourEnCours(vues, messages) {
 
 /**
  * Une conversation ouverte (ou la page rechargée) pendant que le tour `tour` (`tourVivant`) y tourne au serveur : sa
- * réponse suivie sous un bloc de Moodix, comme si la page ne l'avait jamais quittée ; une question qui attend est
+ * réponse suivie sous un bloc d'Axolithe, comme si la page ne l'avait jamais quittée ; une question qui attend est
  * posée de nouveau ; `signal` l'arrête, comme « Interrompre » sur la page qui l'a envoyé. À sa fin, `relire` montre
  * la conversation telle que le serveur l'a gardée (`arrete` : arrêtée ici). (21/12) `quitter` cesse de le suivre sans
  * l'arrêter (la vue d'un sous-agent fermée) : rien n'est relu ; `fin` : comment il a fini (`{etat, erreur…}`). `vue` (`vueDuTourEnCours`) : la réponse où ce qu'il a

@@ -80,7 +80,7 @@ test('chaque état en peu de mots, et ce qui se fait alors', () => {
     return [titre, bout, bulle, raison, principal?.mot, arretable];
   };
   assert.deepEqual(dit({}), ['4 sur 10', 'encore 6 min', '', '', 'Mettre en pause', false]);
-  assert.deepEqual(dit({ attend: 'reponse' }), ['4 sur 10', 'attend son tour', 'Moodix fait autre chose d’abord.', '', 'Mettre en pause', false]);
+  assert.deepEqual(dit({ attend: 'reponse' }), ['4 sur 10', 'attend son tour', 'Axolithe fait autre chose d’abord.', '', 'Mettre en pause', false]);
   assert.deepEqual(dit({ attend: 'creation' }).slice(1, 3), ['attend la création', '']);
   assert.deepEqual(dit({ attend: 'service' }).slice(1, 3), ['attend l’autre modèle', 'Vos fichiers ne partent pas chez celui-ci.']);
   // Le modèle fermé : elle ne l'ouvre pas d'elle-même, « Reprendre » l'ouvre.
@@ -233,8 +233,8 @@ test('un nom de dossier reste du texte, ses signes cachés montrés', t => {
 
 // ---------- sa place dans la conversation
 const APPEL = { role: 'assistant', content: '', tool_calls: [{ id: 'a', function: { name: 'ask_each_file', arguments: '{}' } }] },
-  AVIS = { role: 'user', internal: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' },
-  // Celui qui a rappelé Moodix : le serveur le marque (moodix-store, `suite`).
+  AVIS = { role: 'user', internal: true, content: '<axolithe_reading number="1">\nThe reading is over.\n</axolithe_reading>' },
+  // Celui qui a rappelé Axolithe : le serveur le marque (axolithe-store, `suite`).
   RAPPEL = { ...AVIS, suite: true };
 
 test('l’outil n’est pas une création', () => {
