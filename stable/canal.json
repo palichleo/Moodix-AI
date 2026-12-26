@@ -1,25 +1,25 @@
 {
   "format": 1,
   "canal": "stable",
-  "numero": 6,
-  "version": "0.7.349",
+  "numero": 7,
+  "version": "0.7.352",
   "publie": "2026-12-26",
   "paquets": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.349/moodix-0.7.349-windows-x86_64.zip",
-      "taille": 38477953,
-      "sha256": "5a384b83b543747e23ef21567e56f0a39e2425e9371921575ebb732a1281118f"
+      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.352/axolithe-0.7.352-windows-x86_64.zip",
+      "taille": 39096774,
+      "sha256": "294f911ebca6fed82e6ac4a9b1cbf3e8fbdb90515b9229850e75da67f9d95468"
     }
   ],
   "installeurs": [
     {
       "systeme": "windows",
       "processeur": "x86_64",
-      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.349/Installer-Moodix-0.7.349-windows-x86_64.exe",
-      "taille": 54469777,
-      "sha256": "c3671eee66dde46127b15e45cbcd6bbf4b8264cf1242239aeb69eedfa1cd52fa"
+      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.352/Installer-Axolithe-0.7.352-windows-x86_64.exe",
+      "taille": 55311830,
+      "sha256": "9497357ff4c2b6c900f9f1d7d677038445b8118229e1aac62348c55785b81cf7"
     }
   ]
 }
