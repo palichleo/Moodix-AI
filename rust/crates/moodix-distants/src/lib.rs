@@ -140,6 +140,10 @@ pub enum Precision {
 
 /// Un modèle de chat, d'où qu'il réponde. Les appels rendent la main dès que l'arrêt est donné.
 pub trait Fournisseur: Send + Sync {
+    /// Attend que le modèle ait de la place pour cette demande, sans la lui envoyer. Un service en a toujours.
+    fn attendre<'a>(&'a self, _demande: &'a Demande) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
     /// La réponse à une demande : ses mots, sa réflexion, son appel d'outil, sa fin et son usage.
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>>;
     /// Ce que le corps occupe du contexte.

@@ -5,7 +5,8 @@
 //! - Sinon, la conversation au repos depuis le plus longtemps est rangée en mémoire vive, celle de l'utilisateur après toutes
 //!   les autres. Personne au repos : la demande attend la fin d'une réponse.
 //! - Ce qui se fait en fond ne range que ce qui dort (`SOMMEIL`). Une petite question (un titre, un souvenir) range qui se repose :
-//!   elle rend la place en une seconde ; mais elle n'efface pas une conversation que quelqu'un reprendra.
+//!   elle rend la place en une seconde. Elle n'efface personne ; mais quand la mémoire vive est pleine et que plus rien n'avance,
+//!   elle prend la place d'une conversation que l'utilisateur a laissée pour une autre : sans cela, elle attendrait une heure.
 //! - Deux conversations s'échangent toujours, celle qui revient contre celle qui se repose : la mémoire vive n'en tient pas plus.
 //! - La mémoire vive manque aussi : les agents travaillent moins à la fois, ceux qui ont commencé d'abord. Une conversation
 //!   n'est effacée que si personne ne la reprend (un sous-agent qui a fini, `OUBLI`), si l'utilisateur attendrait sans cela, ou
@@ -136,6 +137,9 @@ impl Compte {
         };
         let petite = voulue.rang == Rang::Fond && voulue.jetons <= PETITE;
         let presse = utilisateur || (autour.bloques && !petite);
+        let derniere = self.derniere_de_l_utilisateur();
+        let laissee =
+            |place: u16| self.est_a_l_utilisateur(place) && derniere.is_some_and(|la| la != place) && dort(place);
         let liberer = |place: u16, jetons: u64| {
             // Une question posée en passant (un titre), un sous-agent qui a fini : personne n'y reviendra.
             if self.est_finie(place) {
@@ -145,7 +149,8 @@ impl Compte {
             } else if rangeable(jetons) {
                 Some(Avis::Ranger(place))
             } else {
-                (presse || delaissee(place)).then_some(Avis::Effacer(place))
+                let cede = presse || delaissee(place) || (petite && autour.bloques && laissee(place));
+                cede.then_some(Avis::Effacer(place))
             }
         };
         // Quelqu'un d'autre est à sa place.
@@ -237,6 +242,12 @@ impl Compte {
     /// Ce que Moodix a remis à une place en ouvrant le modèle est à lui aussi.
     fn est_a_l_utilisateur(&self, place: u16) -> bool {
         self.occupants.get(&place).is_none_or(|un| un.rang == Rang::Utilisateur)
+    }
+
+    /// Où l'utilisateur a parlé en dernier.
+    fn derniere_de_l_utilisateur(&self) -> Option<u16> {
+        let siennes = self.occupants.iter().filter(|(_, un)| un.rang == Rang::Utilisateur);
+        siennes.max_by_key(|(_, un)| un.depuis).map(|(place, _)| *place)
     }
 
     /// Sa conversation est-elle encore là, à une place ou en mémoire vive ?

@@ -1147,6 +1147,22 @@ pub(crate) struct PourUnPassage {
     pub(crate) case: Case,
 }
 
+impl PourUnPassage {
+    fn demande(&self, corps: Value, bref: bool) -> DemandeAuModele {
+        DemandeAuModele {
+            corps,
+            breve: bref,
+            case: self.case,
+            annulation: Annulation::new(),
+        }
+    }
+
+    /// Attend que le modèle ait de la place pour cette demande, aussi longtemps qu'il le faut.
+    pub(crate) async fn attendre_sa_place(&self, corps: &Value) {
+        self.fournisseur.attendre(&self.demande(corps.clone(), true)).await;
+    }
+}
+
 impl Demander for PourUnPassage {
     fn etat(&self) -> EtatDuPassage {
         self.etat
@@ -1157,17 +1173,9 @@ impl Demander for PourUnPassage {
         corps: Value,
         bref: bool,
     ) -> impl Future<Output = Result<ReponseDuPassage, moodix_agent::passages::demande::Echec>> + Send {
-        let (fournisseur, case) = (self.fournisseur.clone(), self.case);
+        let (fournisseur, demande) = (self.fournisseur.clone(), self.demande(corps, bref));
         async move {
-            let reponse = fournisseur
-                .repondre(DemandeAuModele {
-                    corps,
-                    breve: bref,
-                    case,
-                    annulation: Annulation::new(),
-                })
-                .await;
-            match reponse {
+            match fournisseur.repondre(demande).await {
                 Ok(ReponseDuModele::Entiere(corps)) => Ok(ReponseDuPassage::Corps(corps)),
                 Ok(ReponseDuModele::Flux(flux)) => match moodix_distants::flux::entiere(flux).await {
                     Ok(corps) => Ok(ReponseDuPassage::Corps(corps)),

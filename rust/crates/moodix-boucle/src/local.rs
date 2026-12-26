@@ -35,6 +35,28 @@ impl ModeleLocal {
     fn corps(&self, adresse: &Adresse, charge: &Value) -> Value {
         moodix_agent::corps::corps_a_l_effort(adresse.architecture, adresse.effort.as_ref(), self.temperature, charge)
     }
+
+    /// Attend que le modèle ait de quoi tenir `corps` où sa conversation est déjà lue : le numéro de la place à lui dire, et ce qui
+    /// la lui garde. Une place que le modèle n'a plus (rouvert avec moins) ne se dit pas : il l'attendrait sans fin.
+    async fn prendre_sa_place(&self, case: Case, corps: &Value, arret: &Annulation) -> (Option<u16>, Option<Depart>) {
+        let places = self.moteur.places();
+        let case = match places {
+            1 => Case { numero: 0, ..case },
+            _ => case,
+        };
+        if case.numero >= places {
+            return (None, None);
+        }
+        // Les consignes de Moodix ne sont que dans ses conversations.
+        let consignes = corps.pointer("/messages/0/content").and_then(Value::as_str);
+        let siennes = &moodix_agent::textes::consignes().ligne_locale;
+        let pour = Pour {
+            conversation: consignes.is_some_and(|consignes| consignes.starts_with(siennes.as_str())),
+            historique: self.historique,
+        };
+        let depart = self.moteur.preparer_la_place(case, corps, pour, arret).await;
+        ((places > 1).then_some(case.numero), depart)
+    }
 }
 
 fn dit(code: Code) -> Echec {
@@ -42,36 +64,29 @@ fn dit(code: Code) -> Echec {
 }
 
 impl Fournisseur for ModeleLocal {
+    fn attendre<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, ()> {
+        async move {
+            if let Some(adresse) = self.moteur.adresse() {
+                let corps = self.corps(&adresse, &demande.corps);
+                self.prendre_sa_place(demande.case, &corps, &demande.annulation).await;
+            }
+        }
+        .boxed()
+    }
+
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         async move {
             let Some(adresse) = self.moteur.adresse() else {
                 return Err(dit(Code::BoucleMoteurPasPret));
             };
             let mut corps = self.corps(&adresse, &demande.corps);
-            // Où sa conversation est déjà lue. Une place que le modèle n'a plus (rouvert avec moins) ne se dit pas : il
-            // l'attendrait sans fin.
-            let places = self.moteur.places();
-            let case = match places {
-                1 => Case { numero: 0, ..demande.case },
-                _ => demande.case,
-            };
-            let mut depart = None;
-            if case.numero < places {
-                // Les consignes de Moodix ne sont que dans ses conversations.
-                let consignes = corps.pointer("/messages/0/content").and_then(Value::as_str);
-                let siennes = &moodix_agent::textes::consignes().ligne_locale;
-                let pour = Pour {
-                    conversation: consignes.is_some_and(|consignes| consignes.starts_with(siennes.as_str())),
-                    historique: self.historique,
-                };
-                let arret = &demande.annulation;
-                depart = self.moteur.preparer_la_place(case, &corps, pour, arret).await;
-                if arret.est_annulee() {
-                    return Err(Echec::Arrete);
-                }
-                if places > 1 {
-                    corps["id_slot"] = json!(case.numero);
-                }
+            let arret = &demande.annulation;
+            let (place, depart) = self.prendre_sa_place(demande.case, &corps, arret).await;
+            if arret.est_annulee() {
+                return Err(Echec::Arrete);
+            }
+            if let Some(place) = place {
+                corps["id_slot"] = json!(place);
             }
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;

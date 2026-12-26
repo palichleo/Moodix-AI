@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 use moodix_agent::passages::demande::{Demander, Echec, EtatModele as EtatDuPassage, Reponse};
 use moodix_agent::passages::memoire::retenir;
 use moodix_core::Probleme;
-use moodix_core::file::{Demande, Genre, Politique, Rang};
+use moodix_core::file::{Demande, Genre, Lieu, Politique, Rang};
 use moodix_engines::etat::EtatModele;
 use moodix_store::souvenirs::a_retenir::{self, ALire, Trouve};
 use moodix_store::souvenirs::{self, etapes};
@@ -89,6 +89,11 @@ impl Demander for AuMemeEndroit<'_> {
         self.modele.etat()
     }
 
+    /// Rien ne presse : une question attend sa place derrière tous les autres, et ce n'est pas un essai raté.
+    async fn attendre(&self, corps: &Value) {
+        self.modele.attendre_sa_place(corps).await;
+    }
+
     async fn demander(&self, corps: Value, bref: bool) -> Result<Reponse, Echec> {
         if dehors(self.etat) != self.dehors {
             return Err(Echec::Autre("un autre modèle a été choisi".into()));
@@ -144,8 +149,12 @@ async fn lire_le_prochain(etat: &Etat) -> Result<ControlFlow<()>, Probleme> {
     };
     // Le modèle parti en route, ou un autre choisi, ce message n'y est pour rien.
     if pret(etat) && dehors(etat) == ici {
-        tracing::info!("Message non lu par la mémoire : {panne:?}");
-        ecrire(etat, message, trouves, true).await?;
+        // Ni quand il répond trop tard parce qu'il travaille pour d'autres.
+        let occupe = panne == Echec::Delai && etat.file.combien(Lieu::ModeleChat) > 0;
+        tracing::info!("Message non lu par la mémoire : {panne:?}, modèle occupé : {occupe}");
+        if !occupe {
+            ecrire(etat, message, trouves, true).await?;
+        }
     }
     Ok(ControlFlow::Break(()))
 }

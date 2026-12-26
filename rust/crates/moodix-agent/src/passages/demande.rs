@@ -43,6 +43,10 @@ pub enum Echec {
 /// Le modèle de chat, vu d'un passage.
 pub trait Demander: Sync {
     fn etat(&self) -> EtatModele;
+    /// Attend que le modèle ait de la place pour `corps`. Ce temps-là n'entre pas dans le délai : il ne travaille pas encore.
+    fn attendre(&self, _corps: &Value) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
     /// Envoie `corps` (messages et réglages, `stream: false`) et rend la réponse entière. `bref` : une réponse courte
     /// suffit, un service distant la fait au moindre effort (`brief`). Le passage tient lui-même son délai et son
     /// arrêt : la demande abandonnée, cette promesse est lâchée.
@@ -63,11 +67,15 @@ pub async fn demander<M: Demander>(
             None => std::future::pending().await,
         }
     };
+    let repondue = async {
+        modele.attendre(&corps).await;
+        let reponse = modele.demander(corps, bref);
+        tokio::time::timeout(delai, reponse).await.unwrap_or(Err(Echec::Delai))
+    };
     tokio::select! {
         biased;
         () = arrete => Err(Echec::Arretee),
-        reponse = modele.demander(corps, bref) => reponse,
-        () = tokio::time::sleep(delai) => Err(Echec::Delai),
+        reponse = repondue => reponse,
     }
 }
 
@@ -162,6 +170,38 @@ pub(crate) mod essais {
         let arret = Annulation::new();
         arret.annuler();
         let fin = demander(&faux, corps, false, Duration::from_secs(60), Some(&arret)).await;
+        assert_eq!(fin, Err(Echec::Arretee));
+    }
+
+    /// Un modèle qui n'a pas de place tout de suite, puis répond aussitôt.
+    struct Plein(Faux, Duration);
+
+    impl Demander for Plein {
+        fn etat(&self) -> EtatModele {
+            self.0.etat()
+        }
+
+        async fn attendre(&self, _corps: &Value) {
+            tokio::time::sleep(self.1).await;
+        }
+
+        async fn demander(&self, corps: Value, bref: bool) -> Result<Reponse, Echec> {
+            self.0.demander(corps, bref).await
+        }
+    }
+
+    #[tokio::test]
+    async fn attendre_sa_place_n_entre_pas_dans_le_delai() {
+        let (corps, delai) = (serde_json::json!({}), Duration::from_millis(40));
+        let plein = Plein(Faux::disant(true, &["oui"]), 5 * delai);
+        let fin = demander(&plein, corps.clone(), true, delai, None).await;
+        assert!(matches!(fin, Ok(Reponse::Corps(_))), "{fin:?}");
+        // Sa place obtenue, le modèle a son délai, pas plus ; et l'arrêt n'attend personne.
+        let fin = demander(&plein, corps.clone(), true, delai, None).await;
+        assert_eq!(fin, Err(Echec::Delai));
+        let arret = Annulation::new();
+        arret.annuler();
+        let fin = demander(&plein, corps, true, delai, Some(&arret)).await;
         assert_eq!(fin, Err(Echec::Arretee));
     }
 }

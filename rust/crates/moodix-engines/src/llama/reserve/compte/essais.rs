@@ -299,3 +299,62 @@ fn rien_n_est_range_pour_personne() {
     assert_eq!(avec(&compte, &vues, fichier, maintenant, |_| true), Avis::Manquer);
     assert_eq!(avec(&compte, &vues, fichier, plus_tard, |_| true), Avis::Ranger(0));
 }
+
+/// Mémoire vive pleine, et plus rien n'avance : un souvenir n'attend pas une heure. Il prend la place de la plus ancienne
+/// conversation que l'utilisateur a laissée, jamais celle où il vient de parler, ni celle d'un agent.
+#[test]
+fn une_petite_question_prend_la_place_d_une_conversation_laissee() {
+    let maintenant = Instant::now();
+    let lui = |place, qui| Voulue {
+        rang: Rang::Utilisateur,
+        ..agent(place, qui, 90_000)
+    };
+    let question = |place| Voulue {
+        rang: Rang::Fond,
+        ..agent(place, 7, 1_800)
+    };
+    let dire = |compte: &Compte, vues: &[Vue], voulue: Voulue, bloques, quand| {
+        let autour = Autour {
+            vues,
+            sauf: &VIDE,
+            attendus: &BTreeSet::new(),
+            bloques,
+            maintenant: quand,
+        };
+        compte.juger(&voulue, autour, |_| false)
+    };
+    let plus_tard = maintenant + SOMMEIL;
+    let compte = passes(&[lui(0, 1), lui(1, 2), lui(2, 3)], maintenant);
+    let vues = [au_repos(60_000), au_repos(60_000), au_repos(60_000)];
+    // À la place de la plus ancienne, ou à une autre que la réserve ne peut pas encore tenir.
+    assert_eq!(dire(&compte, &vues, question(0), true, plus_tard), Avis::Effacer(0));
+    let vues = [au_repos(60_000), au_repos(60_000), au_repos(60_000), au_repos(0)];
+    assert_eq!(dire(&compte, &vues, question(3), true, plus_tard), Avis::Effacer(0));
+    // Quelque chose avance, ou il vient d'y passer : elle attend.
+    assert_eq!(dire(&compte, &vues, question(3), false, plus_tard), Avis::Manquer);
+    assert_eq!(dire(&compte, &vues, question(3), true, maintenant), Avis::Manquer);
+    // Celle où il a parlé en dernier reste, et celle que Moodix a remise en ouvrant le modèle tant qu'il n'a pas parlé ailleurs.
+    assert_eq!(dire(&compte, &vues, question(2), true, plus_tard), Avis::Manquer);
+    assert_eq!(
+        dire(
+            &Compte::new(TOTAL),
+            &[au_repos(198_000), au_repos(0)],
+            question(1),
+            true,
+            plus_tard
+        ),
+        Avis::Manquer
+    );
+    // Un agent dont l'outil dure garde la sienne.
+    let compte = passes(&[agent(0, 1, 90_000), lui(1, 2)], maintenant);
+    assert_eq!(
+        dire(
+            &compte,
+            &[au_repos(90_000), au_repos(90_000)],
+            question(0),
+            true,
+            plus_tard
+        ),
+        Avis::Manquer
+    );
+}
