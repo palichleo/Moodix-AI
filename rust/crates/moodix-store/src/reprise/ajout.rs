@@ -39,10 +39,6 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("projets", Some(Passage::SiAbsente)),
     ("conversations", Some(Passage::DuNouveau("conversations", "id"))),
     ("messages", Some(Passage::DuNouveau("conversations", "conversation"))),
-    (
-        "versions_conversation",
-        Some(Passage::DuNouveau("conversations", "conversation")),
-    ),
     ("journal", Some(Passage::DuNouveau("conversations", "conversation"))),
     ("creations", Some(Passage::DuNouveau("creations", "id"))),
     ("sorties", Some(Passage::DuNouveau("creations", "creation"))),
@@ -51,6 +47,7 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("references_projet", Some(Passage::SiAbsente)),
     ("compteurs_references", Some(Passage::Compteur("projet", "prochain"))),
     ("bobines", Some(Passage::DuNouveau("bobines", "id"))),
+    ("bobines_d_avant", Some(Passage::DuNouveau("bobines", "bobine"))),
     ("distribution", Some(Passage::DuNouveau("distribution", "projet"))),
     ("vignettes", Some(Passage::SiAbsente)),
     ("depenses_cloud", Some(Passage::SiAbsente)),

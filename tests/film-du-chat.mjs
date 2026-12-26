@@ -88,6 +88,7 @@ function monter(t, options = {}) {
   page.corps.append(fil, racine);
   const demandes = fileDesDemandes({ racine }),
     films = filmsDuChat({
+    projetDe: () => 'p1',
       api: s.api,
       demandes,
       voir: (record, index) => ouvertes.push([record.id, index]),

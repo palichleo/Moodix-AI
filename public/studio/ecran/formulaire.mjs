@@ -275,7 +275,7 @@ export function formulaire(studio) {
     // longer on the picture. (0.6.926) « ▶ 65 »: the pictogram of its kind, its number, no word.
     const tag = node('span', 'player-tag' + (staged.coming ? ' is-coming' : ''));
     tag.hidden = staged.said === null;
-    if (!tag.hidden) tag.append(...(staged.kind ? [icone(ICONES_DES_PRISES[screenMode()] ?? 'play', 'petite')] : []), node('span', '', 'Prise ' + staged.said));
+    if (!tag.hidden) tag.append(...(staged.kind ? [icone(ICONES_DES_PRISES[screenMode()] ?? 'play', 'petite')] : []), node('span', '', 'Prise ' + staged.said + (staged.projet ? ' (' + staged.projet + ')' : '')));
     staged.frame.append(tag);
     top.append(head);
     preview.append(top, screen);

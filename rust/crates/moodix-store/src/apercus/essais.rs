@@ -323,3 +323,221 @@ fn ce_que_l_etape_garde_se_relit() {
     assert_eq!(Vue::lire(&json!({"etat": "affichee", "nom": "x.html"})), None);
     assert_eq!(Vue::lire(&json!({"etat": "autre", "nom": "x.html"})), None);
 }
+
+/// Une maquette d'environ 40 Ko : son style, puis des cartes.
+fn maquette(retouche: usize) -> String {
+    let mut page = String::from("<!doctype html>\r\n<html lang=\"fr\"><head><meta charset=\"utf-8\"><style>\r\n");
+    for regle in 0..60 {
+        // Une couleur change à chaque retouche, en haut de la page.
+        let couleur = if regle == 7 { retouche * 17 } else { regle * 31 };
+        page += &format!(".carte-{regle} {{ color: #{couleur:06x}; padding: {regle}px; border-radius: 8px }}\r\n");
+    }
+    page += "</style></head><body>\r\n";
+    for carte in 0..232 {
+        // Un titre change au milieu, et un bloc de plus arrive à chaque retouche.
+        let titre = if carte == 80 {
+            format!("Retouche {retouche} : été")
+        } else {
+            format!("Carte {carte}")
+        };
+        page += &format!(
+            "<section class=\"carte-{}\"><h2>{titre}</h2><p>Le contenu de la carte numéro {carte}, avec son texte et son bouton.</p><button>Voir</button></section>\r\n",
+            carte % 60
+        );
+        if carte < retouche {
+            page += &format!("<aside>Ajout {carte}</aside>\r\n");
+        }
+    }
+    page + "</body></html>\r\n"
+}
+
+/// Une image embarquée, sans motif : `longueur` caractères de base 64.
+fn image_embarquee(graine: u64, longueur: usize) -> String {
+    let mut etat = graine;
+    (0..longueur)
+        .map(|_| {
+            etat = etat.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            char::from(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(etat >> 58) as usize])
+        })
+        .collect()
+}
+
+/// Les octets que prennent les copies des versions (entières et écarts).
+fn poids_des_copies(monde: &Monde) -> u64 {
+    fs::read_dir(monde.historique().join(ICI).join(DOSSIER))
+        .unwrap()
+        .flatten()
+        .filter(|entree| {
+            let extension = entree.path().extension().map(|e| e.to_string_lossy().into_owned());
+            matches!(extension.as_deref(), Some("html" | "ecart"))
+        })
+        .map(|entree| entree.metadata().unwrap().len())
+        .sum()
+}
+
+/// Vingt retouches : chaque version se rend à l'octet près, et une seule copie entière reste.
+fn vingt_retouches(page: impl Fn(usize) -> String, nom: &str) {
+    let monde = Monde::new();
+    let mut entieres = 0;
+    for retouche in 0..=20 {
+        monde.ecrire(&page(retouche));
+        assert_eq!(monde.montrer().version as usize, retouche + 1);
+        entieres += page(retouche).len() as u64;
+    }
+    for retouche in 0..=20 {
+        assert_eq!(
+            monde.lue(retouche as u32 + 1),
+            page(retouche),
+            "version {}",
+            retouche + 1
+        );
+    }
+    let gardes = poids_des_copies(&monde);
+    println!("{nom} : {entieres} octets en copies entières, {gardes} gardés");
+    assert!(gardes < page(0).len() as u64 * 3 / 2, "{gardes}");
+    // La première, puis des écarts faits d'elle.
+    let gardes = monde.historique().join(ICI).join(DOSSIER);
+    assert!(gardes.join("1.html").is_file() && gardes.join("21.ecart").is_file() && !gardes.join("21.html").exists());
+}
+
+#[test]
+fn une_version_ne_garde_que_ce_qui_la_distingue() {
+    vingt_retouches(maquette, "40 Ko retouchée vingt fois");
+    let images: Vec<String> = (0..5).map(|rang| image_embarquee(rang, 1_000_000)).collect();
+    let illustree = |retouche: usize| {
+        let mut page = maquette(retouche);
+        for (rang, image) in images.iter().enumerate() {
+            page += &format!("<img alt=\"{rang} {retouche}\" src=\"data:image/png;base64,{image}\">\r\n");
+        }
+        page
+    };
+    vingt_retouches(illustree, "5 Mo avec des images, retouchée vingt fois");
+}
+
+#[test]
+fn une_maquette_refaite_repart_d_une_copie_entiere() {
+    let monde = Monde::new();
+    let gardes = monde.historique().join(ICI).join(DOSSIER);
+    let refaite = image_embarquee(9, 30_000);
+    let pages = [
+        maquette(0),
+        maquette(1),
+        refaite.clone(),
+        format!("{refaite}<p>retouche</p>"),
+        maquette(2),
+    ];
+    for page in &pages {
+        monde.ecrire(page);
+        monde.montrer();
+    }
+    for (rang, page) in pages.iter().enumerate() {
+        assert_eq!(monde.lue(rang as u32 + 1), *page);
+    }
+    // La quatrième part de la troisième, entière ; la cinquième aussi ne trouve rien à en tirer : entière.
+    let formes: Vec<bool> = (1..=5).map(|n| gardes.join(format!("{n}.html")).is_file()).collect();
+    assert_eq!(formes, [true, false, true, false, true]);
+    assert!(fs::read(gardes.join("4.ecart")).unwrap().starts_with(b"3\n"));
+    // Une toute petite n'a rien à gagner : entière.
+    monde.ecrire("<p>un</p>");
+    monde.montrer();
+    assert!(gardes.join("6.html").is_file());
+}
+
+#[test]
+fn les_copies_d_avant_se_relisent_et_servent_de_base() {
+    let monde = Monde::new();
+    let gardes = monde.historique().join(ICI).join(DOSSIER);
+    monde.ecrire(&maquette(0));
+    monde.montrer();
+    // Comme une version d'avant : une copie entière de chaque, sans écart.
+    monde.ecrire(&maquette(1));
+    monde.montrer();
+    fs::remove_file(gardes.join("2.ecart")).unwrap();
+    fs::write(gardes.join("2.html"), maquette(1)).unwrap();
+    assert_eq!([monde.lue(1), monde.lue(2)], [maquette(0), maquette(1)]);
+    monde.ecrire(&maquette(2));
+    monde.montrer();
+    assert!(fs::read(gardes.join("3.ecart")).unwrap().starts_with(b"2\n"));
+    assert_eq!(monde.lue(3), maquette(2));
+}
+
+#[test]
+fn une_version_abimee_n_en_entraine_pas_d_autres() {
+    let monde = Monde::new();
+    let historique = monde.historique();
+    let gardes = historique.join(ICI).join(DOSSIER);
+    for retouche in 0..4 {
+        monde.ecrire(&maquette(retouche));
+        monde.montrer();
+    }
+    let illisible = |numero: u32| contenu(&historique, ICI, numero).is_err();
+    // Un écart abîmé : lui seul est perdu, et jamais rendu autre qu'il était.
+    let mut abime = fs::read(gardes.join("2.ecart")).unwrap();
+    let dernier = abime.len() - 1;
+    abime[dernier] ^= 1;
+    fs::write(gardes.join("2.ecart"), abime).unwrap();
+    assert_eq!([1, 2, 3, 4].map(illisible), [false, true, false, false]);
+    // La copie entière abîmée emporte ses écarts, et la suivante repart entière.
+    fs::write(gardes.join("1.html"), "abîmée").unwrap();
+    assert_eq!([3, 4].map(illisible), [true, true]);
+    monde.ecrire(&maquette(4));
+    monde.montrer();
+    assert!(gardes.join("5.html").is_file());
+    assert_eq!(monde.lue(5), maquette(4));
+    // Ce que le fichier contient n'est plus relisible : il est gardé de nouveau, et avant d'être remplacé.
+    monde.ecrire(&maquette(3));
+    assert_eq!(monde.montrer().numero, 6);
+    fs::write(gardes.join("6.ecart"), "abîmé").unwrap();
+    let remplacee = revenir(&historique, ICI, 5).unwrap().1.unwrap();
+    assert_eq!(monde.lue(remplacee.numero), maquette(3));
+}
+
+#[test]
+fn un_ecart_laisse_sans_sa_fiche_n_est_jamais_reecrit() {
+    let monde = Monde::new();
+    monde.ecrire(&maquette(0));
+    monde.montrer();
+    let orphelin = monde.historique().join(ICI).join(DOSSIER).join("2.ecart");
+    fs::write(&orphelin, "coupé").unwrap();
+    // Écrite en écart comme en entier, la suivante prend le numéro d'après.
+    monde.ecrire(&maquette(1));
+    assert_eq!(monde.montrer().numero, 3);
+    monde.ecrire("<p>tout autre</p>");
+    assert_eq!(monde.montrer().numero, 4);
+    assert_eq!(fs::read_to_string(orphelin).unwrap(), "coupé");
+}
+
+/// La réponse qui avait fait la copie entière n'est plus là : ce que l'utilisateur avait retouché depuis reste, entier.
+#[test]
+fn une_version_qui_reste_survit_a_celle_dont_elle_partait() {
+    let monde = Monde::new();
+    let gardes = monde.historique().join(ICI).join(DOSSIER);
+    let la = |nom: &str| gardes.join(nom).exists();
+    monde.ecrire(&maquette(0));
+    monde.montrer();
+    let a_la_main = maquette(1);
+    let garder_a_la_main = |contenu: &str| {
+        garder(
+            &monde.historique(),
+            ICI,
+            &monde.fichier(),
+            contenu.as_bytes(),
+            &[],
+            BUREAU,
+            Origine::Remplacee,
+        )
+        .unwrap()
+    };
+    assert_eq!(garder_a_la_main(&a_la_main).numero, 2);
+    assert!(la("1.html") && la("2.ecart"));
+    assert!(oublier(&monde.historique(), ICI, &|_| true).unwrap());
+    assert!(!la("1.html") && !la("1.json") && la("2.html") && !la("2.ecart"));
+    assert_eq!(monde.lue(2), a_la_main);
+    // La suivante part d'elle, et s'en va dans la forme où elle est gardée.
+    monde.ecrire(&maquette(2));
+    monde.montrer();
+    assert!(la("3.ecart"));
+    assert!(oublier(&monde.historique(), ICI, &|_| true).unwrap());
+    assert!(!la("3.ecart") && !la("3.json"));
+    assert_eq!(monde.lue(2), a_la_main);
+}

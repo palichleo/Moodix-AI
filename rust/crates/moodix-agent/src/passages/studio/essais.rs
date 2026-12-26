@@ -217,6 +217,6 @@ async fn enrichir_demande_et_lit_ou_refuse_dans_les_mots_d_origine() {
         .unwrap_err();
     assert_eq!(
         refus.texte(),
-        "Le modèle distant n’a pas répondu en 0 secondes. Réessayez dans un moment."
+        "Le modèle n’a pas répondu en 0 secondes. Réessayez dans un moment."
     );
 }

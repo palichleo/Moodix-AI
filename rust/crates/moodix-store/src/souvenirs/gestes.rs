@@ -7,7 +7,8 @@ use serde_json::Value;
 use super::rappels::faire_sortir;
 use super::{Ou, Souvenir, TEXTE_MAX, est_un_projet, etapes, lire, projet_de};
 use crate::js::{espaces_reduits, longueur};
-use crate::{Sql, conversations, instants, projets};
+use crate::recherche::citations;
+use crate::{Sql, conversations, effacement, instants, projets};
 
 /// Un geste sur un souvenir.
 #[derive(Debug, Clone, PartialEq)]
@@ -128,15 +129,25 @@ pub fn tout_oublier(connexion: &mut Connection) -> Result<usize, Probleme> {
     transaction
         .execute_batch("DELETE FROM rappels; DELETE FROM a_retenir; DELETE FROM souvenirs;")
         .sql()?;
+    citations::sans_les_souvenirs(&transaction)?;
+    effacement::pour_de_bon(&transaction)?;
     transaction.commit().sql()?;
-    crate::base::vider_le_journal(connexion);
+    effacement::finir(connexion);
     Ok(nombre)
 }
 
 /// Ceux oubliés depuis plus de 30 jours, effacés pour de bon, et avec eux ceux qu'ils avaient remplacés. Combien.
-pub fn purger(connexion: &Connection, maintenant_ms: i64) -> Result<usize, Probleme> {
+pub fn purger(connexion: &mut Connection, maintenant_ms: i64) -> Result<usize, Probleme> {
     let limite = instants::iso(maintenant_ms - conversations::CORBEILLE_MS);
-    connexion
+    let transaction = connexion.transaction().sql()?;
+    let purges = transaction
         .execute("DELETE FROM souvenirs WHERE oublie_le < ?1", params![limite])
-        .sql()
+        .sql()?;
+    if purges > 0 {
+        citations::sans_les_souvenirs(&transaction)?;
+        effacement::pour_de_bon(&transaction)?;
+    }
+    transaction.commit().sql()?;
+    effacement::finir(connexion);
+    Ok(purges)
 }

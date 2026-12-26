@@ -11,7 +11,7 @@
 //!   le verrou de `vivant-<pid>` (voir `tourne`).
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
-//!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
+//!   conversation (`{ "q8_0": ["CUDA0 7000 1860 300"] }` ; `f16` : sans l'option) ; absente : il ne sait pas le faire ;
 //! - `mesurePlaces` : la même, à quatre places ; à un autre nombre, la conversation suit ; absente : il ne sait pas le faire ;
 //! - `refusePlaces` : il s'arrête en lisant le modèle quand il doit tenir plusieurs places (« memoire » : la carte n'a plus
 //!   de place). À deux et plus, il écrit ce que llama-server dit de chaque réponse, à la place de `id_slot` ou à la première
@@ -21,6 +21,7 @@
 //! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ; `lignesMtp` :
 //!   les mêmes, quand il devine les mots suivants ;
 //! - `plusieurs` : les réglages qui changent quand il voit plusieurs cartes ;
+//! - `refuseHuit` : il refuse un contexte en 8 bits, avec les mots de llama.cpp ; son `llama-fit-params` ne le compte pas ;
 //! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
 //! - `poids` : les secondes que son journal dit, une fois chargé, avoir mises à lire ses poids, par façon de charger
 //!   (`{ "none": 8.1 }`), puis `CHARGE` ; `refuseDirecte` : il s'arrête avec ces mots quand il doit lire son fichier
@@ -156,6 +157,10 @@ fn reglage() -> (PathBuf, Value) {
     (dossier, serde_json::from_str(&lu).unwrap_or(json!({})))
 }
 
+/// Ce que llama.cpp dit d'un modèle dont les têtes ne se rangent pas par blocs de 32 valeurs.
+const REFUS_HUIT: &str =
+    "0.02.345.678 E llama_init_from_model: K cache type q8_0 with block size 32 does not divide n_embd_head_k=40";
+
 pub fn principal() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (dossier, mut reglage) = reglage();
@@ -183,11 +188,15 @@ pub fn principal() {
     .map(|nom| ((*nom).to_string(), std::env::var(nom).map_or(Value::Null, Value::from)))
     .collect();
     if nom_du_programme() == "llama-fit-params" && args.iter().any(|arg| arg == "--fit-print") {
-        let genre = valeur("--cache-type-k").unwrap_or_default();
+        let genre = valeur("--cache-type-k").unwrap_or_else(|| "f16".into());
         noter(
             &dossier.join("mesures.jsonl"),
             &json!({ "args": args, "env": variables }),
         );
+        if reglage["refuseHuit"] == true && genre == "q8_0" {
+            eprintln!("{REFUS_HUIT}");
+            std::process::exit(1);
+        }
         let a_une = reglage["mesure"][&genre].as_array();
         let places: Option<f64> = valeur("--parallel").and_then(|places| places.parse().ok());
         let a_quatre = reglage["mesurePlaces"][&genre].as_array();
@@ -310,6 +319,11 @@ pub fn principal() {
     };
     if reglage["refuseCarte"] == true && couches > 0 {
         eprintln!("0.01.002.003 E llama_model_load: error loading model: cudaMalloc failed: out of memory");
+        std::process::exit(1);
+    }
+    if reglage["refuseHuit"] == true && valeur("--cache-type-k").is_some() {
+        eprintln!("{REFUS_HUIT}");
+        eprintln!("0.02.345.700 E srv    load_model: failed to create_context with model 'modele.gguf'");
         std::process::exit(1);
     }
     if reglage["refuseTelQuel"] == true && !args.iter().any(|arg| arg == "--override-kv") {

@@ -39,6 +39,7 @@
 @import url('../prises/cadre.css') layer(lieux.dessous);
 @import url('../prises/fiche.css') layer(lieux.dessous);
 @import url('../prises/oeil.css') layer(lieux.dessous);
+@import url('../prises/filtres.css') layer(lieux);
 @import url('../prises/archives.css') layer(lieux);
 @import url('../prises/tuile.css') layer(lieux);
 @import url('../prises/vue.css') layer(lieux);

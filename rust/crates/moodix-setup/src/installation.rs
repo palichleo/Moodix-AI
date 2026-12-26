@@ -17,6 +17,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use serde::{Deserialize, Serialize};
 
 use crate::canal::Telechargeable;
+use crate::chemins_longs;
 use crate::disposition::{self, Actuelle, Disposition, Installation, Integration};
 use crate::emplacements::Emplacements;
 use crate::integration;
@@ -32,6 +33,8 @@ use crate::version::Version;
 #[serde(rename_all = "kebab-case")]
 pub enum Travail {
     Programme,
+    /// Microsoft Visual C++, seulement quand il manque : les moteurs ne s'ouvrent pas sans lui.
+    VisualCpp,
     Reprise,
     Ffmpeg,
     MoteurChat,
@@ -211,6 +214,16 @@ pub async fn installer_le_programme(
 ) -> Result<(Disposition, Version), Probleme> {
     let e = &choix.emplacements;
     let disposition = Disposition::depuis_dossier(&e.programme);
+    // Une première installation seulement : celle qui est là s'est faite, elle se met à jour où elle est.
+    if !disposition.racine.join(disposition::INSTALLATION).is_file() {
+        let manifeste = match provenance {
+            Provenance::Locale(paquet) => source::manifeste(paquet).ok(),
+            Provenance::Canal(_) => None,
+        };
+        if chemins_longs::trop_profond(e, choix.creation_possible, manifeste.as_ref()).is_some() {
+            return Err(Probleme::new(Code::InstallationCheminTropLong));
+        }
+    }
     let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
     let chemin_journal = journal_de(&disposition);
     oublier_l_ailleurs(choix, &disposition);

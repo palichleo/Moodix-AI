@@ -183,6 +183,33 @@ test('une conversation lue se nomme ; une recherche vide le dit et n’a rien à
   assert.equal(r.trace.bloc.children[1].querySelector('.ligne').getAttribute('aria-expanded'), null);
 });
 
+test('effacée depuis, une conversation garde sa place : « conversation effacée », grisée, sans clic ni date', t => {
+  const effacee = { effacee: true },
+    la = { id: 'c2', titre: 'Le second', le: '2026-10-13T10:00:00', extrait: 'un autre' },
+    r = reponse(t, [
+      { genre: 'lit', ms: 40, resume: '', conversation: effacee },
+      { genre: 'cherche', ms: 40, resume: 'logo', conversations: [effacee, la] },
+      { genre: 'cherche', ms: 40, resume: 'phare', conversations: [effacee] },
+    ]);
+  r.ouvrir();
+  assert.deepEqual(r.lignes(), [
+    ['Lu', 'conversation effacée', ''],
+    ['Cherché', 'vos conversations : logo', '2 conversations'],
+    ['Cherché', 'vos conversations : phare', '1 conversation'],
+  ]);
+  const [lue] = r.trace.bloc.children;
+  assert.ok(lue.classList.contains('partie'));
+  assert.equal(lue.querySelector('.ligne').disabled, true);
+  // Celle qui reste est choisie d'emblée ; la place de l'autre n'est pas un bouton.
+  const puits = r.deplier(1);
+  assert.deepEqual(puits.querySelector('.sites').children.map(une => [une.textContent, une.getAttribute('aria-pressed')]), [['conversation effacée', null], ['Le second', 'true']]);
+  assert.match(puits.querySelector('.prose').textContent, /un autre$/);
+  puits.querySelector('.sites button').click();
+  assert.deepEqual(r.ouvertes, ['c2']);
+  const seule = r.deplier(2);
+  assert.deepEqual([seule.textContent, seule.querySelector('.prose')], ['conversation effacée', null]);
+});
+
 test('un souvenir remplacé : « Remplacé », barré comme un oublié, sans aucun geste ni signet', t => {
   const r = reponse(t, [retient('retenu', { souvenir: { remplace: true } })]);
   assert.equal(r.signet().hidden, true);

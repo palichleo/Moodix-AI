@@ -223,6 +223,16 @@ pub fn instance(donnees: &Path) -> Option<Instance> {
     moodix_machine::processus::vivant(instance.pid).then_some(instance)
 }
 
+/// Le serveur de ce dossier revenu de lui-même (une mise à jour qui le rouvre) : celui que `moodix.instance` nomme, quand il
+/// répond sur son port.
+pub fn revenu(donnees: &Path) -> Option<Bref> {
+    let instance = instance(donnees)?;
+    match present(instance.port, REPONSE) {
+        Ok(Present::Moodix(bref)) if bref.pid == Some(instance.pid) => Some(*bref),
+        Ok(_) | Err(_) => None,
+    }
+}
+
 /// `moodix.instance` est encore là : le serveur n'a pas fini proprement (il le retire en s'arrêtant).
 pub fn instance_laissee(donnees: &Path) -> bool {
     donnees.join("moodix.instance").is_file()

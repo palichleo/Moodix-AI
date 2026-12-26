@@ -2,7 +2,7 @@
 //! de bon, un projet est supprimé.
 
 use moodix_core::Probleme;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Params, params};
 use serde_json::Value;
 
 use super::rappels::faire_sortir;
@@ -10,13 +10,15 @@ use crate::Sql;
 use crate::messages::ecrit_par_l_utilisateur;
 
 /// Les messages de `conversation` passent de `avant` à `apres` : ce qui tient à un message de l'utilisateur le suit à son
-/// nouveau rang, et le quitte quand il n'y est plus ou qu'il dit autre chose.
+/// nouveau rang, et part avec lui quand il n'y est plus ou qu'il dit autre chose, les souvenirs qui en venaient compris, où
+/// qu'ils servent. Vrai : des souvenirs sont partis.
 pub fn les_messages(
     connexion: &Connection,
     conversation: &str,
     avant: &[Value],
     apres: &[Value],
-) -> Result<(), Probleme> {
+) -> Result<bool, Probleme> {
+    let mut oublies = false;
     let ecrits = |messages: &[Value]| -> Vec<usize> {
         (0..messages.len())
             .filter(|rang| ecrit_par_l_utilisateur(&messages[*rang]))
@@ -39,12 +41,12 @@ pub fn les_messages(
                 WHERE souvenirs.id = r.souvenir AND conversation = ?1 AND rang < ?2 AND lu IS NULL",
             "DELETE FROM rappels WHERE conversation = ?1 AND rang >= ?2",
             "DELETE FROM a_retenir WHERE conversation = ?1 AND rang >= ?2",
-            "UPDATE souvenirs SET rang = NULL WHERE conversation = ?1 AND rang >= ?2",
             "UPDATE souvenirs SET oublie_conversation = NULL, oublie_rang = NULL
                 WHERE oublie_conversation = ?1 AND oublie_rang >= ?2",
         ] {
             connexion.execute(requete, params![conversation, depuis]).sql()?;
         }
+        oublies = retirer(connexion, conversation, depuis)?;
     }
     let changes: Vec<(i64, i64)> = anciens
         .iter()
@@ -60,6 +62,42 @@ pub fn les_messages(
     for (_, nouveau) in &changes {
         deplacer(connexion, conversation, -1 - nouveau, *nouveau)?;
     }
+    Ok(oublies)
+}
+
+/// Efface les souvenirs que `conversation` a donnés à partir du rang `depuis`. Un souvenir que l'un d'eux avait remplacé, et dont
+/// le message est toujours là, revient en service.
+fn retirer(connexion: &Connection, conversation: &str, depuis: i64) -> Result<bool, Probleme> {
+    const PARTIS: &str = "(SELECT id FROM souvenirs WHERE conversation = ?1 AND rang >= ?2)";
+    // De proche en proche : remplacé par un parti lui-même remplacé, il l'est maintenant par ce dernier.
+    let detacher = format!(
+        "UPDATE souvenirs SET remplace_par =
+            (SELECT suivant.remplace_par FROM souvenirs suivant WHERE suivant.id = souvenirs.remplace_par)
+         WHERE remplace_par IN {PARTIS} AND id NOT IN {PARTIS}"
+    );
+    while connexion.execute(&detacher, params![conversation, depuis]).sql()? > 0 {}
+    taire(connexion, PARTIS, params![conversation, depuis])?;
+    let partis = connexion
+        .execute(
+            "DELETE FROM souvenirs WHERE conversation = ?1 AND rang >= ?2",
+            params![conversation, depuis],
+        )
+        .sql()?;
+    Ok(partis > 0)
+}
+
+/// Les mots des souvenirs `partis` ne se redisent pas dans ce qu'une correction rappelle d'avant elle.
+fn taire(connexion: &Connection, partis: &str, valeurs: impl Params) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            &format!(
+                "UPDATE rappels SET avant = NULL WHERE avant IN (
+                    SELECT texte FROM souvenirs WHERE id IN {partis}
+                    UNION SELECT lu FROM souvenirs WHERE lu IS NOT NULL AND id IN {partis})"
+            ),
+            valeurs,
+        )
+        .sql()?;
     Ok(())
 }
 
@@ -89,17 +127,32 @@ pub fn conversation_deplacee(connexion: &Connection, conversation: &str) -> Resu
     Ok(())
 }
 
-/// `conversation` est effacée pour de bon : ce qui ne valait que pour elle part ; le reste, que l'utilisateur voit et peut
-/// oublier, ne dit plus d'où il vient. Ses rappels et ses messages à lire partent avec sa ligne.
-pub fn conversation_effacee(connexion: &Connection, conversation: &str) -> Result<(), Probleme> {
+/// `conversation` est effacée pour de bon. `par_l_utilisateur` : tous les souvenirs qui en viennent partent, où qu'ils servent, et
+/// ceux qu'ils avaient remplacés. Après son temps dans la corbeille : ce qui ne valait que pour elle part ; le reste, que
+/// l'utilisateur voit et peut oublier, ne dit plus d'où il vient. Ses rappels et ses messages à lire partent avec sa ligne.
+/// Vrai : des souvenirs sont partis.
+pub fn conversation_effacee(
+    connexion: &Connection,
+    conversation: &str,
+    par_l_utilisateur: bool,
+) -> Result<bool, Probleme> {
+    let partis =
+        "(WITH RECURSIVE partis(id) AS (SELECT id FROM souvenirs WHERE conversation = ?1 AND (?2 OR ou = 'conversation')
+            UNION SELECT s.id FROM souvenirs s JOIN partis p ON s.remplace_par = p.id) SELECT id FROM partis)";
+    taire(connexion, partis, params![conversation, par_l_utilisateur])?;
+    let effaces = connexion
+        .execute(
+            &format!("DELETE FROM souvenirs WHERE id IN {partis}"),
+            params![conversation, par_l_utilisateur],
+        )
+        .sql()?;
     for requete in [
-        "DELETE FROM souvenirs WHERE conversation = ?1 AND ou = 'conversation'",
         "UPDATE souvenirs SET conversation = NULL, rang = NULL, dit = '', lu = NULL WHERE conversation = ?1",
         "UPDATE souvenirs SET oublie_conversation = NULL, oublie_rang = NULL WHERE oublie_conversation = ?1",
     ] {
         connexion.execute(requete, params![conversation]).sql()?;
     }
-    Ok(())
+    Ok(effaces > 0)
 }
 
 /// `projet` est supprimé : ses souvenirs suivent la conversation où ils ont été dits et ne servent plus que là. Elle est rendue

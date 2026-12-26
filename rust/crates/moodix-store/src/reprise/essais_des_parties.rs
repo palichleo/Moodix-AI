@@ -203,22 +203,23 @@ async fn les_references_reprises_sont_celles_que_l_ancien_serveur_lisait() {
 async fn les_bobines_reprises_se_lisent_comme_avant_dans_leur_texte_exact() {
     let attendu = attendu();
     let (_dossier, _cible, base, rapport) = reprendre(&ancien());
-    for projet in ["inbox", P, Q] {
-        let listees: Vec<Value> = crate::bobines::lister(&base, projet)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|bobine| sans(bobine, &["updatedAt"]))
-            .collect();
-        let mut voulues = attendu["bobines"][projet].as_array().unwrap().clone();
-        let mut lues = listees.clone();
-        let cle = |v: &Value| v["id"].as_str().unwrap().to_string();
-        voulues.sort_by_key(cle);
-        lues.sort_by_key(cle);
-        assert_eq!(lues, voulues, "{projet}");
-    }
+    // Celles de tous les projets, ensemble.
+    let mut lues: Vec<Value> = crate::bobines::lister(&base)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|bobine| sans(bobine, &["updatedAt"]))
+        .collect();
+    let mut voulues: Vec<Value> = ["inbox", P, Q]
+        .iter()
+        .flat_map(|projet| attendu["bobines"][projet].as_array().unwrap().clone())
+        .collect();
+    let cle = |v: &Value| v["id"].as_str().unwrap().to_string();
+    voulues.sort_by_key(cle);
+    lues.sort_by_key(cle);
+    assert_eq!(lues, voulues);
     assert_eq!(
-        crate::bobines::lire(&base, Q, "00000905-0000-4000-8000-000000000000")
+        crate::bobines::lire(&base, "00000905-0000-4000-8000-000000000000")
             .await
             .unwrap(),
         attendu["bobine_ancienne"]
@@ -245,11 +246,11 @@ async fn les_bobines_reprises_se_lisent_comme_avant_dans_leur_texte_exact() {
     assert!(texte.contains("\"inconnu\""));
     // Les deux copies mises de côté : la dernière revient d'abord.
     assert_eq!(rapport.compte("bobines", "reprises dans la corbeille"), 2);
-    crate::bobines::restaurer(&base, P, "00000902-0000-4000-8000-000000000000")
+    crate::bobines::restaurer(&base, "00000902-0000-4000-8000-000000000000")
         .await
         .unwrap();
     assert_eq!(
-        crate::bobines::lire(&base, P, "00000902-0000-4000-8000-000000000000")
+        crate::bobines::lire(&base, "00000902-0000-4000-8000-000000000000")
             .await
             .unwrap()["name"],
         "Mise de côté encore"
@@ -262,18 +263,55 @@ async fn les_bobines_reprises_se_lisent_comme_avant_dans_leur_texte_exact() {
             .any(|(partie, raison)| *partie == "bobines" && raison.ends_with("notes.json : pas une bobine"))
     );
     // Le son apporté est copié, et nommé par sa bobine.
-    let sons = crate::bobines::sons_importes(&base, P).await.unwrap();
-    assert_eq!(
-        sons, None,
-        "une bobine illisible du projet : on ne sait pas ce qu'elle nomme"
-    );
-    assert_eq!(
-        crate::bobines::utilisations(&base, "inbox", true).await.unwrap()[0],
-        (
-            format!("{C}/00000012-0000-4000-8000-000000000000/0"),
-            vec!["Le pêcheur, changé".to_string()]
-        )
-    );
+    let sons = crate::bobines::sons_importes(&base).await.unwrap();
+    assert_eq!(sons, None, "une bobine illisible : on ne sait pas ce qu'elle nomme");
+    let utilisations = crate::bobines::utilisations(&base, true).await.unwrap();
+    assert!(utilisations.contains(&(
+        format!("{C}/00000012-0000-4000-8000-000000000000/0"),
+        vec!["Le pêcheur, changé".to_string()]
+    )));
+}
+
+/// Un dossier de projet recopié à la main : la même bobine, et sa copie de la corbeille, dans deux projets.
+#[tokio::test]
+async fn la_meme_bobine_dans_deux_projets_donne_deux_bobines() {
+    let source = tempfile::tempdir().unwrap();
+    let id = "00000900-0000-4000-8000-000000000000";
+    let poser = |projet: &str, nom: &str, le: &str| {
+        let ici = source.path().join("montages").join(projet);
+        fs::create_dir_all(ici.join("corbeille")).unwrap();
+        let mut bobine = crate::bobines::modele::nouvelle(nom, "16:9", id, "2026-11-20T03:00:00.000Z").unwrap();
+        bobine.insert("updatedAt".into(), json!(le));
+        bobine.insert("inconnu".into(), json!(nom));
+        let texte = serde_json::to_string_pretty(&bobine).unwrap();
+        fs::write(ici.join(format!("{id}.json")), &texte).unwrap();
+        fs::write(ici.join("corbeille").join(format!("{id}-20261201100000.json")), &texte).unwrap();
+        texte
+    };
+    poser(P, "D’avant", "2026-11-21T00:00:00.000Z");
+    let dernier = poser(Q, "Changée depuis", "2026-11-22T00:00:00.000Z");
+    let (_dossier, _cible, base, _) = reprendre(source.path());
+    let listees = crate::bobines::lister(&base).await.unwrap();
+    let noms: Vec<&str> = listees.iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(noms, ["Changée depuis", "D’avant"]);
+    assert_eq!(listees[0]["id"], id);
+    let neuf = listees[1]["id"].as_str().unwrap();
+    assert_ne!(neuf, id);
+    assert_eq!(crate::bobines::lire(&base, neuf).await.unwrap()["id"], neuf);
+    // Chacune garde sa copie de la corbeille.
+    let corbeille = crate::bobines::a_la_corbeille(&base).await.unwrap();
+    assert!([id, neuf].iter().all(|id| corbeille.iter().any(|b| b["id"] == *id)));
+    let texte: String = base
+        .avec(move |c| {
+            c.query_row(
+                "SELECT texte FROM bobines WHERE id = ?1 AND corbeille_le IS NULL",
+                [id],
+                |r| r.get(0),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(texte, dernier, "celle qui garde son identifiant garde son texte exact");
 }
 
 #[tokio::test]
@@ -332,11 +370,11 @@ async fn reprendre_deux_fois_le_meme_dossier_donne_la_meme_base() {
         crate::references::lister(&premiere, None).await.unwrap(),
         crate::references::lister(&seconde, None).await.unwrap()
     );
+    assert_eq!(
+        crate::bobines::lister(&premiere).await.unwrap(),
+        crate::bobines::lister(&seconde).await.unwrap()
+    );
     for projet in ["inbox", P, Q] {
-        assert_eq!(
-            crate::bobines::lister(&premiere, projet).await.unwrap(),
-            crate::bobines::lister(&seconde, projet).await.unwrap()
-        );
         assert_eq!(
             crate::distribution::lire(&premiere, projet).await.unwrap()["members"]
                 .as_array()

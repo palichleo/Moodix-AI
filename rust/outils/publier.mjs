@@ -7,8 +7,9 @@
 //
 // La clé privée reste sur cet ordinateur (`~/.moodix/moodix-signature.cle`, ou `--cle <fichier>`) : jamais dans git, chez
 // GitHub ni dans un message. « signer » relit les fichiers publiés tels que tout le monde les télécharge, signe leur
-// description, et l'envoie seule sur la branche `canal`, que les copies installées lisent. Rien d'autre ne bouge : ni
-// `main`, ni les fichiers de travail. `--sans-envoi` prépare tout et n'envoie rien.
+// description, et l'envoie seule sur la branche `canal`, que les copies installées lisent. Puis `main`, la page d'accueil
+// chez GitHub, avance jusqu'à la balise de la version, par une avance simple, jamais forcée. Les fichiers de travail et les
+// branches de cet ordinateur ne bougent pas. `--sans-envoi` prépare tout et n'envoie rien.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,8 @@ import { fileURLToPath } from 'node:url';
 
 const rust = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   depot = resolve(rust, '..'),
-  BRANCHE = 'canal';
+  BRANCHE = 'canal',
+  VITRINE = 'main';
 const [quoi, ...suite] = process.argv.slice(2);
 const option = (nom, sinon) => (suite.includes(nom) ? suite.splice(suite.indexOf(nom), 2)[1] : sinon),
   drapeau = nom => suite.includes(nom) && Boolean(suite.splice(suite.indexOf(nom), 1));
@@ -103,6 +105,34 @@ function notes(version, dossier) {
   return readFileSync(join(rust, 'outils', 'notes-de-version.md'), 'utf8').replace(/\{([a-z-]+)\}/g, (tout, nom) => mots[nom] ?? tout);
 }
 
+/** `main` rejoint l'enregistrement de la balise de la version, s'il le peut sans rien réécrire. La signature est déjà
+    partie : ce qui l'en empêche est dit, et la commande réussit quand même. */
+function avancerMain(version) {
+  const balise = `v${version}`;
+  const dit = pourquoi => console.log(`Attention : la branche ${VITRINE} n'a pas bougé. ${pourquoi}`);
+  try {
+    const lire = ref => {
+      if (!git(['ls-remote', distant, ref], { stdio: ['ignore', 'pipe', 'pipe'] })) return '';
+      git(['fetch', '--quiet', '--no-tags', distant, ref], { stdio: ['ignore', 'pipe', 'pipe'] });
+      return git(['rev-parse', 'FETCH_HEAD^{commit}']);
+    };
+    const vise = lire(`refs/tags/${balise}`);
+    if (!vise) return dit(`La balise ${balise} n'est pas sur le dépôt.`);
+    const la = lire(`refs/heads/${VITRINE}`);
+    const contient = (ancien, recent) => {
+      const { status, stderr } = spawnSync('git', ['merge-base', '--is-ancestor', ancien, recent], { cwd: travail, encoding: 'utf8' });
+      if (status !== 0 && status !== 1) throw new Error(stderr.trim());
+      return status === 0;
+    };
+    if (la && contient(vise, la)) return console.log(`La branche ${VITRINE} contient déjà la ${version}.`);
+    if (la && !contient(la, vise)) return dit(`Elle a des enregistrements que ${balise} n'a pas : l'avancer les effacerait.`);
+    git(['push', distant, `${vise}:refs/heads/${VITRINE}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    console.log(`La branche ${VITRINE} est à la ${version}.`);
+  } catch (erreur) {
+    dit(String(erreur.stderr || erreur.message).trim());
+  }
+}
+
 const nombres = version => version.split('.').map(Number);
 const plusRecente = (a, b) => nombres(a).reduce((s, n, i) => s || n - nombres(b)[i], 0) > 0;
 
@@ -121,7 +151,7 @@ async function signer(version) {
     outil('canal', '--version', version, '--numero', String((manifeste?.numero ?? 0) + 1), '--paquet', join(ici, paquet), '--installeur', join(ici, installeur), '--adresse', dossier, '--cle', cle, '--vers', sortie);
     // Relu avec les clés du dépôt, comme une copie installée : une clé oubliée se voit ici, pas chez les gens.
     console.log(outil('verifier', join(sortie, 'canal.json')));
-    if (sansEnvoi) return console.log(`Rien n'est envoyé.\n${readFileSync(join(sortie, 'canal.json'), 'utf8')}`);
+    if (sansEnvoi) return console.log(`Rien n'est envoyé, et la branche ${VITRINE} ne bouge pas.\n${readFileSync(join(sortie, 'canal.json'), 'utf8')}`);
     // Un enregistrement fait à part, sans toucher aux fichiers de travail ni à ce qui est préparé.
     const env = { ...process.env, GIT_INDEX_FILE: join(ici, 'index') };
     for (const nom of ['canal.json', 'canal.json.sig']) {
@@ -132,6 +162,7 @@ async function signer(version) {
       neuf = git(['commit-tree', arbre, ...(commit ? ['-p', commit] : []), '-m', `Moodix ${version}`]);
     git(['push', distant, `${neuf}:refs/heads/${BRANCHE}`], { stdio: ['ignore', 'pipe', 'inherit'] });
     console.log(`Fait : les copies installées verront Moodix ${version} dans les cinq minutes.`);
+    avancerMain(version);
   } finally {
     rmSync(ici, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

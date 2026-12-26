@@ -9,7 +9,7 @@
 //! - `arbre`, `familles` : les dossiers d'un dossier de modèles, les familles (lib/model-tree.mjs, lib/families.mjs).
 //! - `workflows` : les modes de création, leur vérification, leur travail et leur catalogue (lib/native-workflows.mjs).
 //! - `effort` : la force de réflexion des modèles dont le gabarit lit `reasoning_effort`.
-//! - `reglages` : la mémoire de la conversation et les mots devinés, réglés pour un LLM.
+//! - `reglages` : les mots devinés et la température, réglés pour un LLM.
 //! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
 //! - `noms` : le nom de chaque réglage tel que la page le montre (public/setting-names.mjs).
 //! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
@@ -22,6 +22,7 @@
 //! - `copies` : les copies de modèles des versions d'avant, que Moodix n'ouvre plus.
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
+//! - `visual_cpp` : Microsoft Visual C++, dont les moteurs ont besoin, posé quand il manque.
 //!
 //! - `versions` : les versions d'un modèle, celle qui sert, et le workflow fait avec elle (lib/model-versions.mjs).
 //!
@@ -53,4 +54,5 @@ pub mod sortie;
 pub mod sources;
 pub mod telechargements;
 pub mod versions;
+pub mod visual_cpp;
 pub mod workflows;

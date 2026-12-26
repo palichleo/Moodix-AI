@@ -63,6 +63,8 @@ fn chaque_motif_se_compile() {
         demande::fin_ponctuee(),
         demande::fin_de_phrase(),
         bobine::musique(),
+        ailleurs::chiffres(),
+        ailleurs::numero_dit(),
     ] {
         assert!(!motif.as_str().is_empty());
     }

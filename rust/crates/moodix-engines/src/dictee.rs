@@ -699,7 +699,8 @@ impl Dictee {
             if self.fermee.est_annulee() {
                 return Err(Probleme::new(Code::DicteeFermeture));
             }
-            if place != "gpu" || probleme.statut == 409 {
+            // (Sans Visual C++, le processeur ne l'ouvrirait pas non plus, et Windows redemanderait.)
+            if place != "gpu" || probleme.statut == 409 || self.options.moteur.demanderait_windows() {
                 return Err(self.echouee(probleme));
             }
             // La carte l'a refusée (plus de place, un build qui ne lit pas ce modèle) : le processeur la prend.
@@ -730,7 +731,9 @@ impl Dictee {
                     self.interne().echecs.remove(&build.chemin);
                     return Ok(());
                 }
-                Err(probleme) if probleme.statut == 409 => return Err(probleme),
+                Err(probleme) if probleme.statut == 409 || self.options.moteur.demanderait_windows() => {
+                    return Err(probleme);
+                }
                 Err(probleme) => {
                     echec = probleme;
                     *self.interne().echecs.entry(build.chemin).or_default() += 1;
@@ -766,6 +769,7 @@ impl Dictee {
             // Chaque son est neuf : ce que llama.cpp garderait des dictées faites n'est jamais relu.
             cache_des_prompts: false,
             chat: false,
+            seize: false,
             options: moodix_models::reglages::Options::default(),
         };
         let moteur = &self.options.moteur;

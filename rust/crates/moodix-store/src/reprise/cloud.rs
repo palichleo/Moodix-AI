@@ -88,7 +88,7 @@ fn texte_js(valeur: &Value) -> String {
 fn mis_de_cote(rapport: &mut Rapport) -> Value {
     rapport.ecarter(
         PARTIE,
-        "cloud-spending.json illisible : mis de côté, les créations cloud attendent « J’ai vu »",
+        "cloud-spending.json illisible : mis de côté, les créations en ligne attendent « J’ai vu »",
     );
     json!({ "file": "cloud-spending.json", "at": instants::maintenant() })
 }

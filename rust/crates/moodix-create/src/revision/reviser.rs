@@ -10,8 +10,7 @@ use super::modifs::prompt_ecrit;
 use super::roles::{entrees_par_role, image_du_format};
 use crate::createur::Createur;
 use crate::demande::{
-    dire_le_telechargement, libre_au_modele, taille_du_travail, tient_avec_la_camera, verifier_l_image_de_debut,
-    verifier_les_composants,
+    libre_au_modele, taille_du_travail, tient_avec_la_camera, verifier_l_image_de_debut, verifier_les_composants,
 };
 use crate::proposition::{self, Proposition, Vie, verbe_de_regle};
 
@@ -125,7 +124,6 @@ impl Createur {
                 args.get("references").cloned().unwrap_or(Value::Null),
             );
         }
-        let mut offre: Option<Value> = None;
         if let Some(modele) = modele.as_ref().filter(|m| m.as_str() != Some(workflow.id())) {
             let se_change = proposition.modeles.is_some() || crate::choix::change_de_modele(&proposition);
             let Some(modele) = modele.as_str().filter(|_| se_change) else {
@@ -161,48 +159,23 @@ impl Createur {
                 return Err(Probleme::new(Code::RaisonDite).avec("raison", eteint));
             }
             let cible = self.monde().lire_workflow(modele.to_string()).await?;
-            if !moodix_store::js::vrai(choix.get("missing")) {
-                return self
-                    .rechoisir(
-                        &id,
-                        &proposition,
-                        &workflow,
-                        &cible,
-                        entrees,
-                        tenues,
-                        prompt,
-                        etape,
-                        &autres,
-                    )
-                    .await;
+            // Un modèle à télécharger ne se prend pas ici (la carte le grise) : « Créer » aurait fait avec celui d'avant.
+            if moodix_store::js::vrai(choix.get("missing")) {
+                return Err(Probleme::new(Code::ModeleAbsentIci).avec("nom", cible.nom()));
             }
-            let listee = workflows
-                .iter()
-                .find(|w| w.get("id").and_then(Value::as_str) == Some(modele))
-                .cloned();
-            let trouvee = match listee {
-                Some(l) => self.monde().offre(l).await,
-                None => None,
-            };
-            let Some(trouvee) = trouvee.filter(|o| moodix_store::js::vrai(o.get("complete"))) else {
-                return Err(Probleme::new(Code::WorkflowPasPret)
-                    .avec("nom", cible.nom())
-                    .avec("raison", "un fichier manque.")
-                    .statut(409));
-            };
-            let mut dite = Map::new();
-            dite.insert("workflowId".into(), json!(cible.id()));
-            dite.insert("workflowName".into(), json!(cible.nom()));
-            dite.insert("family".into(), json!(cible.pipeline()));
-            dire_le_telechargement(&mut dite, &trouvee);
-            if moodix_store::js::vrai(trouvee.get("convert")) {
-                dite.insert("convert".into(), json!(true));
-                dite.insert("room".into(), trouvee.get("room").cloned().unwrap_or(Value::Null));
-            }
-            if let Some(moteur) = trouvee.get("engine").filter(|m| moodix_store::js::vrai(Some(m))) {
-                dite.insert("engine".into(), moteur.clone());
-            }
-            offre = Some(Value::Object(dite));
+            return self
+                .rechoisir(
+                    &id,
+                    &proposition,
+                    &workflow,
+                    &cible,
+                    entrees,
+                    tenues,
+                    prompt,
+                    etape,
+                    &autres,
+                )
+                .await;
         }
         if let Some(retrait) = &retrait {
             (entrees, tenues) = self.retirer_une_entree(
@@ -387,11 +360,7 @@ impl Createur {
         let mut nouvelle = Proposition {
             id: uuid::Uuid::new_v4().to_string(),
             jeton: uuid::Uuid::new_v4().to_string(),
-            vie: if offre.is_some() {
-                Vie::AttendUnTelechargement
-            } else {
-                Vie::Proposee
-            },
+            vie: Vie::Proposee,
             workflow,
             arguments: args,
             arguments_accord: args_accord,
@@ -429,14 +398,11 @@ impl Createur {
         }
         self.lire_la_carte(&mut nouvelle).await;
         let auto = self.depart_de(&nouvelle).await;
-        let mut vue = proposition::vue(&mut nouvelle, self.monde(), &familles, auto);
+        let vue = proposition::vue(&mut nouvelle, self.monde(), &familles, auto);
         {
             let mut etat = self.etat();
             etat.retirer(&id);
             etat.garder(nouvelle);
-        }
-        if let (Some(offre), Some(objet)) = (offre, vue.as_object_mut()) {
-            objet.insert("offer".into(), offre);
         }
         Ok(vue)
     }

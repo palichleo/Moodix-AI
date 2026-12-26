@@ -5,31 +5,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-use crate::moe::TypeContexte;
-
-/// « Mémoire de la conversation » : avec combien de bits elle est gardée.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Conversation {
-    #[default]
-    Auto,
-    F16,
-    Q8,
-    Q4,
-}
-
-impl Conversation {
-    /// Le type demandé à llama.cpp ; rien : à Moodix de choisir.
-    pub fn genre(self) -> Option<TypeContexte> {
-        match self {
-            Conversation::Auto => None,
-            Conversation::F16 => Some(TypeContexte::F16),
-            Conversation::Q8 => Some(TypeContexte::Q8_0),
-            Conversation::Q4 => Some(TypeContexte::Q4_0),
-        }
-    }
-}
-
 /// « Deviner les mots suivants (MTP) », avec la tête que certains modèles ont pour cela, ou le fichier DFLASH posé à
 /// côté d'eux.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,12 +64,11 @@ impl<'de> Deserialize<'de> for Temperature {
     }
 }
 
-/// Tous, tels que `config.json` et `models.json` les gardent : absents quand ils sont automatiques.
+/// Tous, tels que `config.json` et `models.json` les gardent : absents quand ils sont automatiques. Un réglage qui n'existe
+/// plus (`kvCache`, jusqu'à la 0.7.349) y est ignoré, et part au prochain enregistrement.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Options {
-    #[serde(skip_serializing_if = "automatique")]
-    pub kv_cache: Conversation,
     #[serde(skip_serializing_if = "automatique")]
     pub mtp: Mtp,
     #[serde(skip_serializing_if = "automatique")]
@@ -106,7 +80,7 @@ fn automatique<T: Default + PartialEq>(valeur: &T) -> bool {
 }
 
 /// Les noms de ces réglages.
-pub const CLES: [&str; 3] = ["kvCache", "mtp", "temperature"];
+pub const CLES: [&str; 2] = ["mtp", "temperature"];
 
 impl Options {
     /// Ceux que son lancement lit : la température, qui part avec chaque demande, n'en est pas.
@@ -121,18 +95,16 @@ impl Options {
     pub fn relire(objet: &Map<String, Value>) -> Options {
         let lire = |cle: &str| objet.get(cle).cloned().unwrap_or_default();
         Options {
-            kv_cache: serde_json::from_value(lire(CLES[0])).unwrap_or_default(),
-            mtp: serde_json::from_value(lire(CLES[1])).unwrap_or_default(),
-            temperature: serde_json::from_value(lire(CLES[2])).unwrap_or_default(),
+            mtp: serde_json::from_value(lire(CLES[0])).unwrap_or_default(),
+            temperature: serde_json::from_value(lire(CLES[1])).unwrap_or_default(),
         }
     }
 
     /// Tous, « auto » compris : dit à qui garde la valeur d'avant quand rien n'est dit.
     pub fn explicites(self) -> Map<String, Value> {
         [
-            (CLES[0].to_string(), serde_json::json!(self.kv_cache)),
-            (CLES[1].to_string(), serde_json::json!(self.mtp)),
-            (CLES[2].to_string(), serde_json::json!(self.temperature)),
+            (CLES[0].to_string(), serde_json::json!(self.mtp)),
+            (CLES[1].to_string(), serde_json::json!(self.temperature)),
         ]
         .into_iter()
         .collect()
@@ -152,9 +124,8 @@ impl Options {
             }
         }
         Ok(Options {
-            kv_cache: un(objet, CLES[0], avant.kv_cache)?,
-            mtp: un(objet, CLES[1], avant.mtp)?,
-            temperature: un(objet, CLES[2], avant.temperature)?,
+            mtp: un(objet, CLES[0], avant.mtp)?,
+            temperature: un(objet, CLES[1], avant.temperature)?,
         })
     }
 }
@@ -168,30 +139,43 @@ mod essais {
     #[test]
     fn un_reglage_absent_reste_et_un_reglage_abime_ne_gene_pas_l_autre() {
         let objet = |valeur: Value| valeur.as_object().cloned().unwrap();
-        let q8 = Options {
-            kv_cache: Conversation::Q8,
+        let toujours = Options {
             mtp: Mtp::Always,
             ..Options::default()
         };
-        assert_eq!(json!(q8), json!({ "kvCache": "q8", "mtp": "always" }));
+        assert_eq!(json!(toujours), json!({ "mtp": "always" }));
         assert_eq!(json!(Options::default()), json!({}));
-        assert_eq!(Options::relire(&objet(json!(q8))), q8);
+        assert_eq!(Options::relire(&objet(json!(toujours))), toujours);
         assert_eq!(
-            Options::relire(&objet(json!({ "kvCache": 3, "mtp": "always" }))),
-            Options {
-                mtp: Mtp::Always,
-                ..Options::default()
-            }
+            Options::relire(&objet(json!({ "temperature": "chaude", "mtp": "always" }))),
+            toujours
         );
-        assert_eq!(Options::recevoir(&objet(json!({ "contextSize": 1 })), q8), Ok(q8));
         assert_eq!(
-            Options::recevoir(&objet(json!({ "kvCache": "auto" })), q8),
-            Ok(Options {
-                kv_cache: Conversation::Auto,
-                ..q8
-            })
+            Options::recevoir(&objet(json!({ "contextSize": 1 })), toujours),
+            Ok(toujours)
         );
-        assert_eq!(Options::recevoir(&objet(json!({ "mtp": "oui" })), q8), Err("mtp"));
+        assert_eq!(
+            Options::recevoir(&objet(json!({ "mtp": "auto" })), toujours),
+            Ok(Options::default())
+        );
+        assert_eq!(Options::recevoir(&objet(json!({ "mtp": "oui" })), toujours), Err("mtp"));
+    }
+
+    /// « Mémoire de la conversation », gardé par une version d'avant : lu et reçu sans erreur, quelle que soit sa valeur, et
+    /// plus jamais écrit.
+    #[test]
+    fn un_reglage_d_avant_s_ignore_et_part_au_prochain_enregistrement() {
+        for ancien in [json!("f16"), json!("q4"), json!("q3"), json!(3)] {
+            let garde = json!({ "kvCache": ancien, "mtp": "always" });
+            let lues = Options::relire(garde.as_object().unwrap());
+            assert_eq!(
+                Options::recevoir(garde.as_object().unwrap(), Options::default()),
+                Ok(lues)
+            );
+            assert_eq!(serde_json::from_value::<Options>(garde).unwrap(), lues);
+            assert_eq!(json!(lues), json!({ "mtp": "always" }));
+            assert!(!lues.explicites().contains_key("kvCache"));
+        }
     }
 
     #[test]

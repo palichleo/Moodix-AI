@@ -191,7 +191,40 @@ fn les_octets_sont_lus_dans_leur_jeu_de_caracteres() {
     assert_eq!(decoder(&grand, Some("utf-16be"), true), ("Été 🎬".into(), None));
     // Un jeu inconnu est lu comme de l'UTF-8, et dit.
     assert_eq!(
-        decoder(b"abc", Some("shift_jis"), false),
-        ("abc".into(), Some("shift_jis".into()))
+        decoder(b"abc", Some("klingon"), false),
+        ("abc".into(), Some("klingon".into()))
     );
+}
+
+#[test]
+fn les_vieilles_pages_sont_lues_dans_toutes_les_ecritures_des_navigateurs() {
+    // (nom annoncé, octets, texte) : japonais, chinois, coréen, cyrillique, grec, hébreu, thaï, turc.
+    let pages: [(&str, &[u8], &str); 11] = [
+        ("Shift_JIS", b"\x93\xfa\x96\x7b\x8c\xea", "日本語"),
+        ("euc-jp", b"\xc6\xfc\xcb\xdc\xb8\xec", "日本語"),
+        ("iso-2022-jp", b"\x1b$BF|K\\8l\x1b(B", "日本語"),
+        ("gb2312", b"\xd6\xd0\xce\xc4", "中文"),
+        ("big5", b"\xa4\xa4\xa4\xe5", "中文"),
+        ("euc-kr", b"\xc7\xd1\xb1\xdb", "한글"),
+        ("windows-1251", b"\xcf\xf0\xe8\xe2\xe5\xf2", "Привет"),
+        ("koi8-r", b"\xf0\xd2\xc9\xd7\xc5\xd4", "Привет"),
+        ("iso-8859-7", b"\xe1\xe2\xe3", "αβγ"),
+        ("windows-874", b"\xe4\xb7\xc2", "ไทย"),
+        ("iso-8859-9", b"\xfe\xfd", "şı"),
+    ];
+    for (nom, octets, texte) in pages {
+        // Dit par l'en-tête, puis par la page elle-même.
+        assert_eq!(decoder(octets, Some(nom), false), (texte.into(), None), "{nom}");
+        let page = [format!("<meta charset={nom}><p>").as_bytes(), octets].concat();
+        let (lu, inconnu) = decoder(&page, None, true);
+        assert!(lu.ends_with(texte) && inconnu.is_none(), "{nom} : {lu}");
+    }
+    // Un en-tête qui ne veut rien dire laisse parler la page, comme dans un navigateur.
+    let page = b"<meta charset=windows-1251>\xcf\xf0";
+    assert!(decoder(page, Some("klingon"), true).0.ends_with("Пр"));
+    // Une page lisible octet par octet qui se dit en UTF-16 ne l'est pas.
+    let fausse = "<meta charset=utf-16><p>été</p>".as_bytes();
+    assert!(decoder(fausse, None, true).0.contains("été"));
+    // La marque UTF-8 du début ne reste pas dans le texte.
+    assert_eq!(decoder(b"\xef\xbb\xbfa", Some("koi8-r"), false), ("a".into(), None));
 }

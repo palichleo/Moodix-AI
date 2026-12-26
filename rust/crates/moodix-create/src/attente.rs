@@ -57,9 +57,6 @@ impl Createur {
             match p.vie {
                 Vie::Proposee => p.vie = Vie::DansLaFile,
                 Vie::DansLaFile => return Err(Probleme::new(Code::AppelExpire)),
-                Vie::AttendUnTelechargement => {
-                    return Err(Probleme::new(Code::ModeleAbsentIci).avec("nom", p.workflow.nom()));
-                }
             }
             p.clone()
         };
@@ -142,9 +139,6 @@ impl Createur {
         match p.vie {
             Vie::Proposee => {}
             Vie::DansLaFile => return Err(Probleme::new(Code::AppelExpire)),
-            Vie::AttendUnTelechargement => {
-                return Err(Probleme::new(Code::ModeleAbsentIci).avec("nom", p.workflow.nom()));
-            }
         }
         let demande = Self::demande_de(p)?;
         p.vie = Vie::DansLaFile;

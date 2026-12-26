@@ -43,7 +43,7 @@ export function setupModele(a) {
         for (const id of SECTION_IDS)
           if (
             !passes(id, a.filter[id], facets[id]) ||
-            (id === 'projects' && a.narrowed.has(facets.projects) && !a.filter.conversations.has(talk))
+            (id === 'projects' && [facets.projects].flat().some(project => a.narrowed.has(project)) && !a.filter.conversations.has(talk))
           ) {
             if (missed) return false;
             missed = id;
@@ -51,7 +51,7 @@ export function setupModele(a) {
         for (const id of SECTION_IDS) {
           if ((missed && missed !== id) || (id === 'projects' && take === onlyReels)) continue;
           // (0.6.830) A take counts in each line of AVIS it has the mark of.
-          for (const value of id === 'opinions' ? facets[id] : [facets[id]])
+          for (const value of [facets[id]].flat())
             if (value) counts[id].set(value, (counts[id].get(value) ?? 0) + 1);
           if (id === 'projects' && talk) counts.conversations.set(talk, (counts.conversations.get(talk) ?? 0) + 1);
         }
@@ -60,7 +60,7 @@ export function setupModele(a) {
     a.shown = a.runs.filter(record => found(record) && tally({ ...facetsOf(record), roles: a.roleOf(record) }, true, record.conversationId));
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
     const reels = a.bobines.filter(
-        bobine => (!words || reelNameFound(bobine.name, words)) && tally(reelFacets(bobine), false),
+        bobine => (!words || reelNameFound(bobine.name, words)) && tally(reelFacets(bobine, [...new Set(a.reelPictures(bobine).map(record => record.projectId || 'inbox'))]), false),
       ),
       dated = [
         ...a.shown.map(record => ({ at: record.createdAt ?? '', record })),

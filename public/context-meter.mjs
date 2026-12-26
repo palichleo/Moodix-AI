@@ -55,7 +55,7 @@ export function setupContextMeter({
           : budget.precision === 'estimated'
             ? 'Estimation avec le template et le tokenizer du moteur.'
             : budget.precision === 'rough'
-              ? 'Estimation d’après la longueur du texte : le service distant donne le compte exact après chaque réponse.'
+              ? 'Estimation d’après la longueur du texte : le service en ligne donne le compte exact après chaque réponse.'
               : 'Messages envoyés et réponses, avec les consignes et outils inclus dans cette conversation.';
     const warning =
       budget.warning === 'full' ? 'Contexte saturé.' : budget.warning === 'near' ? 'Contexte presque rempli.' : '';

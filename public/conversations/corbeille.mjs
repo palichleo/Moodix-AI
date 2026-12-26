@@ -29,6 +29,11 @@ const binnedWhy = item =>
     : item.kind === 'reel'
       ? 'Bobine supprimée par vous'
       : (TRASH_REASONS[item.reason] ?? 'Supprimée');
+/**
+ * Ce que « Supprimer définitivement » emporte en plus d'une conversation : les souvenirs qui en viennent et servent ailleurs. Dit
+ * sur sa ligne, avant le clic.
+ */
+const emporte = ({ memories = 0 }) => (memories ? [`avec ${memories} ${memories > 1 ? 'souvenirs' : 'souvenir'}`] : []);
 /** (0.6.871) The name of a take of the bin: « Prise 65 », « Prises 65, 66 », its model when it has no number. */
 const binnedTakeName = item =>
   item.takes?.length ? (item.takes.length > 1 ? 'Prises ' : 'Prise ') + item.takes.join(', ') : item.workflowName || 'Prise';
@@ -132,7 +137,7 @@ export function corbeille(moodix) {
         if (item.kind) row.dataset.kind = item.kind;
         what.append(
           node('span', 'history-trash-title', item.title || 'Sans titre'),
-          node('span', 'history-trash-why', `${binnedWhy(item)} · ${shortDate(item.deletedAt)}`),
+          node('span', 'history-trash-why', [binnedWhy(item), shortDate(item.deletedAt), ...emporte(item)].join(' · ')),
         );
         back.type = 'button';
         erase.type = 'button';
@@ -172,7 +177,7 @@ export function corbeille(moodix) {
         $('live-status').textContent = `${item.title} restaurée.`;
         if (state.view === 'library') void moodix.libraryUI.refresh();
       } else if (item.kind === 'reel') {
-        await api('montages/restore', { project: item.project, id: item.id });
+        await api('montages/restore', { id: item.id });
         $('live-status').textContent = `« ${item.title} » restaurée.`;
         if (state.view === 'library') void moodix.libraryUI.refresh();
       } else {
@@ -195,7 +200,7 @@ export function corbeille(moodix) {
         await api('takes/erase', { conversationId: item.conversationId, id: item.id, confirm: true });
         $('live-status').textContent = `${item.title} effacée définitivement.`;
       } else if (item.kind === 'reel') {
-        await api('montages/erase', { project: item.project, id: item.id, confirm: true });
+        await api('montages/erase', { id: item.id, confirm: true });
         $('live-status').textContent = `« ${item.title} » effacée définitivement.`;
       } else {
         await api('history/erase', { id: item.id, confirm: true });

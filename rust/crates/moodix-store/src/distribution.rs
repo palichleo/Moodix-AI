@@ -11,7 +11,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::Base;
 use crate::Sql;
-use crate::{instants, js};
+use crate::{effacement, instants, js};
 
 /// Les limites d'une Distribution (public/distribution-model.mjs `CAST_LIMITS`).
 pub const MEMBRES_MAX: usize = 60;
@@ -341,7 +341,9 @@ pub async fn retirer(base: &Base, projet_choisi: &str, id: &Value) -> Result<Val
             return Err(Probleme::new(Code::DistributionMembreParti));
         }
         ecrire_tous(&transaction, &projet_choisi, &dans_l_ordre(&lus))?;
+        effacement::pour_de_bon(&transaction)?;
         transaction.commit().sql()?;
+        effacement::finir(connexion);
         Ok(json!({ "removed": id }))
     })
     .await

@@ -146,8 +146,19 @@ pub fn forme(emplacement: &str, paragraphes: &[&str]) -> String {
 
 /// Un document de LibreOffice : son genre et le contenu de `office:body`, précédé de ses styles.
 pub fn libre(genre: &str, styles: &str, corps: &str) -> Vec<u8> {
+    libre_en_pages(genre, styles, corps, "", "")
+}
+
+/// Le même, avec ses styles communs et ses styles de page (`styles.xml`).
+pub fn libre_en_pages(genre: &str, styles: &str, corps: &str, communs: &str, pages: &str) -> Vec<u8> {
     archive(&[
         ("mimetype", &format!("application/vnd.oasis.opendocument.{genre}")),
+        (
+            "styles.xml",
+            &format!(
+                "<office:document-styles><office:styles>{communs}</office:styles><office:master-styles>{pages}</office:master-styles></office:document-styles>"
+            ),
+        ),
         (
             "content.xml",
             &format!(

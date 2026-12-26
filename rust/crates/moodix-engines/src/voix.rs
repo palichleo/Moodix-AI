@@ -740,7 +740,8 @@ impl Voix {
             if self.fermee.est_annulee() {
                 return Err(Probleme::new(Code::VoixFermeture));
             }
-            let processeur = if place == "gpu" && probleme.statut != 409 {
+            // (Sans Visual C++, le processeur ne l'ouvrirait pas non plus, et Windows redemanderait.)
+            let processeur = if place == "gpu" && probleme.statut != 409 && !self.options.moteur.demanderait_windows() {
                 self.au_processeur()
             } else {
                 None
@@ -771,6 +772,7 @@ impl Voix {
             threads_batch: None,
             cache_des_prompts: false,
             chat: false,
+            seize: true,
             options: moodix_models::reglages::Options::default(),
         };
         let moteur = &self.options.moteur;

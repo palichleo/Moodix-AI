@@ -280,6 +280,10 @@ fn openrouter_repond(faux: &Faux, recue: &Recue) -> Reponse {
             None => Reponse::Json(404, json!({})),
         };
     }
+    // Une clé dont l'étiquette serait la clé entière : Moodix ne doit pas la rendre.
+    if recue.auth.as_deref() == Some("Bearer sk-or-redite") && recue.chemin == "/api/v1/key" {
+        return Reponse::Json(200, json!({ "data": { "label": "sk-or-redite" } }));
+    }
     if recue.auth.as_deref() != Some("Bearer sk-or-test") {
         return Reponse::Json(
             401,
@@ -395,7 +399,7 @@ fn openrouter_repond(faux: &Faux, recue: &Recue) -> Reponse {
     if chemin == "/api/v1/key" {
         return Reponse::Json(
             200,
-            json!({ "data": { "limit": null, "limit_remaining": null, "usage": 1.2, "usage_daily": 0.4, "usage_weekly": 0.9, "usage_monthly": 1.2 } }),
+            json!({ "data": { "label": "sk-or-v1-abc...789", "limit": null, "limit_remaining": null, "usage": 1.2, "usage_daily": 0.4, "usage_weekly": 0.9, "usage_monthly": 1.2 } }),
         );
     }
     Reponse::Json(404, json!({ "error": { "code": 404, "message": "Unknown" } }))

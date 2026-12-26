@@ -21,7 +21,7 @@ use super::{Distant, estimer, tenir};
 /// Les verbes du Studio qu'un modèle cloud peut faire.
 pub const VERBES: [Verbe; 3] = [Verbe::CreerImage, Verbe::CreerVideo, Verbe::CreerSon];
 /// Pourquoi une place qui prend une vidéo ou un son de l'ordinateur est grisée pour un modèle cloud.
-pub const DE_L_ORDINATEUR: &str = "Aucune vidéo ni aucun son de cet ordinateur ne part vers un service CLOUD.";
+pub const DE_L_ORDINATEUR: &str = "Aucune vidéo ni aucun son de cet ordinateur ne part vers un service en ligne.";
 /// Les formats que le Studio connaît (public/formats.mjs).
 const FORMATS: [&str; 8] = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"];
 

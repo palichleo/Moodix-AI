@@ -5,8 +5,8 @@ import { pause } from '../creations/suivi.mjs';
 const DEPART = 400,
   ESSAIS = 12;
 
-/** `suivi` (suivi.mjs) ; `plans(etat)` : les siens dans cet état, tels qu'on les connaît ; `notice(texte)`. */
-export function gestesDuFilm({ api, bobine, talkId, suivi, plans, notice }) {
+/** `suivi` (suivi.mjs) ; `plans(etat)` : les siens dans cet état, tels qu'on les connaît ; `projet()` : où ils se créent ; `notice(texte)`. */
+export function gestesDuFilm({ api, bobine, talkId, projet, suivi, plans, notice }) {
   /** Rend vrai si le serveur l'a pris ; sinon il dit pourquoi. */
   async function tenter(geste) {
     try {
@@ -23,7 +23,7 @@ export function gestesDuFilm({ api, bobine, talkId, suivi, plans, notice }) {
     regler: (plan, secondes) => tenter(() => suivi.changer({ plan: plan.id, secondes })),
     /** Tous ses plans à créer, d'un coup, dans la file ; refusé, l'erreur dit pourquoi. */
     async creer() {
-      await api('file/film', { projet: bobine.projet, id: bobine.id, conversationId: talkId });
+      await api('file/film', { projet: projet(), id: bobine.id, conversationId: talkId });
       await suivi.lire();
     },
     /** Un plan raté repart ; `plus` : d'abord le film à la taille que le serveur propose. */
@@ -48,7 +48,7 @@ export function gestesDuFilm({ api, bobine, talkId, suivi, plans, notice }) {
     /** Le film en un seul fichier, gardé comme une prise de cette conversation. Rend ce qui s'en dit, et la prise. */
     async exporter() {
       try {
-        const prise = await (await api('montages/export', { project: bobine.projet, id: bobine.id, conversation: talkId })).json(),
+        const prise = await (await api('montages/export', { project: projet(), id: bobine.id, conversation: talkId })).json(),
           numero = prise.outputs?.[0]?.take;
         return {
           dit: Number.isInteger(numero) ? `Film exporté : prise ${numero}.` : 'Film exporté.',

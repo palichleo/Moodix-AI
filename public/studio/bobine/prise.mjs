@@ -24,31 +24,32 @@ export function priseDeLaBobine(studio) {
       )
       .filter(Boolean);
   }
-  /** A source of the bobine (a take of the project) as a case of the panel holds it; null when the take is gone. */
+  const priseDe = id => studio.montage.prise(id);
+  /** A source of the bobine (a take, of any project) as a case of the panel holds it; null when the take is gone. */
   function inputOfSource(source) {
-    const record = source ? etat.runs.find(item => item.id === source.runId) : null;
+    const record = source ? priseDe(source.runId) : null;
     return record ? studio.creationInput(record, source.output ?? 0) : null;
   }
-  /** A case of the panel as the bobine holds it: a take of the project; null for a file (the bobine takes none). */
+  /** A case of the panel as the bobine holds it: a take; null for a file (the bobine takes none). */
   function sourceOfInput(item) {
     const id = item?.source?.output;
     if (!id) {
       if (item?.source?.resource && !boundToldResource) {
         boundToldResource = true;
         notice(
-          'Une prise de la bobine part de prises du projet : ' +
+          'Une prise de la bobine part de prises de Moodix : ' +
             'ce fichier reste dans le panneau, il ne part pas avec elle.',
         );
       }
       return null;
     }
-    const record = etat.runs.find(entry => entry.id === id);
+    const record = priseDe(id);
     return record ? { conversationId: record.conversationId, runId: record.id, output: item.source.index ?? 0 } : null;
   }
   /** The clip a suite of the bobine goes on from (a take made), or what stands for it while it is still to create. */
   function continuedOf(element) {
     if (!element.suite) return null;
-    const record = element.continued ? etat.runs.find(item => item.id === element.continued) : null;
+    const record = element.continued ? priseDe(element.continued) : null;
     if (record) return record;
     const { width, height } = element.size;
     return {
@@ -114,7 +115,7 @@ export function priseDeLaBobine(studio) {
     return JSON.stringify([drafts.video.prompt, takeLength(), etat.bound.family, photos, subjects]);
   }
   /**
-   * Les images et les sujets de la prise de la bobine, tels que le panneau les a. Une image que le projet n'a plus (à la
+   * Les images et les sujets de la prise de la bobine, tels que le panneau les a. Une image qui n'est plus là (à la
    * corbeille) n'y est pas montrée : elle lui reste tant que rien ne prend sa place ; `montre` : ce qui se voit, rien d'autre.
    */
   function picturesOf(draft, { montre = false } = {}) {

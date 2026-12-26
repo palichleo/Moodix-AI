@@ -674,7 +674,7 @@ async fn moodix_ferme_un_agent_en_fond_se_dit_coupe_et_rien_ne_repart() {
 }
 
 /// « Régénérer » ou « Modifier » le message qui a suivi : les agents, lancés avant lui, continuent, et un rapport déjà lu reste. Le
-/// message qui les a fait lancer repris à son tour : ils s'arrêtent, et personne n'en apprend rien.
+/// message qui les a fait lancer repris à son tour : ils s'arrêtent, personne n'en apprend rien, et il ne reste rien d'eux.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_agent_suit_l_appel_qui_l_a_lance() {
     let monde = monde_en_fond(
@@ -701,16 +701,34 @@ async fn un_agent_suit_l_appel_qui_l_a_lance() {
     .await;
 
     // La page reprend le premier message : la conversation s'enregistre sans l'appel.
-    let sans = json!({"id": CONVERSATION, "projectId": "inbox", "incomplete": true, "messages": [{"role": "user", "content": PRINCIPALE}]});
+    let deux = agent(&monde, "deux").await;
+    let resume = moodix_store::conversations::resume_de(&monde.services.base.tenir(), CONVERSATION).unwrap();
+    let sans = json!({"id": CONVERSATION, "projectId": "inbox", "incomplete": true, "revision": resume.unwrap()["revision"],
+        "messages": [{"role": "user", "content": PRINCIPALE}]});
     let dossier = monde.services.historique_dossier.clone();
     let options = moodix_store::conversations::Options::default();
     let ecrire =
         move |c: &mut _| moodix_store::conversations::enregistrer(c, &dossier, sans.as_object().unwrap(), &options);
     monde.services.base.faire(ecrire).await.unwrap();
     monde.boucle.suivre_la_conversation(CONVERSATION).await.unwrap();
-    attendre_son_arret(&monde, &agent(&monde, "deux").await).await;
+    attendre_son_arret(&monde, &deux).await;
     rien_ne_part(&monde).await;
     assert!(dans_la_boite(&monde).await.is_empty());
+    il_n_en_reste_rien(&monde, &[&un, &deux]).await;
+}
+
+/// Lancés par une réponse partie, leurs conversations le sont aussi, et celui qui travaillait encore n'a pas ramené la sienne.
+async fn il_n_en_reste_rien(monde: &Monde, agents: &[&str]) {
+    assert!(sous_agents(monde).await.is_empty());
+    let connexion = monde.services.base.tenir();
+    for id in agents {
+        assert!(
+            moodix_store::conversations::resume_de(&connexion, id)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!monde.services.historique_dossier.join(id).exists());
+    }
 }
 
 /// « Modifier » le message qui les a fait lancer : ils s'arrêtent, sans rappeler personne, et la conversation n'a plus que lui.
@@ -728,10 +746,12 @@ async fn modifier_le_message_qui_les_a_lances_arrete_les_agents() {
     };
     monde.boucle.modifier(reprise(AUTRE_CHOSE)).await.unwrap();
     en_fond_qui(&monde, "un", "il travaille toujours", |vue| vue["etat"] == "modele").await;
+    let un = agent(&monde, "un").await;
     monde.boucle.modifier(reprise(PRINCIPALE)).await.unwrap();
-    attendre_son_arret(&monde, &agent(&monde, "un").await).await;
+    attendre_son_arret(&monde, &un).await;
     rien_ne_part(&monde).await;
     assert!(dans_la_boite(&monde).await.is_empty());
+    il_n_en_reste_rien(&monde, &[&un]).await;
     assert_eq!(echanges(&monde).await, [format!("user : {PRINCIPALE}")]);
     assert!(incomplete(&monde).await);
 }

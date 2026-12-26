@@ -43,8 +43,6 @@ pub enum Vie {
     Proposee,
     /// Acceptée, elle attend son tour dans la file.
     DansLaFile,
-    /// Sa carte propose de télécharger le modèle choisi (`offering`).
-    AttendUnTelechargement,
 }
 
 /// La maquette d'une vidéo de LTX 2.5 : demandée, puis son guide donné par la page.

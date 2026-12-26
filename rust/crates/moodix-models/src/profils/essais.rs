@@ -100,8 +100,7 @@ fn lancement(carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64) -
         tete: 0.0,
         dense: None,
         savoir: Savoir::default(),
-        mesures: Mesures::default(),
-        conversation: None,
+        mesure: None,
     }
 }
 
@@ -352,54 +351,39 @@ fn apres_un_manque_de_memoire_un_modele_dense_descend_d_un_cran() {
     assert_eq!(essai(false, None, 1).couches_gpu, Some(0));
 }
 
-/// Un modèle dense de 32 couches : 7 Go de poids, une conversation de 3,5 Go en 16 bits.
+/// Un modèle dense de 32 couches : 7 Go de poids, une conversation de 1,86 Go.
 fn dense_compte(carte: f64) -> Lancement {
-    let mesure = |contexte: f64| {
-        Some(crate::besoin::Mesure {
-            poids: 7.0 * GIO,
-            contexte: contexte * GIO,
-            calcul: 0.3 * GIO,
-        })
-    };
     let mut demande = lancement(Some(carte * GIO), 65536, 0.0, 999);
     demande.dense = Some(Dense {
         ajuste: true,
         blocs: Some(32),
     });
-    demande.mesures.poser(TypeContexte::F16, mesure(3.5));
-    demande.mesures.poser(TypeContexte::Q8_0, mesure(1.86));
+    demande.mesure = Some(crate::besoin::Mesure {
+        poids: 7.0 * GIO,
+        contexte: 1.86 * GIO,
+        calcul: 0.3 * GIO,
+    });
     demande
 }
 
-/// Sa conversation est en 8 bits, même quand la carte la tiendrait en 16 ; jamais contre le choix de l'utilisateur.
+/// Entier quand sa carte tient ce que son moteur a compté, laissé à l'ajustement de llama.cpp sinon ; sans ce compte, rien
+/// n'est sûr.
 #[test]
-fn un_modele_dense_garde_sa_conversation_en_8_bits() {
-    let huit = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"];
-    for carte in [16.0, 11.0] {
-        let place = placer(None, &[], &dense_compte(carte));
-        assert!(place.entier && place.ajuste, "{carte}");
-        assert_eq!(
-            (&place.args[..], &place.dit[..]),
-            (&huit.map(String::from)[..], "contexte en 8 bits")
-        );
-    }
-    let petite = placer(None, &[], &dense_compte(8.0));
-    assert!(!petite.entier && petite.ajuste);
-    assert_eq!(petite.args, huit);
-    for (carte, entier) in [(16.0, true), (11.0, false)] {
-        let voulu = Lancement {
-            conversation: Some(TypeContexte::F16),
-            ..dense_compte(carte)
-        };
-        let voulu = placer(None, &[], &voulu);
-        assert!(voulu.entier == entier && voulu.args.is_empty(), "{carte}");
-    }
-    // Son moteur ne dit rien : comme avant, et rien n'est sûr.
+fn un_modele_dense_est_entier_d_apres_le_compte_de_son_moteur() {
     let muet = Lancement {
-        mesures: Mesures::default(),
+        mesure: None,
         ..dense_compte(16.0)
     };
-    assert!(!placer(None, &[], &muet).entier && placer(None, &[], &muet).args.is_empty());
+    for (demande, entier) in [
+        (dense_compte(16.0), true),
+        (dense_compte(11.0), true),
+        (dense_compte(8.0), false),
+        (muet, false),
+    ] {
+        let place = placer(None, &[], &demande);
+        assert!(place.entier == entier && place.ajuste, "{place:?}");
+        assert!(place.args.is_empty() && place.dit.is_empty(), "{place:?}");
+    }
 }
 
 /// Un modèle dense sur deux cartes : celle qui n'en tiendrait pas une couche ne reçoit rien, avec ou sans le compte de son
@@ -412,7 +396,7 @@ fn un_modele_dense_laisse_une_carte_pleine() {
             ..dense_compte(0.0)
         };
         if muet {
-            demande.mesures = Mesures::default();
+            demande.mesure = None;
         }
         placer(None, cartes, &demande)
     };
@@ -454,6 +438,28 @@ fn l_erreur_de_la_carte_est_celle_que_le_moteur_dit() {
     assert_eq!(dite(&["chargement", fin]).unwrap(), "CUDA error");
     assert_eq!(dite(&["ggml-cuda.cu:115: ROCm error"]).unwrap(), "ROCm error");
     assert_eq!(dite(&["llama_model_load: error loading model: missing tensor"]), None);
+}
+
+/// Ses mots, lus dans llama.dll (b13368 et b13712) ; la ligne où il allume l'attention rapide n'est pas un refus.
+#[test]
+fn un_moteur_qui_refuse_un_contexte_en_8_bits_le_dit() {
+    let refuse = |ligne: &str| refuse_les_8_bits(&["load_tensors: ok".to_string(), ligne.to_string()]);
+    for ligne in [
+        "0.02.1 E llama_init_from_model: K cache type q8_0 with block size 32 does not divide n_embd_head_k=40",
+        "0.02.1 E llama_init_from_model: V cache type q8_0 with block size 32 does not divide n_embd_head_v=40",
+        "0.02.1 E llama_init_from_model: quantized V cache requires flash_attn to be enabled",
+        "0.02.1 E llama_init_from_model: failed to initialize the context: quantized V cache was requested, but this requires \
+         Flash Attention",
+    ] {
+        assert!(refuse(ligne), "{ligne}");
+    }
+    for ligne in [
+        "0.02.1 I llama_init_from_model: enabling flash_attn since it is required for quantized V cache",
+        "0.02.1 E srv load_model: failed to create_context with model 'm.gguf'",
+        "0.02.1 E llama_model_load: error loading model: missing tensor 'blk.3.attn_k.weight'",
+    ] {
+        assert!(!refuse(ligne), "{ligne}");
+    }
 }
 
 #[test]

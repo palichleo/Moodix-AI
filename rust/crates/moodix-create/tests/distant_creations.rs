@@ -346,7 +346,7 @@ async fn le_garde_fou_avant_le_prix_une_duree_dite_un_refus_du_service_non_compt
         serie["notes"][0]
             .as_str()
             .unwrap()
-            .starts_with("En CLOUD, une création à la fois")
+            .starts_with("En ligne, une création à la fois")
     );
     // Le service refuse (crédit épuisé) : dit en français, rien de compté.
     let fauche = monde.video(json!({ "prompt": "CREDIT please" })).await.unwrap();
@@ -501,7 +501,7 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
     // À retrouver tout de suite, sans dire que Moodix s'est arrêté.
     assert_eq!(
         resume["lost"][0]["said"],
-        json!("Une vidéo CLOUD n’a pas été suivie jusqu’à sa fin : elle a pu être payée.")
+        json!("Une vidéo demandée en ligne n’a pas été suivie jusqu’à sa fin : elle a pu être payée.")
     );
     // La place rendue : l'autre proposition part.
     monde.generer(&autre).await.unwrap();
@@ -1004,7 +1004,7 @@ async fn la_cle_retiree_ou_les_creations_coupees_apres_la_proposition_rien_ne_pa
     assert!(
         refus
             .texte()
-            .starts_with("Le registre des dépenses CLOUD ne se lisait plus")
+            .starts_with("Le registre des dépenses en ligne ne se lisait plus")
     );
     let resume = monde.resume().await;
     assert_eq!(resume["setAside"]["file"], json!("cloud-spending.json"));
@@ -1375,7 +1375,13 @@ async fn une_image_payee_que_le_disque_refuse_se_range_une_fois_la_place_revenue
     let travail = monde.fini().await;
     assert_eq!(travail["state"], json!("error"));
     let dit = travail["error"].as_str().unwrap();
-    assert!(dit.starts_with("Payée, mais pas rangée."), "{dit}");
+    assert!(
+        dit.starts_with("Votre création est payée, mais elle n’a pas pu être enregistrée. ")
+            && dit.ends_with(
+                " Gardez Moodix ouvert, corrigez cela, puis cliquez sur « Retrouver » dans Paramètres › Cloud."
+            ),
+        "{dit}"
+    );
     // Le disque refuse toujours : elle reste à retrouver.
     let id = monde.resume().await["lost"][0]["id"].as_str().unwrap().to_owned();
     assert_eq!(monde.distant.retrouver(&id).await.unwrap()["state"], json!("error"));
@@ -1451,7 +1457,7 @@ async fn une_image_dont_la_reponse_est_perdue_est_dite() {
     let resume = monde.resume().await;
     assert_eq!(
         resume["lost"][0]["said"],
-        json!("Une image CLOUD n’a pas été suivie jusqu’à sa fin : elle a pu être payée.")
+        json!("Une image demandée en ligne n’a pas été suivie jusqu’à sa fin : elle a pu être payée.")
     );
     let id = resume["lost"][0]["id"].as_str().unwrap();
     let dite = monde.distant.retrouver(id).await.unwrap();
@@ -1460,7 +1466,7 @@ async fn une_image_dont_la_reponse_est_perdue_est_dite() {
         (
             Some("missing"),
             Some(
-                "OpenRouter ne rend ce fichier qu’une fois, et Moodix ne l’a pas reçu : il est perdu. Regardez vos dépenses chez OpenRouter."
+                "Ce fichier est perdu : OpenRouter ne l’envoie qu’une fois, et il n’a pas pu être enregistré. Vérifiez vos dépenses chez OpenRouter."
             )
         )
     );

@@ -1,6 +1,6 @@
-//! Les bobines des projets (lib/montages.mjs) : des prises d'un projet posées les unes après les autres, avec des
-//! sons dessous, lues comme un seul film. Rien n'est copié : les prises restent où elles sont, une bobine dit
-//! seulement lesquelles et quand.
+//! Les bobines (lib/montages.mjs) : des prises, de n'importe quel projet, posées les unes après les autres, avec des sons
+//! dessous, lues comme un seul film. Rien n'est copié : les prises restent où elles sont, une bobine dit seulement
+//! lesquelles et quand. Une bobine n'est à aucun projet.
 //!
 //! Chaque bobine est gardée dans son texte JSON exact, champs inconnus compris : elle se relit telle qu'elle a été
 //! écrite. La page reçoit la bobine vérifiée (`modele::verifier`), comme l'ancien serveur la lui donnait ; une
@@ -10,6 +10,7 @@
 //! Supprimée, une bobine est mise de côté (la corbeille), jamais détruite ; elle revient telle qu'elle était, et part
 //! pour de bon après 30 jours, comme une conversation.
 
+pub mod d_avant;
 pub mod modele;
 
 use std::collections::{BTreeSet, HashMap};
@@ -20,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Base;
 use crate::Sql;
-use crate::{instants, js};
+use crate::{effacement, instants, js};
 
 /// Les jours qu'une bobine passe dans la corbeille avant de partir pour de bon (`TRASH_DAYS`).
 pub const JOURS_CORBEILLE: i64 = 30;
@@ -120,7 +121,6 @@ fn nom_dans_le_texte(texte: &str) -> Option<String> {
 
 /// Une ligne de la table : une bobine ouverte ou mise de côté.
 struct Ligne {
-    rang: i64,
     id: String,
     modifie_le: String,
     texte: String,
@@ -144,34 +144,33 @@ fn lire_texte(texte: &str) -> Lue {
 
 fn ligne(rangee: &rusqlite::Row<'_>) -> rusqlite::Result<Ligne> {
     Ok(Ligne {
-        rang: rangee.get(0)?,
-        id: rangee.get(1)?,
-        modifie_le: rangee.get(2)?,
-        texte: rangee.get(3)?,
+        id: rangee.get(0)?,
+        modifie_le: rangee.get(1)?,
+        texte: rangee.get(2)?,
     })
 }
 
-const COLONNES: &str = "rang, id, modifie_le, texte";
+const COLONNES: &str = "id, modifie_le, texte";
 
-/// Les bobines ouvertes d'un projet (`dans_corbeille` : celles mises de côté, avec elles).
-fn lignes(connexion: &rusqlite::Connection, projet: &str, dans_corbeille: bool) -> Result<Vec<Ligne>, Probleme> {
+/// Les bobines ouvertes (`dans_corbeille` : celles mises de côté, avec elles).
+fn lignes(connexion: &rusqlite::Connection, dans_corbeille: bool) -> Result<Vec<Ligne>, Probleme> {
     let mut requete = connexion
         .prepare(&format!(
-            "SELECT {COLONNES} FROM bobines WHERE projet = ?1 AND (?2 OR corbeille_le IS NULL) ORDER BY rang"
+            "SELECT {COLONNES} FROM bobines WHERE ?1 OR corbeille_le IS NULL ORDER BY rang"
         ))
         .sql()?;
     requete
-        .query_map(params![projet, dans_corbeille], ligne)
+        .query_map(params![dans_corbeille], ligne)
         .sql()?
         .collect::<rusqlite::Result<Vec<_>>>()
         .sql()
 }
 
-fn ouverte(connexion: &rusqlite::Connection, projet: &str, id: &str) -> Result<Option<Ligne>, Probleme> {
+fn ouverte(connexion: &rusqlite::Connection, id: &str) -> Result<Option<Ligne>, Probleme> {
     connexion
         .query_row(
-            &format!("SELECT {COLONNES} FROM bobines WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NULL"),
-            params![projet, id],
+            &format!("SELECT {COLONNES} FROM bobines WHERE id = ?1 AND corbeille_le IS NULL"),
+            params![id],
             ligne,
         )
         .optional()
@@ -179,21 +178,21 @@ fn ouverte(connexion: &rusqlite::Connection, projet: &str, id: &str) -> Result<O
 }
 
 /// Écrit une bobine vérifiée à sa place (ouverte), nouvelle ou changée.
-fn ecrire(transaction: &Transaction<'_>, projet: &str, bobine: &Map<String, Value>) -> Result<(), Probleme> {
+fn ecrire(transaction: &Transaction<'_>, bobine: &Map<String, Value>) -> Result<(), Probleme> {
     let id = bobine.get("id").and_then(Value::as_str).unwrap_or_default();
     let modifie_le = bobine.get("updatedAt").and_then(Value::as_str).unwrap_or_default();
     let texte = serde_json::to_string_pretty(bobine).map_err(Probleme::interne)?;
     let changees = transaction
         .execute(
-            "UPDATE bobines SET modifie_le = ?3, texte = ?4 WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NULL",
-            params![projet, id, modifie_le, texte],
+            "UPDATE bobines SET modifie_le = ?2, texte = ?3 WHERE id = ?1 AND corbeille_le IS NULL",
+            params![id, modifie_le, texte],
         )
         .sql()?;
     if changees == 0 {
         transaction
             .execute(
-                "INSERT INTO bobines (id, projet, modifie_le, texte) VALUES (?1, ?2, ?3, ?4)",
-                params![id, projet, modifie_le, texte],
+                "INSERT INTO bobines (id, modifie_le, texte) VALUES (?1, ?2, ?3)",
+                params![id, modifie_le, texte],
             )
             .sql()?;
     }
@@ -248,12 +247,11 @@ fn resume(bobine: &Map<String, Value>) -> Value {
     Value::Object(resume)
 }
 
-/// Les bobines d'un projet, la dernière changée d'abord : ce qu'une liste montre de chacune. Une qui ne se lit pas
+/// Toutes les bobines, la dernière changée d'abord : ce qu'une liste montre de chacune. Une qui ne se lit pas
 /// est dite telle, par son nom aussi loin que son texte le dit et la date de son dernier changement.
-pub async fn lister(base: &Base, projet_choisi: &str) -> Result<Vec<Value>, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
+pub async fn lister(base: &Base) -> Result<Vec<Value>, Probleme> {
     let mut trouvees = base
-        .faire(move |connexion| lignes(connexion, &projet_choisi, false))
+        .faire(|connexion| lignes(connexion, false))
         .await?
         .into_iter()
         .map(|ligne| match lire_texte(&ligne.texte) {
@@ -278,12 +276,9 @@ pub async fn lister(base: &Base, projet_choisi: &str) -> Result<Vec<Value>, Prob
 }
 
 /// Une bobine ouverte, vérifiée ; abîmée, le refus qui le dit.
-pub async fn lire(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
+pub async fn lire(base: &Base, id: &str) -> Result<Value, Probleme> {
     let id = identifiant(id)?.to_string();
-    let ligne = base
-        .faire(move |connexion| ouverte(connexion, &projet_choisi, &id))
-        .await?;
+    let ligne = base.faire(move |connexion| ouverte(connexion, &id)).await?;
     let ligne = ligne.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
     match lire_texte(&ligne.texte) {
         Lue::Bonne(bobine) => Ok(Value::Object(bobine)),
@@ -294,21 +289,19 @@ pub async fn lire(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, P
 /// Garde une bobine, nouvelle ou changée ; sa date de création reste celle de la première fois. `archiver` :
 /// « Enregistrer », la bobine telle qu'elle est mise dans les Archives, maintenant ; sinon ce qui y était reste tel
 /// quel (ce que la page envoie d'elle n'est jamais pris).
-pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archiver: bool) -> Result<Value, Probleme> {
-    enregistrer_depuis(base, projet_choisi, entree, archiver, None).await
+pub async fn enregistrer(base: &Base, entree: &Value, archiver: bool) -> Result<Value, Probleme> {
+    enregistrer_depuis(base, entree, archiver, None).await
 }
 
 /// Comme `enregistrer` ; `depuis` : la révision (`updatedAt`) que la page a lue. Une autre est gardée depuis (un plan
 /// écrit, une prise posée par le serveur) : rien n'est écrit par-dessus. Supprimée depuis : elle n'est pas refaite.
 pub async fn enregistrer_depuis(
     base: &Base,
-    projet_choisi: &str,
     entree: &Value,
     archiver: bool,
     depuis: Option<&str>,
 ) -> Result<Value, Probleme> {
     let depuis = depuis.map(str::to_string);
-    let projet_choisi = projet(projet_choisi)?.to_string();
     let maintenant = instants::maintenant();
     let mut donnee = entree.as_object().cloned().unwrap_or_default();
     donnee.insert("updatedAt".into(), json!(maintenant));
@@ -317,7 +310,7 @@ pub async fn enregistrer_depuis(
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
         let id = bobine.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        let avant = match ouverte(&transaction, &projet_choisi, &id)? {
+        let avant = match ouverte(&transaction, &id)? {
             None => None,
             Some(ligne) => match lire_texte(&ligne.texte) {
                 Lue::Bonne(avant) => Some(avant),
@@ -344,7 +337,7 @@ pub async fn enregistrer_depuis(
         } else if let Some(archivee) = avant.as_ref().and_then(|avant| avant.get("archived")) {
             bobine.insert("archived".into(), archivee.clone());
         }
-        ecrire(&transaction, &projet_choisi, &bobine)?;
+        ecrire(&transaction, &bobine)?;
         transaction.commit().sql()?;
         Ok(Value::Object(bobine))
     })
@@ -377,17 +370,14 @@ fn apres(maintenant: &str, avant: Option<&Map<String, Value>>) -> String {
 /// n'y entre pas.
 pub async fn changer(
     base: &Base,
-    projet_choisi: &str,
     id: &str,
     changer: impl FnOnce(&Value) -> Option<Value> + Send + 'static,
 ) -> Result<Option<Value>, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
     let id = identifiant(id)?.to_string();
     let maintenant = instants::maintenant();
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
-        let ligne =
-            ouverte(&transaction, &projet_choisi, &id)?.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
+        let ligne = ouverte(&transaction, &id)?.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
         let avant = match lire_texte(&ligne.texte) {
             Lue::Bonne(avant) => avant,
             Lue::Illisible(probleme) => return Err(probleme),
@@ -404,7 +394,7 @@ pub async fn changer(
         } else if let Some(archivee) = archivee {
             bobine.insert("archived".into(), archivee);
         }
-        ecrire(&transaction, &projet_choisi, &bobine)?;
+        ecrire(&transaction, &bobine)?;
         transaction.commit().sql()?;
         Ok(Some(Value::Object(bobine)))
     })
@@ -413,14 +403,12 @@ pub async fn changer(
 
 /// Une bobine renommée depuis son menu pendant qu'une autre est ouverte : son nom seul change, sa date de
 /// changement et sa version des Archives restent.
-pub async fn renommer(base: &Base, projet_choisi: &str, id: &str, nom: &Value) -> Result<Value, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
+pub async fn renommer(base: &Base, id: &str, nom: &Value) -> Result<Value, Probleme> {
     let id = identifiant(id)?.to_string();
     let nom = nom.clone();
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
-        let ligne =
-            ouverte(&transaction, &projet_choisi, &id)?.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
+        let ligne = ouverte(&transaction, &id)?.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
         let mut avant = match lire_texte(&ligne.texte) {
             Lue::Bonne(avant) => avant,
             Lue::Illisible(probleme) => return Err(probleme),
@@ -432,23 +420,22 @@ pub async fn renommer(base: &Base, projet_choisi: &str, id: &str, nom: &Value) -
             .to_string();
         avant.insert("name".into(), nom);
         let bobine = modele::verifier(&Value::Object(avant), &changee_le)?;
-        ecrire(&transaction, &projet_choisi, &bobine)?;
+        ecrire(&transaction, &bobine)?;
         transaction.commit().sql()?;
         Ok(Value::Object(bobine))
     })
     .await
 }
 
-/// Sort une bobine de son projet : mise de côté telle qu'elle est (même illisible : l'utilisateur le demande),
+/// Retire une bobine : mise de côté telle qu'elle est (même illisible : l'utilisateur le demande),
 /// jamais détruite ici ; les prises qu'elle nommait ne sont pas touchées.
-pub async fn retirer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
+pub async fn retirer(base: &Base, id: &str) -> Result<Value, Probleme> {
     let id = identifiant(id)?.to_string();
     base.faire(move |connexion| {
         let mises = connexion
             .execute(
-                "UPDATE bobines SET corbeille_le = ?3 WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NULL",
-                params![projet_choisi, id, instants::maintenant()],
+                "UPDATE bobines SET corbeille_le = ?2 WHERE id = ?1 AND corbeille_le IS NULL",
+                params![id, instants::maintenant()],
             )
             .sql()?;
         if mises == 0 {
@@ -459,25 +446,24 @@ pub async fn retirer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value
     .await
 }
 
-/// Une bobine de la corbeille revient dans son projet telle qu'elle a été mise de côté, sa carte des Archives avec
+/// Une bobine de la corbeille revient telle qu'elle a été mise de côté, sa carte des Archives avec
 /// elle. Mise de côté plusieurs fois, la dernière copie revient. Jamais par-dessus une bobine ouverte du même
 /// identifiant.
-pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
+pub async fn restaurer(base: &Base, id: &str) -> Result<Value, Probleme> {
     let id = identifiant(id)?.to_string();
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
         let derniere: Option<i64> = transaction
             .query_row(
-                "SELECT rang FROM bobines WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NOT NULL \
+                "SELECT rang FROM bobines WHERE id = ?1 AND corbeille_le IS NOT NULL \
                  ORDER BY corbeille_le DESC, rang DESC LIMIT 1",
-                params![projet_choisi, id],
+                params![id],
                 |rangee| rangee.get(0),
             )
             .optional()
             .sql()?;
         let derniere = derniere.ok_or_else(|| Probleme::new(Code::BobineHorsCorbeille))?;
-        if ouverte(&transaction, &projet_choisi, &id)?.is_some() {
+        if ouverte(&transaction, &id)?.is_some() {
             return Err(Probleme::new(Code::BobineMemeIdentifiant));
         }
         transaction
@@ -492,33 +478,31 @@ pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Val
     .await
 }
 
-/// Les bobines de la corbeille, tous projets confondus, la dernière supprimée d'abord : ce que la Corbeille des
+/// Les bobines de la corbeille, la dernière supprimée d'abord : ce que la Corbeille des
 /// Paramètres en montre. D'une bobine supprimée plusieurs fois, la dernière copie : celle que `restaurer` rend.
 pub async fn a_la_corbeille(base: &Base) -> Result<Vec<Value>, Probleme> {
     base.faire(|connexion| {
         let mut requete = connexion
             .prepare(
-                "SELECT projet, id, texte, corbeille_le FROM bobines WHERE corbeille_le IS NOT NULL \
+                "SELECT id, texte, corbeille_le FROM bobines WHERE corbeille_le IS NOT NULL \
                  ORDER BY corbeille_le DESC, rang DESC",
             )
             .sql()?;
-        let mises: Vec<(String, String, String, String)> = requete
-            .query_map([], |rangee| {
-                Ok((rangee.get(0)?, rangee.get(1)?, rangee.get(2)?, rangee.get(3)?))
-            })
+        let mises: Vec<(String, String, String)> = requete
+            .query_map([], |rangee| Ok((rangee.get(0)?, rangee.get(1)?, rangee.get(2)?)))
             .sql()?
             .collect::<rusqlite::Result<_>>()
             .sql()?;
         let mut vues = BTreeSet::new();
         Ok(mises
             .into_iter()
-            .filter(|(projet, id, ..)| vues.insert((projet.clone(), id.clone())))
-            .map(|(projet, id, texte, le)| {
+            .filter(|(id, ..)| vues.insert(id.clone()))
+            .map(|(id, texte, le)| {
                 let nom = match lire_texte(&texte) {
                     Lue::Bonne(bobine) => bobine.get("name").cloned().unwrap_or(Value::Null),
                     Lue::Illisible(_) => json!(nom_illisible(&texte)),
                 };
-                json!({ "project": projet, "id": id, "name": nom, "deletedAt": le })
+                json!({ "id": id, "name": nom, "deletedAt": le })
             })
             .collect())
     })
@@ -526,46 +510,42 @@ pub async fn a_la_corbeille(base: &Base) -> Result<Vec<Value>, Probleme> {
 }
 
 /// Une bobine de la corbeille effacée tout de suite, avec ses copies plus anciennes. Une bobine ouverte du même
-/// identifiant n'y perd rien.
-pub async fn effacer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
+/// identifiant n'y perd rien. Rend les sons apportés de l'ordinateur qu'elle nommait.
+pub async fn effacer(base: &Base, id: &str) -> Result<BTreeSet<String>, Probleme> {
     let id = identifiant(id)?.to_string();
     base.faire(move |connexion| {
-        let parties = connexion
-            .execute(
-                "DELETE FROM bobines WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NOT NULL",
-                params![projet_choisi, id],
-            )
+        let transaction = connexion.transaction().sql()?;
+        let textes: Vec<String> = transaction
+            .prepare("DELETE FROM bobines WHERE id = ?1 AND corbeille_le IS NOT NULL RETURNING texte")
+            .and_then(|mut requete| requete.query_map(params![id], |rangee| rangee.get(0))?.collect())
             .sql()?;
-        if parties == 0 {
+        if textes.is_empty() {
             return Err(Probleme::new(Code::BobineHorsCorbeille));
         }
-        Ok(json!({ "erased": id }))
+        effacement::pour_de_bon(&transaction)?;
+        transaction.commit().sql()?;
+        effacement::finir(connexion);
+        Ok(textes.iter().filter_map(|texte| sons_de(texte)).flatten().collect())
     })
     .await
 }
 
-/// Les bobines mises de côté depuis plus de 30 jours partent pour de bon. Celles parties :
-/// `(projet, id)`.
-pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<(String, String)>, Probleme> {
+/// Les bobines mises de côté depuis plus de 30 jours partent pour de bon. Celles parties.
+pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<String>, Probleme> {
     base.faire(move |connexion| {
         let transaction = connexion.transaction().sql()?;
-        let mises: Vec<(i64, String, String, String)> = {
+        let mises: Vec<(i64, String, String)> = {
             let mut requete = transaction
-                .prepare(
-                    "SELECT rang, projet, id, corbeille_le FROM bobines WHERE corbeille_le IS NOT NULL ORDER BY rang",
-                )
+                .prepare("SELECT rang, id, corbeille_le FROM bobines WHERE corbeille_le IS NOT NULL ORDER BY rang")
                 .sql()?;
             requete
-                .query_map([], |rangee| {
-                    Ok((rangee.get(0)?, rangee.get(1)?, rangee.get(2)?, rangee.get(3)?))
-                })
+                .query_map([], |rangee| Ok((rangee.get(0)?, rangee.get(1)?, rangee.get(2)?)))
                 .sql()?
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .sql()?
         };
         let mut parties = Vec::new();
-        for (rang, projet, id, le) in mises {
+        for (rang, id, le) in mises {
             let Some(le) = instants::ms(&le) else {
                 continue;
             };
@@ -573,79 +553,24 @@ pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<(Str
                 transaction
                     .execute("DELETE FROM bobines WHERE rang = ?1", params![rang])
                     .sql()?;
-                parties.push((projet, id));
+                parties.push(id);
             }
         }
+        if !parties.is_empty() {
+            effacement::pour_de_bon(&transaction)?;
+        }
         transaction.commit().sql()?;
+        effacement::finir(connexion);
         Ok(parties)
     })
     .await
 }
 
-/// Les bobines d'un projet qui part suivent ses prises, telles qu'elles sont, et celles mises de côté avec elles.
-/// Rien n'est écrit par-dessus là où elles arrivent : une bobine dont l'identifiant y est pris en reçoit un autre,
-/// dit aussi dans son texte quand il se lit. Leurs plans qui attendent dans la file des créations suivent aussi. Les sons
-/// apportés de l'ordinateur (`montages/<projet>/sons/`) sont des fichiers : ils suivent avec les médias (étape 7).
-pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value, Probleme> {
-    let de = projet(de)?.to_string();
-    let vers = projet(vers)?.to_string();
-    if de == vers {
-        return Ok(json!({ "moved": 0 }));
-    }
-    base.faire(move |connexion| {
-        let transaction = connexion.transaction().sql()?;
-        let mut deplacees = 0;
-        for ligne in lignes(&transaction, &de, false)? {
-            if ouverte(&transaction, &vers, &ligne.id)?.is_some() {
-                let id = uuid::Uuid::new_v4().to_string();
-                let texte = match moodix_core::json::lire(ligne.texte.as_bytes()) {
-                    Ok(Value::Object(mut bobine)) => {
-                        bobine.insert("id".into(), json!(id));
-                        serde_json::to_string_pretty(&bobine).map_err(Probleme::interne)?
-                    }
-                    _ => ligne.texte.clone(),
-                };
-                transaction
-                    .execute(
-                        "UPDATE bobines SET id = ?2, texte = ?3 WHERE rang = ?1",
-                        params![ligne.rang, id, texte],
-                    )
-                    .sql()?;
-                crate::file_creations::renommer_la_bobine(&transaction, &de, &ligne.id, &id)?;
-            }
-            transaction
-                .execute(
-                    "UPDATE bobines SET projet = ?2 WHERE rang = ?1",
-                    params![ligne.rang, vers],
-                )
-                .sql()?;
-            deplacees += 1;
-        }
-        transaction
-            .execute(
-                "UPDATE bobines SET projet = ?2 WHERE projet = ?1 AND corbeille_le IS NOT NULL",
-                params![de, vers],
-            )
-            .sql()?;
-        crate::file_creations::deplacer_projet(&transaction, &de, &vers)?;
-        transaction.commit().sql()?;
-        Ok(json!({ "moved": deplacees }))
-    })
-    .await
-}
-
-/// Les prises que les bobines d'un projet emploient, par « conversation/création » (`par_sortie` : avec
+/// Les prises que les bobines emploient, par « conversation/création » (`par_sortie` : avec
 /// « /sortie ») : les noms de ces bobines, la dernière changée d'abord, chacun une fois. Celles mises de côté et
 /// les versions des Archives comptent : la question « Supprimer la prise 12 ? » les dit avant qu'une prise parte.
-pub async fn utilisations(
-    base: &Base,
-    projet_choisi: &str,
-    par_sortie: bool,
-) -> Result<Vec<(String, Vec<String>)>, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
-    let lignes = base
-        .faire(move |connexion| lignes(connexion, &projet_choisi, true))
-        .await?;
+pub async fn utilisations(base: &Base, par_sortie: bool) -> Result<Vec<(String, Vec<String>)>, Probleme> {
+    let lignes = base.faire(|connexion| lignes(connexion, true)).await?;
     let mut bobines: Vec<Map<String, Value>> = lignes
         .iter()
         .filter_map(|ligne| match lire_texte(&ligne.texte) {
@@ -670,26 +595,7 @@ pub async fn utilisations(
             .unwrap_or_default()
             .to_string();
         let versions = std::iter::once(bobine).chain(bobine.get("archived").and_then(Value::as_object));
-        let mut sources: Vec<&Value> = Vec::new();
-        for version in versions {
-            for plan in version.get("plans").and_then(Value::as_array).into_iter().flatten() {
-                sources.extend(plan.get("source"));
-                sources.extend(plan.get("photos").and_then(|photos| photos.get("start")));
-                sources.extend(plan.get("photos").and_then(|photos| photos.get("end")));
-                sources.extend(plan.get("replaces").and_then(|remplace| remplace.get("source")));
-                sources.extend(
-                    plan.get("todo")
-                        .and_then(|todo| todo.get("subjects"))
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten(),
-                );
-            }
-            for son in version.get("sounds").and_then(Value::as_array).into_iter().flatten() {
-                sources.extend(son.get("source"));
-            }
-        }
-        for source in sources {
+        for source in versions.flat_map(modele::sources) {
             // Un son apporté de l'ordinateur n'est pas une prise.
             let Some(creation) = source.get("runId").and_then(Value::as_str).filter(|id| !id.is_empty()) else {
                 continue;
@@ -715,35 +621,34 @@ pub async fn utilisations(
     Ok(trouvees)
 }
 
-/// Les sons apportés de l'ordinateur que nomment les bobines d'un projet, celles de la corbeille et des Archives
-/// comprises, lues telles qu'elles sont écrites. Rien quand l'une d'elles ne se lit pas : on ne sait pas ce
-/// qu'elle nomme, et rien du projet ne doit partir.
-pub async fn sons_importes(base: &Base, projet_choisi: &str) -> Result<Option<BTreeSet<String>>, Probleme> {
-    let projet_choisi = projet(projet_choisi)?.to_string();
-    let lignes = base
-        .faire(move |connexion| lignes(connexion, &projet_choisi, true))
-        .await?;
-    let mut nommes = BTreeSet::new();
-    for ligne in lignes {
-        let Ok(bobine) = moodix_core::json::lire(ligne.texte.as_bytes()) else {
-            return Ok(None);
-        };
-        let versions = [Some(&bobine), bobine.get("archived")];
-        for version in versions.into_iter().flatten() {
-            for son in version.get("sounds").and_then(Value::as_array).into_iter().flatten() {
-                if let Some(fichier) = son
-                    .get("source")
-                    .and_then(|source| source.get("file"))
-                    .and_then(Value::as_str)
-                    && modele::fichier_son(fichier)
-                {
-                    nommes.insert(fichier.to_string());
-                }
-            }
-        }
-    }
-    Ok(Some(nommes))
+/// Les sons apportés de l'ordinateur que nomment les bobines, celles de la corbeille et des Archives comprises,
+/// lues telles qu'elles sont écrites. Rien quand l'une d'elles ne se lit pas : on ne sait pas ce qu'elle nomme, et
+/// aucun son ne doit partir.
+pub async fn sons_importes(base: &Base) -> Result<Option<BTreeSet<String>>, Probleme> {
+    let lignes = base.faire(|connexion| lignes(connexion, true)).await?;
+    let siens: Option<Vec<_>> = lignes.iter().map(|ligne| sons_de(&ligne.texte)).collect();
+    Ok(siens.map(|siens| siens.into_iter().flatten().collect()))
+}
+
+/// Ceux d'une bobine, sa version des Archives comprise ; rien quand elle ne se lit pas.
+fn sons_de(texte: &str) -> Option<BTreeSet<String>> {
+    let bobine = moodix_core::json::lire(texte.as_bytes()).ok()?;
+    let versions = [Some(&bobine), bobine.get("archived")];
+    let sons = versions
+        .into_iter()
+        .flatten()
+        .filter_map(|version| version.get("sounds").and_then(Value::as_array))
+        .flatten();
+    let fichiers = sons.filter_map(|son| son.pointer("/source/file").and_then(Value::as_str));
+    Some(
+        fichiers
+            .filter(|fichier| modele::fichier_son(fichier))
+            .map(str::to_string)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
 mod essais;
+#[cfg(test)]
+mod essais_d_avant;

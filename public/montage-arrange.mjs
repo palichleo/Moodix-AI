@@ -69,6 +69,9 @@ function whyNoSuite(montage, lengthOf) {
   return 'La vidéo d’avant est coupée avant sa fin : c’est une nouvelle prise, pas une suite.';
 }
 
+/** Une prise que le plan nomme : son numéro dans le projet, ou, d'un autre projet, sa source. */
+const estPrise = nommee => Number.isInteger(nommee) || Boolean(nommee?.runId);
+
 /** A length brought back within `low` and `high`, as a note says it. */
 const brought = (wanted, kept, low, what) =>
   `Durée ramenée de ${shownSeconds(wanted)} à ${shownSeconds(kept)}, le plus ${wanted < low ? 'court' : 'long'} pour ${what}.`;
@@ -78,15 +81,16 @@ const brought = (wanted, kept, low, what) =>
  * its photos when they are images of the project, a suite when it can go on from what is before it
  * (a start photo wins: it is a new shot that starts on it). `{ montage, id }`.
  */
-function todoLaid(montage, item, { recordOf, newId, tell, lengthOf }) {
+function todoLaid(montage, item, { recordOf, nomDe, newId, tell, lengthOf }) {
   const id = newId(),
     text = textOf(item.text, ARRANGE_LIMITS.text),
     wanted = Number.isFinite(item.seconds) ? item.seconds : null,
     seconds = clamp(wanted ?? TODO_LIMITS.usual, TODO_LIMITS.shortest, TODO_LIMITS.longest);
   // (0.6.190) « image », no longer « photo », in what is said to the user.
-  const photoOf = (number, label) => {
-    if (!Number.isInteger(number)) return null;
-    const record = recordOf(number);
+  const photoOf = (nommee, label) => {
+    if (!estPrise(nommee)) return null;
+    const record = recordOf(nommee),
+      number = nomDe(nommee);
     if (!record) tell(id, `La prise ${number} n’est pas dans ce projet : pas d’image de ${label}.`);
     else if (trackOf(record) !== 'image') tell(id, `La prise ${number} n’est pas une image : elle ne peut pas être son image de ${label}.`);
     else return record;
@@ -96,7 +100,7 @@ function todoLaid(montage, item, { recordOf, newId, tell, lengthOf }) {
     end = photoOf(item.end, 'fin');
   let suite = item.link === 'suite';
   if (suite && start) {
-    tell(id, `Elle commence sur la prise ${item.start} : une suite ne commence pas sur une image, c’est une nouvelle prise.`);
+    tell(id, `Elle commence sur la prise ${nomDe(item.start)} : une suite ne commence pas sur une image, c’est une nouvelle prise.`);
     suite = false;
   }
   // (Without a length, the usual one, unsaid: it is no repair.)
@@ -118,8 +122,9 @@ function todoLaid(montage, item, { recordOf, newId, tell, lengthOf }) {
  * `seconds` (STILL_SECONDS by default). A sound, or a take that is not of the project, is not laid:
  * said (of no take of the bobine), and undefined.
  */
-function takeLaid(montage, { take, seconds }, { recordOf, newId, tell }) {
-  const record = recordOf(take),
+function takeLaid(montage, { take: nommee, seconds }, { recordOf, nomDe, newId, tell }) {
+  const record = recordOf(nommee),
+    take = nomDe(nommee),
     track = record ? trackOf(record) : null;
   if (!record) return void tell(null, `La prise ${take} n’est pas dans ce projet : elle n’est pas posée.`);
   // (0.6.528) An object in 3D is never laid on the bobine: said as what it is.
@@ -150,7 +155,8 @@ function takeLaid(montage, { take, seconds }, { recordOf, newId, tell }) {
  * - `fill` first, on the blocks as they are (block n: the n-th plan of the film, holes not counted): the
  *   text of a take to create that has none. One that has its text keeps it;
  * - then `add`, from the end of the bobine, each against the one before it, in the order of the plan;
- * - `takes`: the records of the project, a take named by `outputs[0].take`; `newId()`: a new identifier;
+ * - `takes`: the records of the project, a take named by `outputs[0].take`; one of another project, by its source:
+ *   `priseDe(source)` gives its record, `nomDe(source)` its number with its project (« 12 (Le renard) »); `newId()`: a new identifier;
  *   `lengthOf(source)`: the length of a video of the project in seconds, or null (as for linkOf).
  * `added`, `filled`: the identifiers of the plans laid and written; `notes`: each repair, `{ id, text }`
  * (0.6.161, the page shows it next to the instants of its take): `id`, the take of the returned bobine
@@ -158,16 +164,17 @@ function takeLaid(montage, { take, seconds }, { recordOf, newId, tell }) {
  * take not laid, a limit); `text`, a sentence read alone, without a number of block (the screen shows
  * none). The same montage when nothing could be laid nor written.
  */
-export function withArrangement(montage, arrangement, { takes = [], newId, lengthOf = () => null } = {}) {
+export function withArrangement(montage, arrangement, { takes = [], newId, lengthOf = () => null, priseDe = () => null, nomDe = () => '' } = {}) {
   const notes = [],
     tell = (id, text) => notes.push({ id, text }),
     added = [],
     filled = [],
     records = Array.isArray(takes) ? takes : [],
-    recordOf = number => records.find(record => record?.outputs?.[0]?.take === number) ?? null,
+    recordOf = nommee =>
+      Number.isInteger(nommee) ? (records.find(record => record?.outputs?.[0]?.take === nommee) ?? null) : priseDe(nommee),
     fill = Array.isArray(arrangement?.fill) ? arrangement.fill : [],
     add = Array.isArray(arrangement?.add) ? arrangement.add : [],
-    context = { recordOf, newId, tell, lengthOf };
+    context = { recordOf, nomDe: nommee => (Number.isInteger(nommee) ? nommee : nomDe(nommee)), newId, tell, lengthOf };
   let next = placed(montage);
   const blocks = next.plans;
   for (const item of fill.slice(0, ARRANGE_LIMITS.fill)) {
@@ -200,7 +207,7 @@ export function withArrangement(montage, arrangement, { takes = [], newId, lengt
       );
       break;
     }
-    const step = Number.isInteger(item?.take)
+    const step = estPrise(item?.take)
       ? takeLaid(next, item, context)
       : textOf(item?.text, ARRANGE_LIMITS.text)
         ? todoLaid(next, item, context)

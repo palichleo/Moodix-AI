@@ -11,7 +11,7 @@ const VIEILLES = 3;
 const FINIS = ['done', 'error', 'cancelled'];
 export const travailEnCours = travail => Boolean(travail?.id) && !FINIS.includes(travail.state);
 
-/** `recue(vue)` : à chaque vue ; `perdue(erreur)` : illisible, ou plus là (`status` 404). */
+/** `projet()` : celui de la conversation ; `recue(vue)` : à chaque vue ; `perdue(erreur)` : illisible, ou plus là (`status` 404). */
 export function suiviDuFilm({ api, projet, id, recue, perdue }) {
   let vue = null,
     connue = '',
@@ -27,7 +27,7 @@ export function suiviDuFilm({ api, projet, id, recue, perdue }) {
   async function lireTout() {
     do {
       encore = false;
-      prendre(await (await api(`film?projet=${encodeURIComponent(projet)}&id=${encodeURIComponent(id)}`)).json());
+      prendre(await (await api(`film?projet=${encodeURIComponent(projet())}&id=${encodeURIComponent(id)}`)).json());
     } while (encore);
   }
   /** Relue ; demandée pendant une lecture, une autre la suit. */
@@ -44,7 +44,7 @@ export function suiviDuFilm({ api, projet, id, recue, perdue }) {
     async changer(change) {
       for (let essai = 0; ; essai++) {
         try {
-          return prendre(await (await api('film', { projet, id, revision: vue?.revision ?? '', change })).json());
+          return prendre(await (await api('film', { projet: projet(), id, revision: vue?.revision ?? '', change })).json());
         } catch (erreur) {
           if (erreur.status !== 409 || essai) throw erreur;
           await lire();

@@ -197,7 +197,7 @@ vignette 400 Ko, dictée `DICTATION_BYTES`, guide `GUIDE_MOST_BYTES`, référenc
 ## 4. La base
 
 Un fichier, `moodix.sqlite`, dans le dossier des données. WAL, `synchronous = FULL`, clés étrangères, attente de
-5 s. `secure_delete`, et le journal vidé après un effacement pour de bon (`base::vider_le_journal`) : les mots effacés quittent
+5 s. `secure_delete`, et le journal vidé après ce qui s'efface (`effacement::finir`) : les mots effacés quittent
 le fichier. Le format est `PRAGMA user_version` ; `moodix-store/migrations/NNNN.sql`, une par format, chacune dans une
 transaction (ratée : la base reste au format d'avant). **Avant toute migration d'une base qui a déjà un format, une
 copie entière** (`moodix.sqlite.format-<n>.sauvegarde`, API de sauvegarde de SQLite). Une base d'un format plus
@@ -206,8 +206,8 @@ récent que le programme est laissée telle quelle (erreur `base-trop-recente`).
 
 Le format 1 (`migrations/0001.sql`, commenté table par table) : `reglages` (un objet JSON par clé, un ancien
 fichier de réglages = une ligne), `projets` (avec `inbox`), `conversations` (titre, nommée par qui, révision,
-corbeille), `messages` (**chaque message dans sa forme JSON exacte**, par rang), `versions_conversation` (les cinq
-dernières quand un enregistrement retire des messages), `journal` (history-journal), `creations` et `sorties` (un
+corbeille), `messages` (**chaque message dans sa forme JSON exacte**, par rang), `versions_conversation` (partie au
+format 17), `journal` (history-journal), `creations` et `sorties` (un
 « run » et ses sorties à leur rang, jamais redonné ; numéro de prise, favori, avis, corbeille des prises),
 `compteurs_prises` et `prises_effacees`, `references_projet` et `compteurs_references` (un numéro n'est jamais redonné),
 `bobines` (leur texte JSON exact, une ligne par copie mise de côté) et `distribution` (un membre par ligne, à son rang),
@@ -264,6 +264,16 @@ un par échange, au numéro qui ne change jamais ; `passages_mots` : leurs mots,
 transaction ; des déclencheurs en retirent une conversation effacée ou un sous-agent, et `secure-delete` leurs mots du fichier. La
 corbeille y reste, écartée à la recherche. `passages_a_faire` : celles d'avant, remplies en fond au lancement
 (`routes/recherche.rs`). `indices` : celles dites au modèle avec un message. `accords` accepte `conversations`.
+Le format 18 (`migrations/0018.sql`, 26/12/2026) : une bobine n'est à aucun projet. Son identifiant la dit seul ; deux de même
+identifiant dans deux projets : la dernière changée le garde, l'autre en reçoit un, dit aussi dans son texte et dans la file
+(`bobines/d_avant.rs`). Elle montre des prises de tous les projets, et rien de ce qui arrive à un projet ne la change. Ce qui se
+crée depuis elle va dans la conversation et le projet où l'on est au clic, écrits dans la ligne de la file. Une prise d'un autre
+projet que celui où l'on est dit son nom : « Prise 12 (Le renard) ». Le modèle la lit sous un numéro d'emprunt, au-dessus de
+1 000, rendu avant tout ce que l'utilisateur lit (`moodix-agent/src/passages/arrangeur/ailleurs.rs`) ; une bobine du seul projet
+où l'on est lui est dite comme avant, octet pour octet.
+
+Le format 17 (`migrations/0017.sql`, 26/12/2026) : `versions_conversation` part, un message modifié n'a jamais existé.
+`programmes.orphelin` : la réponse qui l'avait lancé est partie pendant qu'il tournait, sa ligne part avec sa fin.
 
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`moodix-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
@@ -273,12 +283,13 @@ Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur 
 de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine
 (`moodix-agent/src/film/plans.rs`) puis annoncé. Le serveur et la page écrivent dans la même bobine : `bobines::changer`
 relit et écrit en une transaction, la page enregistre avec la `revision` lue (409 `bobine-changee-depuis`). Une bobine que la
-page n'a pas pu garder reste à l'écran (24/12) ; quittée avec son projet, elle attend dans la page et se réunit au retour.
+page n'a pas pu garder reste à l'écran (24/12) ; changer de projet ne la quitte pas.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
-transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`). Seuls ses messages
-changés s'écrivent (24/12) : une réponse l'enregistre à chaque pas, et une longue se réécrivait en entier.
+transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`), et qui ne dit pas la
+sienne peut ajouter des messages, jamais en retirer. Seuls ses messages changés s'écrivent (24/12) : une réponse l'enregistre à
+chaque pas, et une longue se réécrivait en entier.
 
 **La reprise de l'ancien dossier** : règles dans `moodix-store/src/reprise/mod.rs` (jamais modifié, médias copiés et
 non déplacés ni liés, AVANT la base et hors de sa transaction, place du disque vérifiée, nom temporaire puis
@@ -289,10 +300,25 @@ renommage ; puis les fiches en une transaction dans une base neuve ; messages au
 **Corbeilles** : une conversation à la corbeille garde ses pièces jointes à leur place (`history/<id>/`) et ses prises ;
 seule sa ligne change. Les pièces jointes d'une conversation jamais enregistrée sont effacées 30 jours après leur
 dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, marquée de son lot (`corbeille_lot`).
-Une page qui enregistre encore une conversation à la corbeille l'en sort, comme rendue (`corbeille::enregistrer`) : ses
-sous-agents, son projet, sa révision qui continue. Ce qui a attendu 30 jours, bobines comprises, part au lancement et toutes les
+Une page qui enregistre encore une conversation à la corbeille l'en sort, comme rendue (`corbeille::enregistrer`), même si sa
+copie est périmée et qu'elle doit la relire : ses sous-agents, son projet, sa révision qui continue. Ce qui a attendu 30 jours, bobines comprises, part au lancement et toutes les
 six heures (`passer_les_corbeilles`). Ce qu'elle attendait de la file attend avec elle (`file_creations::toutes`).
 Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les regarde toutes ; une neuve s'y ajoute).
+
+**Ce qui s'efface pour de bon** (26/12, `effacement.rs`) ne laisse rien. Une transaction marque ce qui est à faire hors de la base
+(`pour_de_bon`, `messages_partis`), `finir` le fait une fois écrite, et chaque passage des corbeilles reprend ce que Windows tenait :
+- Les copies de la base partent toutes (`effacement/copies.rs`), et d'elles-mêmes après 30 jours. Une seule attend : `avant-<version>`
+  tant que cette version n'a pas été vue marcher (`update-status.json`) ; le serveur l'efface dès qu'elle l'est.
+- Une autre conversation qui l'avait retrouvée (`recherche/citations.rs`) garde sa réponse ; le résultat de `recall` ne garde que
+  les passages dont le numéro est celui d'une autre, avec une mention en anglais, et son étape dit « conversation effacée ». Sa
+  révision monte : une page qui la tient la relit.
+- Ses souvenirs partent tous quand l'utilisateur l'efface ; après ses 30 jours, ceux qui valent ailleurs restent, sans elle.
+- « Modifier » et « Régénérer » effacent de même ce que les messages partis avaient laissé (`conversations/partis.rs`), copies de la
+  base exceptées : souvenirs du message, sous-agents, programmes, lectures, versions de maquettes, contenus gardés pour revenir en
+  arrière, pièces jointes, résultats entiers, étapes des tours. Un souvenir qu'ils avaient remplacé revient. Restent les créations
+  et les fichiers de l'utilisateur. Le journal n'en dit que le nombre.
+- La preuve (`effacement/mot_rare.rs`) : un mot posé partout, cherché octet par octet dans tout le dossier des données. Une table ou
+  une entrée neuve y porte le mot, ou dit pourquoi elle ne le portera jamais.
 
 ## 5. La file de travail
 
@@ -647,7 +673,9 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent, et `write` n'en fait pas un neuf avec du texte (son nom le dit). Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
   document fait répéter ou garder se compte (`Lecteur::garder`). D'un Word, les en-têtes et les pieds de page que Word montre
-  (`word/bords.rs`) : une ligne `[Header] …` ou `[Footer] …` autour du texte de leur section, un même texte une seule fois. Essais : `moodix-outils/tests/documents.rs`.
+  (`word/bords.rs`) : une ligne `[Header] …` ou `[Footer] …` autour du texte de leur section, un même texte une seule fois
+  (`bords.rs`). De LibreOffice de même (`libre/pages.rs`) : ceux des styles de page d'un texte et de chaque feuille d'un
+  classeur, ceux que les diapositives d'une présentation affichent. Essais : `moodix-outils/tests/documents.rs`.
 - Lire un PDF (24/12, `moodix-outils/src/document/pdf.rs`) : reconnu à `%PDF-`, son texte est tiré par `pdf-inspector` dans
   un programme à part, Moodix relancé (`moodix lire-pdf <fichier>`, caché), qui répond sur sa sortie : cette bibliothèque
   peut planter ou épuiser la mémoire sur un fichier piégé. Bornes : un quart de la mémoire vive, entre 384 Mio et 1 Gio
@@ -698,7 +726,7 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   title}` après chaque écriture ; `projet` en plus quand elle est renommée, déplacée ou rendue : les autres fenêtres la suivent) et `prise` (un avis posé).
 - La conversation est écrite par le serveur seul pendant un tour : la page qui le suit ne l'enregistre pas
   (`serverTurns`). Écrite quand même ailleurs entre-temps (un autre onglet), le tour la récrit à sa révision du moment ;
-  ce qu'il remplace reste dans les versions gardées quand des messages en partent. Un tour finit toujours : sa fin
+  effacée pendant ce temps, elle ne revient pas. Un tour finit toujours : sa fin
   impossible à écrire, il finit en échec, sa raison dite sur le fil et dans sa ligne.
 - Une page garde la révision qu'elle a lue (22/12), jamais celle d'un événement dont elle n'a pas pris les messages : ce
   qu'une autre fenêtre a écrit est relu à la fin de sa réponse, et ne s'écrase pas.
@@ -779,7 +807,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   y retient le dossier à retenir qui contient tous les autres, s'il y en a un. « Arrêter » agit pendant la copie d'un disque à
   l'autre (`moodix_machine::renommer::copier`) : l'original n'a pas bougé.
 - Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML. Chaque version montrée est
-  gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change jamais.
+  gardée dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change jamais et se rend à
+  l'octet près. Une version ne garde souvent que ce qui la distingue d'une copie entière du même fichier (`apercus/copies.rs`,
+  `N.ecart`) : retirer une version seule passerait par le magasin, d'autres peuvent en partir.
   Une fois montrée, son fichier est suivi : après un outil qui a pu écrire, une commande ou une remise, ce qu'il est devenu est une
   version de plus (`moodix_boucle::maquettes`, origine `ecrite`), et l'événement `maquettes` du fil dit aux pages de relire. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
   (`sandbox allow-scripts`, rien du réseau ; `Connection-Allowlist: ()` arrête ce qu'elle laissait passer, 25/12) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
@@ -1026,6 +1056,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   renommage : un disque plein ne l'empêche pas. Un Moodix qui s'ouvre dit la fin (`dire_la_fin`) : une version qui a servi n'est
   plus défaite, et l'installeur rouvert ne défait pas non plus celle qui est déjà en place. Celle que l'installeur pose par-dessus une
   autre s'essaie de même au premier lancement (`a_confirmer`, 24/12).
+- **Un Moodix qui ne se ferme pas** pour sa mise à jour : passé cinq minutes (un serveur sain met deux au plus), le lanceur
+  l'arrête de force, lui seul (le numéro de `moodix.instance`, un programme de `versions/` de cette installation,
+  `processus::arreter_de_force`), puis continue. Personne d'autre n'est arrêté : il est attendu. Aucun serveur n'est lancé
+  tant que `moodix.verrou` est tenu. La fenêtre, passée en panne entre-temps, reprend d'elle-même le serveur revenu
+  (`lanceur::revenu`).
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur pour CETTE installation
   (`donnees` d'`installation.json`, à la racine au-dessus de `versions/<version>/moodix`), sinon `dossiers.json` du
   dossier de configuration (`%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`) :
@@ -1033,7 +1068,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   et une désinstallation ne le retire que s'il désigne la sienne ; sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
   Dedans : `moodix.sqlite`, `history/` (pièces jointes, versions des maquettes, changements de l'agent), `output/` (créations, et `output/bobines/` : les fichiers que les
   bobines gardent d'elles-mêmes, comme avant), `output-manifests/` (les fiches du moteur), `thumbnails/` (vignettes,
-  films des prises), `montages/<projet>/sons/` (les sons apportés pour les bobines, comme avant),
+  films des prises), `montages/sons/` (les sons apportés pour les bobines ; ceux que chaque projet avait à lui y sont renommés au lancement),
   `engines/ffmpeg/<version>/` (FFmpeg téléchargé, étape 7), `tmp/` (ce qui passe le temps d'un travail), `workflow/`, `journaux/`,
   `media-secret`, `moodix.verrou`, `moodix.instance`, `demarrage.json` (les temps des derniers lancements, pour la
   scène du démarrage), `fenetre/` (le profil des vues de la fenêtre : WebView2 et WebKitGTK ; un par dossier de
@@ -1198,8 +1233,9 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   dans `rust/crates/moodix-setup/interface/`, à part de la logique ; il reprend les valeurs, les polices et les
   composants de `public/`, servis par `src/fenetre/page.rs` (une pièce de plus y est à ajouter, un essai le rappelle).
 - Les programmes livrés tiennent Visual C++ en eux (`+crt-static`) : un Windows neuf ne l'a pas, et ne les ouvrirait pas ;
-  `fabriquer.mjs` refuse d'emballer un programme qui le demande. llama.cpp et PyTorch en ont besoin quand même : son absence
-  se lit au code de sortie (`SANS_BIBLIOTHEQUE`), et l'installation dit quoi installer au lieu d'essayer un autre build.
+  `fabriquer.mjs` refuse d'emballer un programme qui le demande. llama.cpp et PyTorch en ont besoin quand même : il est
+  posé quand il manque (`moodix-models/src/visual_cpp.rs` : le fichier officiel de Microsoft, sa signature vérifiée avant de
+  le lancer), par l'installeur (sa ligne) et par le programme au moment où un moteur en a besoin. Rien sous Linux ni Mac.
 - Essayer l'installeur sans rien écrire chez soi : `--racine-essai <dossier>`.
 - Essayer la fenêtre sans la montrer : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1` (l'installeur :
   compilation de mise au point et `MOODIX_INSTALLEUR_VOILE=1`), et lancer sans console (`CreateNoWindow`).
@@ -1210,7 +1246,9 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Un essai attend l'état qu'il vérifie (`moodix_essais::attendre_que`, une minute et demie au plus), jamais une durée :
   Moodix est fabriqué sur quatre cœurs. Ses ports viennent de `port_libre` et `PortMuet`. Rien n'y dépend de l'ordinateur :
   chez GitHub, le dossier temporaire a un nom raccourci (`RUNNER~1`) et il n'y a pas de FFmpeg.
-- Ne pas modifier la branche `main` pour la version Rust : les anciennes installations y cherchent leurs mises à jour.
+- La branche `main`, la page d'accueil chez GitHub, ne bouge que par `rust/outils/publier.mjs signer` : elle suit chaque
+  version signée. Les anciennes installations Node y lisent `package.json`, qui n'a pas de `version` : elles ne s'y mettent
+  pas à jour, et il ne doit pas en reprendre une.
 
 ### Le modèle de chat sur la carte
 
@@ -1218,9 +1256,12 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix ; à un manque de mémoire, un cran plus bas, deux
   fois au plus (des couches choisies à la main sont suivies telles quelles). Ce qu'un moteur sait faire lui est demandé
   (`sonde.rs`), jamais déduit de sa version. La dictée et la voix comptent au contraire sur le refus de la carte.
-- La conversation est gardée en 8 bits, qu'il reste ou non de la place (26/12) : avec Glimmer INT4 et 80 000 jetons, autant de réponses
+- Le contexte de tout modèle ouvert par llama.cpp est en 8 bits, sur la carte ou en mémoire vive (`llama/arguments.rs`, 26/12) : avec Glimmer INT4 et 80 000 jetons, autant de réponses
   justes qu'en 16 bits, une lecture aussi rapide, l'écriture 5 % plus lente, et deux fois plus de conversations dans la même place.
-  « Entière », dans les réglages, remet les 16 bits ; jamais en 4 sans être choisi.
+  Aucun réglage ne le change. La dictée aussi : 314 mots faux au lieu de 318, sur 6 590 ; la voix garde ses 16 bits, ce qu'elle dit en 8 n'a pas été
+  mesuré (`Lancement::seize`). Le petit contexte de ce qui devine les mots reste en 16 bits : en 8, MTP prend plus de place (son
+  tampon de calcul grossit) et DFLASH n'en gagne que 0,17 Go, sans écrire plus vite. Si llama.cpp le refuse pour un modèle (des têtes qui ne se rangent pas par blocs de 32 valeurs, pas
+  d'attention rapide : `profils::refuse_les_8_bits`), il se rouvre sans l'option, et c'est retenu pour les deux (`llama/retenues.rs`).
 - Le contexte réglé n'est jamais changé au lancement. Quand la place manque sur la carte, dans l'ordre (`moe/conversation.rs`) :
   les experts en mémoire vive, le projecteur au processeur, la conversation en mémoire vive (`--no-kv-offload`, et c'est dit), le
   processeur seul.

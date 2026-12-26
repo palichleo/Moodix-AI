@@ -87,6 +87,7 @@ async fn avancer(faible: Weak<Interieur>) {
             continue;
         }
         let (attend, partie) = match suivante(&etat).await {
+            Ok(Some(ligne)) if ligne.cree_le < au_lancement && attend_un_geste(&etat) => (true, false),
             Ok(Some(ligne)) => {
                 // Celles d'avant ce lancement attendent que le moteur soit là.
                 let reessayer = ligne.cree_le < au_lancement && lancement.elapsed() < MOTEUR_REVENU;
@@ -132,7 +133,14 @@ async fn a_faire(etat: &Etat) -> bool {
 /// d'une mise à jour, ni derrière une carte à reprendre : celles-là attendent l'utilisateur.
 async fn tient_eveille(etat: &Etat) -> bool {
     !etat.createur.carte_bloquee()
-        && (!etat.a_creer.billets().is_empty() || (!etat.mises_a_jour.annoncee() && a_faire(etat).await))
+        && (!etat.a_creer.billets().is_empty()
+            || (!etat.mises_a_jour.annoncee() && !attend_un_geste(etat) && a_faire(etat).await))
+}
+
+/// Une création d'avant ce lancement ne fait rien demander à Windows : sans Visual C++ et sans un geste depuis, elle
+/// attend.
+fn attend_un_geste(etat: &Etat) -> bool {
+    !etat.a_creer.un_geste() && etat.moteur_python.demanderait_windows()
 }
 
 /// La première qui attend, quand la carte ne fait rien d'autre et qu'aucune création du Chat n'est avant elle.
@@ -335,7 +343,7 @@ pub(super) fn oublier_la_proposition(etat: &Etat, proposee: &Value) {
     }
 }
 
-/// Ce qu'il faut demander pour un plan d'une bobine, d'après son projet tel qu'il est maintenant.
+/// Ce qu'il faut demander pour un plan d'une bobine, d'après `projet`, où sa prise ira, tel qu'il est maintenant.
 pub(super) async fn demande_du_plan(
     etat: &Etat,
     conversation: &str,
@@ -343,7 +351,9 @@ pub(super) async fn demande_du_plan(
     film: &Value,
     plan: &str,
 ) -> Result<Demande, Probleme> {
-    let prises = tours::creations_du_projet(etat, projet, Some(conversation.to_string())).await?;
+    let mut prises = tours::creations_du_projet(etat, projet, Some(conversation.to_string())).await?;
+    let d_ailleurs = crate::routes::bobines::prises::d_ailleurs(etat, film, &prises).await?;
+    prises.extend(d_ailleurs.into_iter().map(|citee| citee.vue_de(projet)));
     let modeles = crate::routes::catalogue::modeles_video(etat).await;
     let membres = tours::membres_du_projet(etat, projet).await;
     plans::demande(
@@ -464,7 +474,7 @@ async fn demande_de(etat: &Etat, ligne: &Ligne) -> Result<Option<(Value, Option<
     let Some((bobine, plan)) = &ligne.plan else {
         return Ok(Some((ligne.demande.clone(), None)));
     };
-    let film = match bobines::lire(&etat.base, &ligne.projet, bobine).await {
+    let film = match bobines::lire(&etat.base, bobine).await {
         Ok(film) => film,
         Err(probleme) if probleme.code == Code::BobineNExistePlus => return Ok(None),
         Err(probleme) => return Err(probleme),
@@ -650,7 +660,7 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
 /// propose une plus petite.
 async fn retenir_sans_memoire(etat: &Etat, ligne: &Ligne) {
     let Some((bobine, _)) = &ligne.plan else { return };
-    let Ok(film) = bobines::lire(&etat.base, &ligne.projet, bobine).await else {
+    let Ok(film) = bobines::lire(&etat.base, bobine).await else {
         return;
     };
     let id = ligne.id.clone();
@@ -698,15 +708,15 @@ async fn finir(etat: &Etat, ligne: &Ligne, fiche: &Value) -> Result<(), Probleme
             reste = depart.parties > 1;
             let (fiche, id) = (fiche.clone(), plan.clone());
             let neuf = uuid::Uuid::new_v4().to_string();
-            let ecrite = bobines::changer(&etat.base, &ligne.projet, &bobine, move |film| {
+            let ecrite = bobines::changer(&etat.base, &bobine, move |film| {
                 plans::poser_la_prise(film, &id, &fiche, &depart, &neuf)
             })
             .await;
             match ecrite {
                 Ok(Some(film)) => {
                     reste = reste && plans::a_faire(&film).iter().any(|p| p["id"] == plan.as_str());
-                    crate::routes::bobines::dire(etat, &ligne.projet, &film);
-                    crate::routes::exports::apres_un_changement(etat, &ligne.projet, &film, &[]);
+                    crate::routes::bobines::dire(etat, &film);
+                    crate::routes::exports::apres_un_changement(etat, &film, &[]);
                 }
                 // Le plan ou la bobine partis entre-temps : la prise est faite, elle reste dans les prises.
                 Ok(None) => {}

@@ -104,7 +104,8 @@ export function mediaDeLEcran(studio) {
       // (not a file of the computer shown here, which has none). Kept with the clip from one drawing
       // to the next.
       const video = node('video'),
-        take = output.take;
+        take = output.take,
+        autre = studio.montage.projetDe(record);
       Object.assign(video, { preload: 'metadata', playsInline: true, src: output.originalUrl || '' });
       if (output.thumbUrl) video.poster = output.thumbUrl;
       video.setAttribute('aria-label', layoutCaption(record.prompt) || 'Dernière vidéo créée');
@@ -116,7 +117,7 @@ export function mediaDeLEcran(studio) {
       // reads it or pauses it, its position at the foot of the frame. « Ouvrir » is in the menu of its take (Prises).
       video.setAttribute(
         'aria-label',
-        (Number.isInteger(take) ? 'PRISE ' + take + ' · ' : '') +
+        (Number.isInteger(take) ? 'PRISE ' + take + (autre ? ' (' + autre + ')' : '') + ' · ' : '') +
           (layoutCaption(record.prompt) || 'Dernière vidéo créée'),
       );
       video.onclick = () => (video.paused ? video.play?.()?.catch?.(() => {}) : video.pause?.());

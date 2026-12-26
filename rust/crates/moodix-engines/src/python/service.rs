@@ -18,7 +18,8 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
 use super::environnement::{
-    Environnement, EtatPreparation, OptionsEnvironnement, Systeme, dossier_ordinaire, environnement_verifie, variables,
+    Environnement, EtatPreparation, OptionsEnvironnement, Os, Systeme, dossier_ordinaire, environnement_verifie,
+    variables,
 };
 use super::etat::{EtatMoteur, EtatMoteurCreation};
 use super::materiel::{InterrogerNvidia, Materiel, materiel, nvidia_smi, selon_le_systeme};
@@ -419,12 +420,20 @@ impl MoteurPython {
         Ok(etat)
     }
 
+    /// Démarrer ferait demander Visual C++ à Windows : aucun départ sans geste de l'utilisateur ne le fait, la création
+    /// suivante le fera. (Un Python choisi par l'utilisateur n'est pas concerné.)
+    pub fn demanderait_windows(&self) -> bool {
+        let options = self.0.environnement.options();
+        self.reglages().python.is_none() && options.systeme.os == Os::Windows && options.visual_cpp.manque()
+    }
+
     /// Au lancement : le moteur démarre avec l'application si son environnement est là (ou un Python de
     /// l'utilisateur) ; une installation neuve ne télécharge rien tant qu'on ne le demande pas.
     pub async fn au_lancement(&self) {
         let reglages = self.reglages().clone();
         let pret = reglages.python.is_some() || self.0.environnement.existe().unwrap_or(false);
-        if self.0.fermeture.load(Ordering::SeqCst) || !pret || self.impossible().is_some() {
+        if self.0.fermeture.load(Ordering::SeqCst) || !pret || self.impossible().is_some() || self.demanderait_windows()
+        {
             return;
         }
         if let Materiel::Impossible(_) = self.materiel().await
@@ -622,6 +631,7 @@ impl MoteurPython {
                 tracing::warn!("moteur Python, bibliothèque : {mots}");
                 if service.0.fermeture.load(Ordering::SeqCst)
                     || service.reglages().python.is_some()
+                    || service.demanderait_windows()
                     || !service.0.environnement.mefiance()
                 {
                     continue;

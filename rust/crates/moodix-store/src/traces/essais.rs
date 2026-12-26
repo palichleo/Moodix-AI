@@ -53,9 +53,11 @@ impl Banc {
     }
 
     fn enregistrer(&self, messages: Value, incomplete: bool) {
-        let entree = json!({ "id": ID, "messages": messages, "incomplete": incomplete });
+        let mut connexion = self.base.tenir();
+        let revision = conversations::lire(&connexion, &self.historique, ID).map(|lue| lue["revision"].clone());
+        let entree = json!({ "id": ID, "revision": revision.unwrap_or_default(), "messages": messages, "incomplete": incomplete });
         conversations::enregistrer(
-            &mut self.base.tenir(),
+            &mut connexion,
             &self.historique,
             entree.as_object().unwrap(),
             &conversations::Options::default(),

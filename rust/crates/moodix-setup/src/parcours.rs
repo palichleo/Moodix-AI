@@ -1,5 +1,5 @@
 //! L'installation en arrière-plan, telle que la fenêtre et le terminal la suivent : le programme (tout ou rien),
-//! puis chaque élément l'un après l'autre (la reprise, FFmpeg, le moteur du chat, la dictée, Python, le modèle de
+//! puis chaque élément l'un après l'autre (Visual C++ s'il manque, la reprise, FFmpeg, le moteur du chat, la dictée, Python, le modèle de
 //! chat choisi). Un élément qui échoue n'arrête pas les autres : il dit sa raison et se réessaie seul. Une barre pour
 //! l'ensemble, chaque élément pesé par ce qu'il télécharge ; un journal vrai (dossiers, fichiers, téléchargements).
 //!
@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use moodix_core::{Annulation, Code, Probleme};
+use moodix_models::visual_cpp::VisualCpp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -33,6 +34,7 @@ pub const POIDS_DICTEE: u64 = 2_680 << 20;
 /// moment (llama.cpp pour CUDA : 578 Mo puis 805 ; FFmpeg : 198 Mo puis deux programmes d'environ 200).
 const PLACE_LLAMA: u64 = 1_400 << 20;
 const PLACE_FFMPEG: u64 = 600 << 20;
+const VISUAL_CPP: &str = "Microsoft Visual C++";
 /// Les lignes du journal gardées.
 const JOURNAL: usize = 400;
 
@@ -117,6 +119,8 @@ pub struct Parcours {
     annulation: Annulation,
     avis: Box<dyn Fn() + Send + Sync>,
     moodix: tokio::sync::Mutex<Option<Arc<Moodix>>>,
+    /// Ce qu'il faut à Windows pour les moteurs.
+    visual_cpp: VisualCpp,
     /// Le LLM conseillé choisi (sa fiche et sa version) et la machine qui l'a choisi.
     conseil: Mutex<Option<(Value, Value)>>,
     /// Le coffre des clés : celui de `MOODIX_COFFRE`, sinon celui du système ; les essais en prennent un en mémoire.
@@ -140,6 +144,17 @@ impl Parcours {
         avis: Box<dyn Fn() + Send + Sync>,
         coffre: moodix_core::coffre::ChoixCoffre,
     ) -> Arc<Parcours> {
+        Parcours::avec_visual_cpp(choix, provenance, avis, coffre, VisualCpp::du_systeme())
+    }
+
+    /// `avec_coffre`, avec ce Visual C++ (les essais en prennent un faux).
+    pub fn avec_visual_cpp(
+        choix: Choix,
+        provenance: Provenance,
+        avis: Box<dyn Fn() + Send + Sync>,
+        coffre: moodix_core::coffre::ChoixCoffre,
+        visual_cpp: VisualCpp,
+    ) -> Arc<Parcours> {
         let existante = Disposition::depuis_dossier(&choix.emplacements.programme)
             .installation()
             .is_some();
@@ -148,6 +163,10 @@ impl Parcours {
             Provenance::Canal(paquet) => paquet.taille.max(1),
         };
         let mut suivants = Vec::new();
+        // En premier : la question de Windows vient pendant que l'utilisateur est là.
+        if choix.moteurs && visual_cpp.manque() {
+            suivants.push(Travail::VisualCpp);
+        }
         if choix.ancien.is_some() {
             suivants.push(Travail::Reprise);
         }
@@ -162,7 +181,7 @@ impl Parcours {
         }
         let mut elements = vec![ligne(Travail::Programme, poids_programme)];
         elements.extend(suivants.into_iter().map(|t| ligne(t, poids_de(t, None))));
-        Parcours::fait_de(choix, Some(provenance), existante, elements, avis, coffre)
+        Parcours::fait_de(choix, Some(provenance), existante, elements, avis, coffre, visual_cpp)
     }
 
     fn fait_de(
@@ -172,6 +191,7 @@ impl Parcours {
         elements: Vec<Ligne>,
         avis: Box<dyn Fn() + Send + Sync>,
         coffre: moodix_core::coffre::ChoixCoffre,
+        visual_cpp: VisualCpp,
     ) -> Arc<Parcours> {
         Arc::new(Parcours {
             creations_d_avant: souvenirs::rempli(&choix.emplacements.donnees),
@@ -194,6 +214,7 @@ impl Parcours {
             annulation: Annulation::new(),
             avis,
             moodix: tokio::sync::Mutex::new(None),
+            visual_cpp,
             conseil: Mutex::new(None),
             coffre,
         })
@@ -215,7 +236,8 @@ impl Parcours {
         let restants = suite.restants.iter().filter(|t| **t != Travail::Programme);
         elements.extend(restants.map(|t| ligne(*t, poids_de(*t, suite.conseil.as_ref()))));
         // L'installation était déjà là : arrêter ici ne la retire jamais.
-        let parcours = Parcours::fait_de(suite.choix, None, true, elements, avis, coffre);
+        let visual_cpp = VisualCpp::du_systeme();
+        let parcours = Parcours::fait_de(suite.choix, None, true, elements, avis, coffre, visual_cpp);
         {
             let mut interne = parcours.interne();
             interne.disposition = Some(disposition.clone());
@@ -473,10 +495,50 @@ impl Parcours {
                 interne.boucle_finie = false;
             }
         }
+        let elements = self.a_refaire(element);
+        // Dits en attente tout de suite : aucun ne se redemande pendant que celui d'avant se fait.
+        for un in &elements {
+            self.poser(*un, Etat::Attente);
+        }
         tokio::spawn(async move {
-            moi.executer(element).await;
+            for element in elements {
+                // Sans Visual C++, les moteurs qui attendaient après lui échoueraient pareil.
+                if !moi.executer(element).await && element == Travail::VisualCpp {
+                    break;
+                }
+            }
             moi.finir_la_boucle().await;
         });
+    }
+
+    /// Ce que « Réessayer » refait. Visual C++ raté, un moteur ne pourrait pas s'ouvrir : « Réessayer » sur lui ou sur
+    /// l'un d'eux le redemande d'abord, puis refait les moteurs ratés.
+    fn a_refaire(&self, element: Travail) -> Vec<Travail> {
+        let interne = self.interne();
+        let rate = |ligne: &&Ligne| matches!(ligne.etat, Etat::Echec { .. });
+        let moteur = |t: Travail| matches!(t, Travail::MoteurChat | Travail::Dictee | Travail::Python);
+        let sans_visual_cpp = interne
+            .elements
+            .iter()
+            .filter(rate)
+            .any(|l| l.element == Travail::VisualCpp);
+        if !sans_visual_cpp || !(element == Travail::VisualCpp || moteur(element)) {
+            return vec![element];
+        }
+        let rates = interne.elements.iter().filter(rate).map(|l| l.element);
+        std::iter::once(Travail::VisualCpp)
+            .chain(rates.filter(|t| moteur(*t)))
+            .collect()
+    }
+
+    /// Celui des moteurs : quand Visual C++ a sa propre ligne, eux ne demandent rien à Windows. Une seule question.
+    fn visual_cpp_des_moteurs(&self) -> VisualCpp {
+        let sa_ligne = self.interne().elements.iter().any(|l| l.element == Travail::VisualCpp);
+        if sa_ligne {
+            self.visual_cpp.sans_demander()
+        } else {
+            self.visual_cpp.clone()
+        }
     }
 
     /// Un llama-server choisi à la main : le moteur du chat est prêt.
@@ -570,6 +632,13 @@ impl Parcours {
                 interne.version = Some(version.to_string());
                 Ok(())
             }
+            Travail::VisualCpp => {
+                let avancee = self.avancee(element, mots::TELECHARGEMENT);
+                self.detail(mots::TELECHARGEMENT, VISUAL_CPP);
+                moteurs::installer_visual_cpp(&self.visual_cpp, annulation, &avancee as Avancee<'_>).await?;
+                self.noter(mots::PRET.replace("{}", VISUAL_CPP));
+                Ok(())
+            }
             Travail::Reprise => {
                 let ancien = self.choix.ancien.clone().unwrap_or_default();
                 let programme = version().join(disposition::nom_programme());
@@ -594,21 +663,33 @@ impl Parcours {
             }
             Travail::MoteurChat => {
                 let avancee = self.avancee(element, mots::TELECHARGEMENT);
-                let (nom, chemin) = moteurs::installer_llama(&e.donnees, annulation, &avancee as Avancee<'_>).await?;
+                let visual_cpp = self.visual_cpp_des_moteurs();
+                let (nom, chemin) =
+                    moteurs::installer_llama(&e.donnees, visual_cpp, annulation, &avancee as Avancee<'_>).await?;
                 self.moodix().await?.moteur_du_chat(&chemin).await?;
                 self.noter(mots::PRET.replace("{}", &nom));
                 Ok(())
             }
             Travail::Dictee => {
                 let avancee = self.avancee(element, mots::TELECHARGEMENT);
-                moteurs::installer_dictee(&version(), &e.donnees, &e.modeles, annulation, &avancee as Avancee<'_>)
-                    .await?;
+                let visual_cpp = self.visual_cpp_des_moteurs();
+                moteurs::installer_dictee(
+                    &version(),
+                    &e.donnees,
+                    &e.modeles,
+                    visual_cpp,
+                    annulation,
+                    &avancee as Avancee<'_>,
+                )
+                .await?;
                 self.noter(mots::PRET.replace("{}", "Qwen3-ASR"));
                 Ok(())
             }
             Travail::Python => {
                 let avancee = self.avancee(element, mots::PYTHON);
-                moteurs::preparer_python(&version(), &e.donnees, annulation, &avancee as Avancee<'_>).await?;
+                let visual_cpp = self.visual_cpp_des_moteurs();
+                moteurs::preparer_python(&version(), &e.donnees, visual_cpp, annulation, &avancee as Avancee<'_>)
+                    .await?;
                 self.noter(mots::PRET.replace("{}", "Python"));
                 Ok(())
             }
@@ -696,6 +777,7 @@ fn modele_attendu(interne: &Interne) -> bool {
 fn poids_de(element: Travail, conseil: Option<&(Value, Value)>) -> u64 {
     match element {
         Travail::Programme => POIDS_PROGRAMME,
+        Travail::VisualCpp => moodix_models::visual_cpp::POIDS,
         Travail::Reprise => POIDS_REPRISE,
         Travail::Ffmpeg => POIDS_FFMPEG,
         Travail::MoteurChat => POIDS_LLAMA,

@@ -11,11 +11,13 @@
 //! - `hasard` : celles que le hasard n'explique pas, la seule règle de l'indice ;
 //! - `indices` : celles dites au modèle avec un message, gardées pour être redites à l'identique ;
 //! - `souvenirs` : ceux qui répondent aux mêmes mots ;
-//! - `vues` : ce que l'étape d'une recherche garde des conversations trouvées ou lues.
+//! - `vues` : ce que l'étape d'une recherche garde des conversations trouvées ou lues ;
+//! - `citations` : ce que les autres conversations en gardaient, retiré quand elles s'effacent ou changent.
 //!
 //! Ne sortent jamais : les conversations des sous-agents (elles ne sont pas dans l'index), la corbeille et la conversation en
 //! cours (écartées à la recherche).
 
+pub mod citations;
 mod courants;
 pub mod extrait;
 mod hasard;

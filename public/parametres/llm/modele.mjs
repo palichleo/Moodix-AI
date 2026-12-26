@@ -6,13 +6,12 @@ export const memoryOf = values => ({
   // (`null` : « Automatique ».)
   maxOutputTokens: values?.maxOutputTokens ?? null,
   gpuLayers: values?.gpuLayers,
-  // Les deux d'« Avancé » et la température, s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
-  ...(values?.kvCache ? { kvCache: values.kvCache } : {}),
+  // « Avancé » et la température, s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
   ...(values?.mtp ? { mtp: values.mtp } : {}),
   ...(values?.temperature != null ? { temperature: values.temperature } : {}),
 });
 export const sameMemory = (one, other) => {
-  const whole = values => JSON.stringify({ kvCache: 'auto', mtp: 'auto', temperature: 'auto', ...memoryOf(values) });
+  const whole = values => JSON.stringify({ mtp: 'auto', temperature: 'auto', ...memoryOf(values) });
   return whole(one) === whole(other);
 };
 

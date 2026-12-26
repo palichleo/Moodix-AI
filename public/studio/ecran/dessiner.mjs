@@ -130,6 +130,7 @@ export function dessiner(studio) {
     // filled sent them back to their top).
     etat.tops = SCROLLED.map(selector => document.querySelector?.(selector)?.scrollTop ?? 0);
     const desk = studio.form();
+    studio.noterLeModele();
     if (sketched) desk.classList.add('is-arriving');
     sketched = false;
     body.replaceChildren(desk);

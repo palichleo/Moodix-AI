@@ -43,6 +43,7 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
       Object.assign(garde, { messages: corps.messages, incomplete: corps.incomplete, revision: garde.revision + 1 });
       return { json: async () => ({ conversation: { id: corps.id, revision: garde.revision } }) };
     }
+    if (route === 'history/title') return { json: async () => vu.nommer(corps) };
     if (id) {
       if (!serveur[id]) throw Object.assign(new Error('Introuvable.'), { status: 404 });
       return { json: async () => ({ title: 'T', ...serveur[id], messages: [...serveur[id].messages] }) };
@@ -311,6 +312,28 @@ test('une conversation partie avec la seule création qu’elle avait quitte la 
   assert.deepEqual([vu.listes, vu.retirees], [2, ['c2']]);
   dire('conversation', { id: 'c3', revision: 1, title: 'Neuve' });
   assert.equal(vu.listes, 3, 'une nouvelle y entre');
+});
+
+test('une conversation qu’elle citait s’efface : la page la relit, à l’écran ou de côté ; une autre ne bouge pas', async () => {
+  const { state, serveur, vu, dire } = page();
+  serveur.c1 = { messages: [dit('user', 'Un'), dit('assistant', 'Un.', { etapes: [] })], revision: 4, incomplete: false };
+  dire('conversation', { id: 'c2', revision: 9, aRelire: true });
+  await souffle();
+  assert.equal(vu.redessinee, 0);
+  dire('conversation', { id: 'c1', revision: 4, aRelire: true });
+  await souffle();
+  assert.deepEqual([vu.redessinee, state.revisions.get('c1'), 'etapes' in state.messages[1], vu.dites], [1, 4, true, []]);
+  dire('conversation', { id: 'c1', revision: 4, aRelire: true });
+  await souffle();
+  assert.equal(vu.redessinee, 1, 'déjà lue');
+});
+
+test('son premier message modifié, une conversation reçoit un autre nom ; le même ne se redemande pas', async () => {
+  const { state, vu, nameConversation } = page(),
+    demandes = [];
+  vu.nommer = corps => (demandes.push(corps.contents[0]), { conversation: { id: 'c1', title: 'Nom ' + demandes.length } });
+  for (const mots of ['Un', 'Un', 'Deux', 'Deux']) await nameConversation([dit('user', mots), dit('assistant', 'Oui.')], 'c1');
+  assert.deepEqual([demandes, state.historyItems[0].title], [['Un', 'Deux'], 'Nom 2']);
 });
 
 test('un plan de film fini : le film le montre déjà, la conversation ne se redessine pas', async () => {

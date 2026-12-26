@@ -2,6 +2,7 @@
 //! et la conduit lui-même ; son billet, en mémoire, la montre avec les autres et retient la suivante. Moodix fermé, le
 //! tour repris dit ce qu'il en est (`moodix-boucle`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -96,6 +97,8 @@ pub struct ACreer {
     pompe: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Une création que sa réponse vient de lui laisser, déjà partie : sa ligne et son travail, que la `pompe` va suivre.
     partie: Mutex<Option<(Ligne, String)>>,
+    /// L'utilisateur a demandé quelque chose à la file depuis ce lancement.
+    geste: AtomicBool,
 }
 
 impl ACreer {
@@ -105,6 +108,14 @@ impl ACreer {
 
     pub fn billets(&self) -> Vec<Billet> {
         self.tenir().clone()
+    }
+
+    pub(super) fn un_geste_fait(&self) {
+        self.geste.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn un_geste(&self) -> bool {
+        self.geste.load(Ordering::Relaxed)
     }
 
     pub fn reveiller(&self) {

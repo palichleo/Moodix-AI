@@ -9,7 +9,7 @@ import { mediaOf } from '../valeurs.mjs';
 export function laBobine(studio) {
   const {
     etat, api, node, icon, notice, oublierAvis, viewOutput, showArchives, onCast, waitForModel, ensureConversation,
-    file, queueBlock, enCours, project, refresh, render, composerTool, outputSource, whyNot, reelActs, removeAll,
+    file, queueBlock, enCours, project, projects, nameOf, refresh, render, composerTool, outputSource, whyNot, reelActs, removeAll,
     carrying, load, conversation,
   } = studio;
   // (0.6.148) The Bobine (ex-Montage, public/montage.mjs): a page of its own beside the Studio, which
@@ -90,6 +90,8 @@ export function laBobine(studio) {
     notice,
     oublier: oublierAvis,
     project: () => project(),
+    projects: () => projects(),
+    titleOf: id => nameOf(id),
     runs: () => etat.runs,
     partialRuns: () => etat.partialRuns,
     refresh: () => refresh(),
@@ -106,7 +108,7 @@ export function laBobine(studio) {
     queueBlock,
     enCours,
     film: file && {
-      partir: async (projet, id) => file.filmer(projet, id, await ensureConversation()),
+      partir: ({ projet, conversationId }, id) => file.filmer(projet, id, conversationId),
       attend: plan => file.attendent().some(un => un.bobine?.plan === plan),
       rate: plan => file.elements().find(un => un.etat === 'echec' && un.bobine?.plan === plan)?.erreur ?? '',
     },

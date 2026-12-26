@@ -91,7 +91,7 @@ pub async fn mettre_en_pause(etat: &Etat, conversation: Option<String>) {
     }
 }
 
-/// `conversation` vient de s'enregistrer : une lecture qui s'est arrêtée là (son appel n'y est plus) lâche son fichier aussitôt.
+/// `conversation` vient de s'enregistrer : une lecture qui n'y est plus (son appel est parti) lâche son fichier aussitôt.
 pub async fn suivre_la_conversation(etat: &Etat, conversation: &str) -> Result<(), Probleme> {
     if !etat
         .lectures_en_fond
@@ -106,13 +106,9 @@ pub async fn suivre_la_conversation(etat: &Etat, conversation: &str) -> Result<(
         .base
         .faire(move |connexion| lectures::liste(connexion, &ici))
         .await?;
-    let arretee = |numero: u32| {
-        siennes
-            .iter()
-            .any(|une| une.numero == numero && une.etat == Etape::Arretee)
-    };
+    let la = |numero: u32| siennes.iter().any(|une| une.numero == numero);
     etat.lectures_en_fond
-        .arreter(|(sienne, numero)| sienne == conversation && arretee(*numero));
+        .arreter(|(sienne, numero)| sienne == conversation && !la(*numero));
     Ok(())
 }
 

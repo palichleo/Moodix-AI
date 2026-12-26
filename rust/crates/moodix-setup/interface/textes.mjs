@@ -41,6 +41,7 @@ export const T = {
   preparation: 'Préparation',
   etapes: {
     programme: 'Moodix',
+    'visual-cpp': 'Microsoft Visual C++',
     reprise: 'Reprise de votre ancien Moodix',
     ffmpeg: 'Lecture et export des vidéos',
     'moteur-chat': 'Moteur du chat',
@@ -50,6 +51,7 @@ export const T = {
   },
   manquent: {
     programme: 'Moodix',
+    'visual-cpp': 'Microsoft Visual C++',
     reprise: 'la reprise de votre ancien Moodix',
     ffmpeg: 'la lecture des vidéos',
     'moteur-chat': 'le moteur du chat',
@@ -181,6 +183,8 @@ export const T = {
 export const RAISONS = [
   [/^Ce fichier n’est pas llama-server/, 'Ce fichier n’est pas un llama-server.'],
   [/^Windows a refusé d’écrire un fichier de Moodix/, 'Un antivirus ou un programme ouvert tient sans doute un de ses fichiers.'],
+  [/^Visual C\+\+, dont le moteur a besoin, n’a pas pu être téléchargé/, 'Visual C++ n’a pas pu être téléchargé. Vérifiez votre connexion.'],
+  [/^Le fichier reçu n’est pas signé par Microsoft/, 'Le fichier reçu n’est pas signé par Microsoft.'],
   [/^Un fichier de Moodix a disparu/, 'Un de ses fichiers a disparu, sans doute retiré par un antivirus.\nAutorisez Moodix dans l’antivirus, puis réparez-le.'],
 ];
 

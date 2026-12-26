@@ -172,6 +172,28 @@ async fn allume_rien_ne_part_apres_une_reponse_arretee() {
     assert_eq!(reste(&monde).await, 1);
 }
 
+/// Visual C++ retiré : la fin d'une lecture ne lance rien tout seul (Windows demanderait sans un geste) ; son avis
+/// attend le message suivant.
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_visual_c_la_fin_d_une_lecture_attend_le_message_suivant() {
+    let monde = monde(vec![
+        vec![texte("Je lis."), fin("stop")],
+        vec![texte("Le total est de 12 €."), fin("stop")],
+    ]);
+    un_tour(&monde, "Fais le total.").await;
+    monde.modele.sans_visual_cpp.store(true, Ordering::SeqCst);
+    let depot = |c: &mut _| moodix_store::arrivees::deposer_un_avis(c, CONVERSATION, 1, "Tout est lu.", true);
+    monde.services.base.faire(depot).await.unwrap();
+    monde.boucle.programme_fini(CONVERSATION.into()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    un_tour(&monde, "Alors ?").await;
+    let lus = lus(&monde, 1);
+    let fin: Vec<&str> = lus.iter().rev().take(2).map(|(_, texte)| texte.as_str()).collect();
+    assert_eq!(fin, ["Alors ?", "Tout est lu."]);
+    assert_eq!(reste(&monde).await, 0);
+}
+
 /// La fin d'une lecture, elle, rappelle toujours le modèle, même après une réponse arrêtée ; son avis part tel quel.
 #[tokio::test(flavor = "multi_thread")]
 async fn la_fin_d_une_lecture_rappelle_le_modele() {

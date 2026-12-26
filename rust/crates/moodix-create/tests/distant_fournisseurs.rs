@@ -239,10 +239,14 @@ async fn openrouter_une_image_et_un_son_reviennent_tout_de_suite_les_depenses_se
     };
     assert_eq!(son.fichiers[0].rendu, Rendu::Octets(faux_cloud::wav()));
     let depenses = openrouter::depenses("sk-or-test", &faux.base).await.unwrap();
+    // L'étiquette de la clé reconnaît le compte (lot 286).
     assert_eq!(
         depenses,
-        json!({ "limitRemaining": null, "limit": null, "today": 0.4, "week": 0.9, "month": 1.2 })
+        json!({ "label": "sk-or-v1-abc...789", "limitRemaining": null, "limit": null, "today": 0.4, "week": 0.9, "month": 1.2 })
     );
+    // Une étiquette qui redirait la clé entière ne se rend pas.
+    let redite = openrouter::depenses("sk-or-redite", &faux.base).await.unwrap();
+    assert_eq!(redite["label"], Value::Null);
 }
 
 #[tokio::test]

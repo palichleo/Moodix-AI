@@ -18,6 +18,7 @@ use futures_util::{FutureExt, StreamExt};
 use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
+use moodix_agent::passages::arrangeur::ailleurs;
 use moodix_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
 use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Modifier, Nouveau, Reponse, Services, Verdict};
@@ -544,6 +545,15 @@ impl Modeles for ModelesDuServeur {
 
     fn distant(&self) -> bool {
         self.etat().is_ok_and(|etat| etat.distants.modele.connexion().is_some())
+    }
+
+    fn ouvrir_demanderait_windows(&self) -> bool {
+        self.etat().is_ok_and(|etat| {
+            let chat = &etat.moteurs.chat;
+            etat.distants.modele.connexion().is_none()
+                && chat.etat_seul() != EtatModele::Ready
+                && chat.demanderait_windows()
+        })
     }
 
     fn contexte_max(&self) -> BoxFuture<'_, Option<u64>> {
@@ -1213,12 +1223,15 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
         return Err(Probleme::new(Code::HistoriqueDesactive).into());
     }
     let id = entree.get("id").cloned().unwrap_or(Value::Null);
-    let deja = {
+    let (deja, source) = {
         let id = id.as_str().unwrap_or_default().to_string();
         etat.base
-            .faire(move |connexion| moodix_store::conversations::nommee(connexion, &id))
+            .faire(move |connexion| {
+                let source = moodix_store::conversations::d_ou_vient_son_nom(connexion, &id)?;
+                Ok((moodix_store::conversations::nommee(connexion, &id)?, source))
+            })
             .await
-            .unwrap_or(false)
+            .unwrap_or_default()
     };
     if deja {
         return Ok(json(StatusCode::OK, &json!({ "named": true })));
@@ -1290,14 +1303,24 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
         return plus_tard();
     }
     let dossier = etat.dossiers.historique.clone();
-    let (avant, renommee) = etat
+    let renommee = etat
         .base
         .faire(move |connexion| {
-            let avant = moodix_store::conversations::lire(connexion, &dossier, id.as_str().unwrap_or_default())?;
+            let sienne = id.as_str().unwrap_or_default();
+            // Son message modifié entre-temps : ce nom n'est plus le sien.
+            if !moodix_store::conversations::d_ou_vient_son_nom(connexion, sienne)?.starts_with(&source) {
+                return Ok(None);
+            }
+            let avant = moodix_store::conversations::lire(connexion, &dossier, sienne)?;
             let renommee = moodix_store::conversations::renommer(connexion, &id, Some(&json!(nom)), true)?;
-            Ok((avant, renommee))
+            Ok(Some((avant, renommee)))
         })
         .await?;
+    // Les deux essais se comptent par nom : modifié, son premier message en demande un autre.
+    etat.oublier_les_essais_de_nom(&cle);
+    let Some((avant, renommee)) = renommee else {
+        return plus_tard();
+    };
     crate::routes::donnees::dire_la_conversation(&etat, &renommee);
     super::film::renommer(&etat, &avant, &renommee).await;
     Ok(json(
@@ -1389,7 +1412,20 @@ async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
         &moodix_store::instants::maintenant(),
     )?);
     let ouverte = entree.get("conversationId").and_then(Value::as_str).map(str::to_string);
-    let prises = creations_du_projet(&etat, &projet, ouverte).await?;
+    let mut prises = creations_du_projet(&etat, &projet, ouverte).await?;
+    // Une prise d'un autre projet a un numéro d'emprunt, le temps de cet échange (`ailleurs`).
+    let citees = super::bobines::prises::d_ailleurs(&etat, &bobine, &prises).await?;
+    let (d_ici, d_ailleurs): (Vec<_>, Vec<_>) = citees.into_iter().partition(|citee| citee.projet == projet);
+    prises.extend(d_ici.into_iter().map(|citee| Value::Object(citee.fiche)));
+    let d_ailleurs = d_ailleurs
+        .into_iter()
+        .map(|citee| ailleurs::Ailleurs {
+            fiche: Value::Object(citee.fiche),
+            projet: citee.nom,
+        })
+        .collect();
+    let empruntees = ailleurs::emprunter(&prises, d_ailleurs, &demande);
+    prises.extend_from_slice(&empruntees);
     let distribution = membres_du_projet(&etat, &projet).await;
     let consignes = reglages::lire(&etat.base, Cle::Consignes)
         .await?
@@ -1445,10 +1481,14 @@ async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
     });
     drop(place);
     match fait {
-        Ok(arrange) => Ok(json(
-            StatusCode::OK,
-            &json!({ "arrangement": arrange.lu.plan, "problems": arrange.lu.problemes }),
-        )),
+        Ok(arrange) => {
+            let (mut plan, mut problemes) = (arrange.lu.plan, arrange.lu.problemes);
+            ailleurs::rendre(&empruntees, &mut plan, &mut problemes);
+            Ok(json(
+                StatusCode::OK,
+                &json!({ "arrangement": plan, "problems": problemes }),
+            ))
+        }
         Err(moodix_agent::passages::arrangeur::PasDePlan::Raison(raison)) => Err(raison.statut(502).into()),
         Err(moodix_agent::passages::arrangeur::PasDePlan::Echec(moodix_agent::passages::demande::Echec::Delai)) => {
             Err(Probleme::new(Code::ModeleChatDelai).avec("secondes", 90).into())

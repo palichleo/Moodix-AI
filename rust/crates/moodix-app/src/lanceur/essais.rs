@@ -443,6 +443,36 @@ fn navigateur_conduit_le_serveur_et_finit_avec_lui() {
     assert_eq!(ouvertes.load(Ordering::SeqCst), 1, "la page ouverte une fois");
 }
 
+/// Après la panne dite, seul un serveur de ce dossier qui répond est repris : ni un fichier laissé par un plantage, ni un
+/// autre programme sur son port.
+#[test]
+fn un_serveur_revenu_de_lui_meme_est_reconnu() {
+    let donnees = tempfile::tempdir().unwrap();
+    let pid = std::process::id();
+    let lui = Faux::new(move |_, flux| {
+        let mut dit = bref(true);
+        dit["pid"] = json!(pid);
+        json_ecrit(flux, 200, &dit);
+    });
+    let dire = |pid: u32, port: u16| {
+        let dite = json!({ "pid": pid, "port": port, "version": "1", "controle": true });
+        std::fs::write(donnees.path().join("moodix.instance"), dite.to_string()).unwrap();
+    };
+    assert_eq!(revenu(donnees.path()), None);
+    dire(pid, port_libre());
+    assert_eq!(revenu(donnees.path()), None, "personne sur son port");
+    dire(pid, lui.port);
+    assert_eq!(revenu(donnees.path()).map(|bref| bref.port), Some(lui.port));
+    // Le port d'un autre Moodix, qui n'est pas celui que le fichier nomme.
+    let autre = Faux::new(|_, flux| {
+        let mut dit = bref(true);
+        dit["pid"] = json!(1);
+        json_ecrit(flux, 200, &dit);
+    });
+    dire(pid, autre.port);
+    assert_eq!(revenu(donnees.path()), None);
+}
+
 #[test]
 fn moodix_instance_dit_le_serveur_vivant_et_la_fin_du_journal_ses_dernieres_lignes() {
     let donnees = tempfile::tempdir().unwrap();

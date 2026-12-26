@@ -48,14 +48,7 @@ impl Sondes for Faux {
         Box::pin(async { None })
     }
 
-    fn couches_sur_la_carte<'a>(
-        &'a self,
-        _: &'a Path,
-        _: &'a str,
-        _: u32,
-        _: &'a str,
-        _: &'a Variables,
-    ) -> BoxFuture<'a, Option<i64>> {
+    fn couches_sur_la_carte<'a>(&'a self, _: &'a AMesurer<'a>, _: &'a Variables) -> BoxFuture<'a, Option<i64>> {
         Box::pin(async { None })
     }
 }

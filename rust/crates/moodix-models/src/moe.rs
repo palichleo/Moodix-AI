@@ -9,47 +9,17 @@
 //! (`--moe-cache-mib`), 62 à 75 ; le processeur seul, 18 à 20. Les estimations de mémoire (le contexte, les
 //! tampons) sont celles de llama.cpp pour cette architecture, retrouvées à 1 % près par le compte ci-dessous.
 
-use crate::besoin::{Mesure, Mesures};
+use crate::besoin::Mesure;
 use crate::gguf::Disposition;
 use crate::leger;
 use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, arrondi, marge_de_carte, milliers};
 use conversation::Gardee;
 use moodix_core::{Code, Probleme};
 
-/// Le type d'un contexte gardé.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypeContexte {
-    F16,
-    Q8_0,
-    Q4_0,
-}
-
-impl TypeContexte {
-    /// Les octets d'une valeur gardée (llama.cpp : un bloc de 32 valeurs et son échelle).
-    fn octets(self) -> f64 {
-        match self {
-            TypeContexte::F16 => 2.0,
-            TypeContexte::Q8_0 => 34.0 / 32.0,
-            TypeContexte::Q4_0 => 18.0 / 32.0,
-        }
-    }
-
-    pub fn nom(self) -> &'static str {
-        match self {
-            TypeContexte::F16 => "f16",
-            TypeContexte::Q8_0 => "q8_0",
-            TypeContexte::Q4_0 => "q4_0",
-        }
-    }
-
-    pub(crate) fn bits(self) -> &'static str {
-        match self {
-            TypeContexte::F16 => "16 bits",
-            TypeContexte::Q8_0 => "8 bits",
-            TypeContexte::Q4_0 => "4 bits",
-        }
-    }
-}
+/// Les octets d'une valeur du contexte, toujours gardé en 8 bits (llama.cpp : un bloc de 32 valeurs et son échelle). Mesuré le
+/// 26/12 avec Glimmer INT4 et 80 000 jetons : autant de réponses justes qu'en 16 bits, une lecture aussi rapide, l'écriture 5 %
+/// plus lente, et deux fois plus de conversations dans la même place.
+const PAR_VALEUR: f64 = 34.0 / 32.0;
 
 /// Ce que le moteur prend sur la carte à côté du modèle ; mesuré de 100 à 210 Mio avec CUDA.
 pub(crate) const MOTEUR: f64 = 256.0 * MIO;
@@ -81,18 +51,22 @@ pub struct Parties {
     /// moins d'abord. Vide : aucune boucle, les premières couches d'abord.
     pub ordre: Vec<usize>,
     /// Ce que le moteur a compté, pour un contexte de `demande` jetons ; il passe avant les formules d'ici.
-    pub mesures: Mesures,
+    pub mesure: Option<Mesure>,
     pub demande: f64,
 }
 
 impl Parties {
     fn mesurees(mut self, materiel: &Materiel) -> Self {
         let experts: f64 = self.experts.iter().sum();
-        if let Some(poids) = materiel.mesures.poids().filter(|poids| *poids > experts) {
+        if let Some(poids) = materiel
+            .mesure
+            .map(|mesure| mesure.poids)
+            .filter(|poids| *poids > experts)
+        {
             self.sortie = (self.sortie + poids - experts - self.base).max(0.0);
             self.base = poids - experts;
         }
-        self.mesures = materiel.mesures;
+        self.mesure = materiel.mesure;
         self.demande = f64::from(materiel.contexte);
         self
     }
@@ -157,15 +131,15 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
 
 /// La mémoire de ce modèle entier sur ses cartes, quand son moteur ne la dit pas ; rien quand son fichier ne la dit pas
 /// non plus.
-pub fn estimer(disposition: &Disposition, jetons: f64, genre: TypeContexte) -> Option<Mesure> {
+pub fn estimer(disposition: &Disposition, jetons: f64) -> Option<Mesure> {
     let parties = toutes_les_parties(disposition)?;
     // Sans sortie à lui, un modèle met une seconde fois la table de ses jetons sur la carte.
     let a_lui = disposition.tenseurs.keys().any(|nom| nom.starts_with("output."));
     let sortie = if a_lui { 0.0 } else { parties.jetons };
     Some(Mesure {
         poids: parties.base + parties.experts.iter().sum::<f64>() + sortie,
-        contexte: octets_contexte(&parties, jetons, genre),
-        calcul: octets_calcul(&parties, jetons, genre),
+        contexte: octets_contexte(&parties, jetons),
+        calcul: octets_calcul(&parties, jetons),
     })
 }
 
@@ -246,30 +220,26 @@ fn toutes_les_parties(disposition: &Disposition) -> Option<Parties> {
             * 4.0,
         largeur,
         ordre,
-        mesures: Mesures::default(),
+        mesure: None,
         demande: 1.0,
     })
 }
 
-/// Les octets d'un contexte de `jetons` gardé en `genre`.
-pub fn octets_contexte(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64 {
-    if let Some(mesure) = parties.mesures.de(genre) {
+/// Les octets d'un contexte de `jetons`.
+pub fn octets_contexte(parties: &Parties, jetons: f64) -> f64 {
+    if let Some(mesure) = parties.mesure {
         return (mesure.contexte * jetons / parties.demande).max(parties.etat);
     }
-    arrondi(jetons * parties.valeurs * genre.octets()) + parties.etat
+    arrondi(jetons * parties.valeurs * PAR_VALEUR) + parties.etat
 }
 
 /// Les tampons où llama.cpp calcule (par lots de 512 jetons) : 509 Mio à 8 K, 525 à 64 K, 580 à 262 K pour un
-/// modèle large de 2 048, et 491 de plus au-delà de 131 K quand le contexte n'est pas gardé en 16 bits.
-pub fn octets_calcul(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64 {
-    if let Some(mesure) = parties.mesures.de(genre) {
+/// modèle large de 2 048 (`tampons`), et 491 de plus au-delà de 131 K : le contexte est en 8 bits.
+pub fn octets_calcul(parties: &Parties, jetons: f64) -> f64 {
+    if let Some(mesure) = parties.mesure {
         return mesure.calcul;
     }
-    let au_dela = if genre != TypeContexte::F16 && jetons > 131_072.0 {
-        512.0 * MIO
-    } else {
-        0.0
-    };
+    let au_dela = if jetons > 131_072.0 { 512.0 * MIO } else { 0.0 };
     let largeur = if parties.largeur == 0.0 {
         2048.0
     } else {
@@ -278,7 +248,7 @@ pub fn octets_calcul(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64
     arrondi(tampons(largeur, jetons) + au_dela)
 }
 
-/// Les tampons d'un modèle de cette largeur, sa conversation gardée en 16 bits.
+/// Les tampons d'un modèle de cette largeur, ou de ce qui devine ses mots, dont le contexte à lui est en 16 bits.
 pub fn tampons(largeur: f64, jetons: f64) -> f64 {
     largeur / 2048.0 * 507.0 * MIO + jetons * 293.0
 }
@@ -331,18 +301,6 @@ fn cache_conversations(reste: f64) -> Vec<String> {
     }
     let mio = ((reste / MIO / 256.0).floor() * 256.0).max(1024.0);
     vec!["--cache-ram".into(), format!("{mio:.0}")]
-}
-
-pub(crate) fn garde(genre: TypeContexte) -> Vec<String> {
-    match genre {
-        TypeContexte::F16 => Vec::new(),
-        TypeContexte::Q8_0 | TypeContexte::Q4_0 => vec![
-            "--cache-type-k".into(),
-            genre.nom().into(),
-            "--cache-type-v".into(),
-            genre.nom().into(),
-        ],
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -410,7 +368,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
 
 fn sur_une_carte(parties: &Parties, materiel: &Materiel, carte: Memoire) -> Option<Plan> {
     let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
-    conversation::choisir(materiel, |gardee| poser(parties, materiel, budget, gardee))
+    conversation::choisir(|gardee| poser(parties, materiel, budget, gardee))
 }
 
 /// Le placement que personne ne peut compter : laissé à llama.cpp ; après un manque de mémoire, sans les experts sur les
@@ -432,7 +390,6 @@ fn a_l_aveugle(parties: &Parties, materiel: &Materiel, dit: &str) -> Placement {
         },
         1 => {
             args.extend(["--cpu-moe", "--no-op-offload"].map(String::from));
-            args.extend(garde(materiel.conversation.unwrap_or(TypeContexte::Q8_0)));
             Placement {
                 args,
                 dit: format!("tous les experts sur le processeur{NOUVEL_ESSAI}"),
@@ -450,19 +407,17 @@ fn a_l_aveugle(parties: &Parties, materiel: &Materiel, dit: &str) -> Placement {
 fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
     let contexte = f64::from(materiel.contexte);
     let libre = vive(materiel, false);
-    let genre = materiel.conversation.unwrap_or(TypeContexte::Q8_0);
     let hote = parties.experts.iter().sum::<f64>()
         + parties.base
         + parties.jetons
         + materiel.projecteur
-        + octets_contexte(parties, contexte, genre);
+        + octets_contexte(parties, contexte);
     let seul = "Ce modèle sera lent sur cet ordinateur : il tourne sur le processeur seul";
     let mut args = lecture_a_la_demande(parties);
-    args.extend(garde(genre));
     args.extend(cache_conversations(libre - hote));
     Placement {
         args,
-        dit: format!("sur le processeur seul, contexte en {}", genre.bits()),
+        dit: "sur le processeur seul".into(),
         avis: Some(if hote > libre {
             format!(
                 "{seul}, et il lui manque environ {} Go de mémoire vive.",
@@ -543,7 +498,7 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, conversation: Gard
 /// Les arguments de ce plan, et ce qui en est dit.
 fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     let mut args = lecture_a_la_demande(parties);
-    args.extend(plan.conversation.arguments());
+    args.extend(plan.conversation.argument());
     let (sur_processeur, taille) = match plan.voie {
         Voie::Carte => (0, 0.0),
         Voie::Cache { sur_processeur, taille } => (sur_processeur, taille),
@@ -567,7 +522,7 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     }
     let reste = vive(materiel, reserve) - plan.hote;
     args.extend(cache_conversations(reste));
-    dit.push_str(&plan.conversation.dite());
+    dit.push_str(plan.conversation.dite());
     if materiel.projecteur > 0.0 {
         dit.push_str(if plan.vu {
             ", projecteur sur la carte"

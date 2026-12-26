@@ -846,7 +846,14 @@ pub async fn depenses(cle: &str, base: &str) -> Result<Value, Panne> {
         .json()
         .unwrap_or(Value::Null);
     let lu = |cle: &str| nombre_lu(reponse.pointer(&format!("/data/{cle}"))).map_or(Value::Null, nombre);
+    // L'étiquette que le service donne à la clé (sa forme masquée) reconnaît le compte ; la clé, elle, ne sort pas.
+    let etiquette = reponse
+        .pointer("/data/label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|etiquette| !etiquette.is_empty() && !etiquette.contains(cle));
     Ok(json!({
+        "label": etiquette,
         "limitRemaining": lu("limit_remaining"),
         "limit": lu("limit"),
         "today": lu("usage_daily"),

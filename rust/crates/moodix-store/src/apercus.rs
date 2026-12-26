@@ -1,10 +1,12 @@
 //! Les versions des maquettes d'une conversation (l'outil `preview` de `moodix-outils`) : à chaque fois que Moodix en
-//! montre une, son fichier est copié tel quel dans le dossier de la conversation, à côté de ses pièces jointes.
+//! montre une, son fichier est gardé dans le dossier de la conversation, à côté de ses pièces jointes.
 //!
-//! `history/<conversation>/apercus/` : `3.html` (la copie), `3.json` (d'où elle vient), `3-1280x800.png` (son image), et les
-//! fichiers qu'elle nomme à côté d'elle, une fois chacun quelles que soient les versions (`<empreinte>.voisin`).
+//! `history/<conversation>/apercus/` : `3.html` (la copie) ou `3.ecart` (ce qui la distingue d'une copie : `copies`),
+//! `3.json` (d'où elle vient), `3-1280x800.png` (son image), et les fichiers qu'elle nomme à côté d'elle, une fois chacun
+//! quelles que soient les versions (`<empreinte>.voisin`).
 //! Une version ne change jamais : ses fichiers sont créés, jamais réécrits. Elles partent avec le dossier de la conversation
-//! (`conversations::effacer_dossier`), et une copie de ce dossier les emporte : rien n'y nomme la conversation.
+//! (`conversations::effacer_dossier`) ou avec la réponse qui les a faites (`oublier`), et une copie de ce dossier les emporte :
+//! rien n'y nomme la conversation.
 //!
 //! Revenir à une version réécrit le fichier d'origine et ses voisins. Ce qu'ils contenaient, si aucune version ne l'a déjà, en
 //! devient une.
@@ -25,10 +27,15 @@ use sha2::{Digest, Sha256};
 use crate::conversations::{self, dossier_prive, verifier_id};
 use crate::instants;
 
+mod copies;
+mod ecart;
 pub mod vue;
 
 /// Le dossier des versions, dans celui de la conversation.
 pub const DOSSIER: &str = "apercus";
+/// Dans ce dossier, le dernier numéro donné quand une version en est partie : il ne resservira pas, la fenêtre garde ses images
+/// par leur numéro.
+const DERNIER: &str = "dernier";
 /// Le fichier d'une maquette, au plus : ce que `read` lit d'un fichier.
 pub const FICHIER_MAX: usize = 10 * 1024 * 1024;
 /// Un fichier voisin, au plus.
@@ -253,9 +260,11 @@ pub fn une(historique: &Path, conversation: &str, numero: u32) -> Result<Version
 
 /// Le fichier d'une version, tel qu'il a été gardé.
 pub fn contenu(historique: &Path, conversation: &str, numero: u32) -> Result<Vec<u8>, Probleme> {
-    let chemin = dossier(historique, conversation)?.join(format!("{numero}.html"));
-    lire_ordinaire(&chemin, FICHIER_MAX).map_err(|erreur| {
-        if erreur.kind() == io::ErrorKind::NotFound {
+    let version = une(historique, conversation, numero)?;
+    let gardes = dossier(historique, conversation)?;
+    copies::lire(&gardes, numero, &version.empreinte).map_err(|erreur| {
+        // Partie, ou abîmée au point de ne plus se refaire.
+        if matches!(erreur.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) {
             introuvable()
         } else {
             Probleme::interne(erreur)
@@ -293,7 +302,10 @@ pub fn garder(
     let noms = empreintes(voisins);
     let versions = liste(historique, conversation)?;
     let siennes: Vec<&Version> = versions.iter().filter(|v| v.est_de(&chemin_dit)).collect();
-    if let Some(derniere) = siennes.last().filter(|derniere| derniere.est_pareille(&ici, &noms)) {
+    // (Abîmée, elle ne compte pas : le fichier est gardé de nouveau.)
+    if let Some(derniere) = siennes.last().filter(|derniere| derniere.est_pareille(&ici, &noms))
+        && copies::lire(&dossier, derniere.numero, &ici).is_ok_and(|gardee| gardee == octets)
+    {
         return Ok((*derniere).clone());
     }
     if let Some(parent) = dossier.parent() {
@@ -307,8 +319,10 @@ pub fn garder(
             moodix_core::fichiers::ecrire_entier(&garde, contenu).map_err(Probleme::interne)?;
         }
     }
+    let retiree = fs::read_to_string(dossier.join(DERNIER)).ok();
+    let retiree = retiree.and_then(|numero| numero.parse().ok()).unwrap_or(0);
     let mut version = Version {
-        numero: versions.last().map_or(0, |derniere| derniere.numero) + 1,
+        numero: versions.last().map_or(0, |derniere| derniere.numero).max(retiree) + 1,
         version: siennes.last().map_or(0, |derniere| derniere.version) + 1,
         nom: chemin
             .file_name()
@@ -320,9 +334,10 @@ pub fn garder(
         empreinte: ici,
         voisins: noms,
     };
+    let copie = copies::preparer(&dossier, &siennes, octets);
     // Un numéro déjà pris (une copie laissée sans sa fiche par un arrêt) n'est jamais réécrit : le suivant.
     loop {
-        match creer(&dossier.join(format!("{}.html", version.numero)), octets) {
+        match copies::ecrire(&dossier, version.numero, &copie) {
             Ok(()) => break,
             Err(erreur) if erreur.kind() == io::ErrorKind::AlreadyExists => version.numero += 1,
             Err(erreur) => return Err(Probleme::interne(erreur)),
@@ -331,6 +346,49 @@ pub fn garder(
     let fiche = version.json().to_string();
     creer(&dossier.join(format!("{}.json", version.numero)), fiche.as_bytes()).map_err(Probleme::interne)?;
     Ok(version)
+}
+
+/// Retire les versions gardées aux instants qui répondent à `entre` : celles d'une réponse qui n'est plus là. Ce que l'utilisateur
+/// avait lui-même fait du fichier (`Remplacee`) reste. Faux : un fichier est tenu, à reprendre plus tard.
+pub(crate) fn oublier(historique: &Path, conversation: &str, entre: &dyn Fn(&str) -> bool) -> Result<bool, Probleme> {
+    let _seul = GARDE.lock().unwrap_or_else(PoisonError::into_inner);
+    let dossier = dossier(historique, conversation)?;
+    let (partent, restent): (Vec<Version>, Vec<Version>) = liste(historique, conversation)?
+        .into_iter()
+        .partition(|version| version.origine != Origine::Remplacee && entre(&version.cree_le));
+    let Some(derniere) = partent.iter().chain(&restent).map(|version| version.numero).max() else {
+        return Ok(true);
+    };
+    if partent.is_empty() {
+        return Ok(true);
+    }
+    let numeros = partent.iter().map(|version| version.numero).collect();
+    if let Err(erreur) = copies::detacher(&dossier, &numeros, &restent) {
+        tracing::warn!("versions d'une maquette pas encore retirées : {erreur}");
+        return Ok(false);
+    }
+    fs::write(dossier.join(DERNIER), derniere.to_string()).map_err(Probleme::interne)?;
+    let images = images(historique, conversation)?;
+    let gardes: BTreeSet<&String> = restent.iter().flat_map(|version| version.voisins.values()).collect();
+    let retire = |nom: String| match fs::remove_file(dossier.join(nom)) {
+        Ok(()) => true,
+        Err(erreur) => erreur.kind() == io::ErrorKind::NotFound,
+    };
+    let mut fait = true;
+    for version in &partent {
+        let siennes = images.iter().filter(|(numero, _)| *numero == version.numero);
+        let mut noms: Vec<String> = siennes.map(|(numero, ecran)| nom_de_l_image(*numero, *ecran)).collect();
+        noms.extend(copies::noms(version.numero));
+        let seuls = version.voisins.values().filter(|voisin| !gardes.contains(voisin));
+        noms.extend(seuls.map(|voisin| nom_du_voisin(voisin)));
+        // Sa fiche en dernier : sans elle, plus rien ne dirait ce qui reste à retirer.
+        let mut sans_le_reste = true;
+        for nom in noms {
+            sans_le_reste &= retire(nom);
+        }
+        fait &= sans_le_reste && retire(format!("{}.json", version.numero));
+    }
+    Ok(fait)
 }
 
 fn nom_de_l_image(numero: u32, ecran: Ecran) -> String {
@@ -522,9 +580,11 @@ pub fn revenir(historique: &Path, conversation: &str, numero: u32) -> Result<(Ve
     let empreinte = empreinte(html);
     let gardes = dossier(historique, conversation)?;
     let en_surete = (ici.is_none()
-        || siennes
-            .iter()
-            .any(|autre| autre.empreinte == empreinte && la.a_les_voisins_de(autre)))
+        || siennes.iter().any(|autre| {
+            autre.empreinte == empreinte
+                && la.a_les_voisins_de(autre)
+                && copies::lire(&gardes, autre.numero, &empreinte).is_ok_and(|gardee| gardee == *html)
+        }))
         && effaces
             .iter()
             .all(|efface| gardes.join(nom_du_voisin(efface)).is_file());

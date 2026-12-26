@@ -17,6 +17,7 @@ use moodix_core::{Code, Probleme};
 
 use moodix_models::besoin::Mesure;
 
+use super::arguments::HUIT_BITS;
 use super::choix::AMesurer;
 use super::environnement::Variables;
 
@@ -152,19 +153,10 @@ pub async fn aide(moteur: &Path, variables: &Variables) -> Option<Arc<Aide>> {
 /// Les couches que ce moteur mettra sur la carte avec ces variables (-1 : toutes), demandées à son
 /// `llama-fit-params` (30 s au plus) ; rien quand il n'est pas là ou ne le dit pas. Il ne compte ni le projecteur ni
 /// le MTP, que llama-server compte.
-pub async fn couches_sur_la_carte(
-    moteur: &Path,
-    modele: &str,
-    contexte: u32,
-    remplacement: &str,
-    variables: &Variables,
-) -> Option<i64> {
-    let programme = a_cote(moteur, "llama-fit-params")?;
-    let contexte = contexte.to_string();
-    let mut arguments = vec!["-m", modele, "-c", contexte.as_str(), "--offline"];
-    if !remplacement.is_empty() {
-        arguments.extend(["--override-kv", remplacement]);
-    }
+pub async fn couches_sur_la_carte(demande: &AMesurer<'_>, variables: &Variables) -> Option<i64> {
+    let programme = a_cote(demande.moteur, "llama-fit-params")?;
+    let contexte = demande.contexte.to_string();
+    let arguments = a_compter(demande, &contexte);
     let variables = en_texte(variables);
     let reponse = moodix_machine::commande::executer(&programme, &arguments, &variables, Duration::from_secs(30))
         .await
@@ -179,30 +171,28 @@ pub async fn couches_sur_la_carte(
     mots.next()?.parse().ok()
 }
 
-/// La mémoire que ce modèle demande à ses cartes, tout entier, comptée par le `llama-fit-params` du moteur sans charger
-/// ses poids (30 s au plus) ; rien quand il n'est pas là, qu'il est trop ancien, ou qu'il refuse ce réglage.
-pub async fn mesure(demande: &AMesurer<'_>, variables: &Variables) -> Option<Mesure> {
-    let programme = a_cote(demande.moteur, "llama-fit-params")?;
-    let (contexte, genre) = (demande.contexte.to_string(), demande.genre.nom());
-    let places = demande.places.to_string();
-    let mut arguments = vec![
-        "-m",
-        demande.modele,
-        "-c",
-        &contexte,
-        "-ngl",
-        "999",
-        "--offline",
-        "--fit-print",
-        "on",
-    ];
-    arguments.extend(["--cache-type-k", genre, "--cache-type-v", genre]);
+/// Le modèle tel que `llama-fit-params` doit le compter, à une place.
+fn a_compter<'a>(demande: &AMesurer<'a>, contexte: &'a str) -> Vec<&'a str> {
+    let mut arguments = vec!["-m", demande.modele, "-c", contexte, "--offline"];
+    if !demande.seize {
+        arguments.extend(HUIT_BITS);
+    }
     if demande.table {
         arguments.extend(["--lazy-mode", "on"]);
     }
     if !demande.remplacement.is_empty() {
         arguments.extend(["--override-kv", demande.remplacement]);
     }
+    arguments
+}
+
+/// La mémoire que ce modèle demande à ses cartes, tout entier, comptée par le `llama-fit-params` du moteur sans charger
+/// ses poids (30 s au plus) ; rien quand il n'est pas là, qu'il est trop ancien, ou qu'il refuse ce réglage.
+pub async fn mesure(demande: &AMesurer<'_>, variables: &Variables) -> Option<Mesure> {
+    let programme = a_cote(demande.moteur, "llama-fit-params")?;
+    let (contexte, places) = (demande.contexte.to_string(), demande.places.to_string());
+    let mut arguments = a_compter(demande, &contexte);
+    arguments.extend(["-ngl", "999", "--fit-print", "on"]);
     if demande.places > 1 {
         arguments.extend(["--parallel", &places]);
     }

@@ -13,7 +13,7 @@ export function prisesDuProjet(toutes, projet, conversation = '') {
   for (const { projectId, legacy, unsaved, ...prise } of toutes) {
     const siennes = projectId === projet && !legacy && !unsaved;
     if (!siennes && prise.conversationId !== conversation) continue;
-    // (Ouverte ici, gardée dans un autre projet : ses bobines sont de celui-là.)
+    // (Ouverte ici, gardée dans un autre projet : le serveur sait si c'est encore le cas.)
     if (!siennes && !unsaved) return null;
     if (prise.outputs.length > 1) {
       // Les bobines où elle sert : par image dans `library`, pour la création entière ici, les dernières changées d'abord.

@@ -1,8 +1,10 @@
-//! Les bobines d'un projet (`moodix_store::bobines`) et sa Distribution (`moodix_store::distribution`) : listées,
+//! Les bobines (`moodix_store::bobines`) et la Distribution d'un projet (`moodix_store::distribution`) : listées,
 //! relues, gardées, renommées, mises de côté, revenues ; les membres ajoutés, changés, retirés.
 //!
 //! Les sons importés et les films : `medias.rs` ; les fichiers des bobines et leur export : `exports.rs` ; ce qui
 //! garde une image comme prise (`/api/distribution/import`) est avec les prises (`routes/donnees.rs`).
+
+pub mod prises;
 
 use axum::Router;
 use axum::body::Body;
@@ -18,26 +20,24 @@ use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
-// Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/{projet}`) : ce qu'il ne
+// Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/{bobine}`) : ce qu'il ne
 // sait pas faire va où le reste du serveur l'envoie (`ailleurs`), pas à un 405.
-// Et un GET sur un chemin écrit (`GET /api/montages/save`) est lu comme l'ancien serveur le lisait : un projet
+// Et un GET sur un chemin écrit (`GET /api/montages/save`) est lu comme l'ancien serveur le lisait : une bobine
 // « save », invalide.
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/montages/{projet}", route_get(lire_bobines).fallback(ailleurs))
+        .route("/api/montages", route_get(lister_bobines).fallback(ailleurs))
+        .route("/api/montages/{bobine}", route_get(lire_bobine).fallback(ailleurs))
         .route(
-            "/api/montages/{projet}/{bobine}",
-            route_get(lire_bobines).fallback(ailleurs),
+            "/api/montages/{bobine}/{*reste}",
+            route_get(lire_bobine).fallback(ailleurs),
         )
-        .route(
-            "/api/montages/{projet}/{bobine}/{*reste}",
-            route_get(lire_bobines).fallback(ailleurs),
-        )
-        .route("/api/montages/save", route_post(enregistrer).get(lire_bobines))
-        .route("/api/montages/remove", route_post(retirer).get(lire_bobines))
-        .route("/api/montages/rename", route_post(renommer).get(lire_bobines))
-        .route("/api/montages/restore", route_post(restaurer).get(lire_bobines))
-        .route("/api/montages/erase", route_post(effacer).get(lire_bobines))
+        .route("/api/montages/prises", route_post(prises::lire).get(lire_bobine))
+        .route("/api/montages/save", route_post(enregistrer).get(lire_bobine))
+        .route("/api/montages/remove", route_post(retirer).get(lire_bobine))
+        .route("/api/montages/rename", route_post(renommer).get(lire_bobine))
+        .route("/api/montages/restore", route_post(restaurer).get(lire_bobine))
+        .route("/api/montages/erase", route_post(effacer).get(lire_bobine))
         .route(
             "/api/distribution/{projet}",
             route_get(lire_distribution).fallback(ailleurs),
@@ -63,17 +63,18 @@ fn segments(uri: &Uri, prefixe: &str) -> Result<Vec<String>, Probleme> {
         .collect()
 }
 
-/// Les bobines d'un projet, puis l'une d'elles par son identifiant.
-pub(crate) async fn lire_bobines(State(etat): State<Etat>, uri: Uri) -> Resultat {
+/// Toutes les bobines, la dernière changée d'abord.
+async fn lister_bobines(State(etat): State<Etat>) -> Resultat {
+    let liste = bobines::lister(&etat.base).await?;
+    Ok(json(StatusCode::OK, &json!({ "montages": liste })))
+}
+
+pub(crate) async fn lire_bobine(State(etat): State<Etat>, uri: Uri) -> Resultat {
     let segments = segments(&uri, "/api/montages/")?;
-    match segments.as_slice() {
-        [projet] => {
-            let liste = bobines::lister(&etat.base, projet).await?;
-            Ok(json(StatusCode::OK, &json!({ "montages": liste })))
-        }
-        [projet, id] => Ok(json(StatusCode::OK, &bobines::lire(&etat.base, projet, id).await?)),
-        _ => Err(Probleme::new(Code::BobineIntrouvable).into()),
-    }
+    let [id] = segments.as_slice() else {
+        return Err(Probleme::new(Code::BobineIntrouvable).into());
+    };
+    Ok(json(StatusCode::OK, &bobines::lire(&etat.base, id).await?))
 }
 
 fn texte<'a>(corps: &'a Map<String, Value>, cle: &str) -> &'a str {
@@ -87,13 +88,11 @@ async fn lire_corps(entetes: &HeaderMap, corps: Body) -> Result<Map<String, Valu
 /// Une bobine gardée ; `archive` : « Enregistrer » la met dans les Archives telle qu'elle est.
 async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = lire_corps(&entetes, corps).await?;
-    let projet = texte(&corps, "project");
-    bobines::projet_requis(&etat.base, projet).await?;
     let bobine = corps.get("montage").cloned().unwrap_or(Value::Null);
     let archiver = corps.get("archive") == Some(&Value::Bool(true));
     // `revision` : celle que la page a lue. Le serveur écrit aussi dans une bobine (un plan, une prise faite).
     let depuis = corps.get("revision").and_then(Value::as_str);
-    let gardee = bobines::enregistrer_depuis(&etat.base, projet, &bobine, archiver, depuis).await?;
+    let gardee = bobines::enregistrer_depuis(&etat.base, &bobine, archiver, depuis).await?;
     // Les sons apportés qu'elle nomme, et ceux que son « Annuler » peut ramener (`held`) ; ses fichiers suivent.
     let tenus: Vec<String> = corps
         .get("held")
@@ -103,56 +102,55 @@ async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
         .take(256)
         .filter_map(|son| son.as_str().map(str::to_string))
         .collect();
-    super::exports::apres_un_changement(&etat, projet_de(projet), &gardee, &tenus);
-    dire(&etat, projet, &gardee);
+    super::exports::apres_un_changement(&etat, &gardee, &tenus);
+    dire(&etat, &gardee);
     Ok(json(StatusCode::OK, &gardee))
 }
 
 async fn retirer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = lire_corps(&entetes, corps).await?;
-    let (projet, id) = (texte(&corps, "project"), texte(&corps, "id"));
-    let retiree = bobines::retirer(&etat.base, projet, id).await?;
-    publier(&etat, json!({ "projet": projet_de(projet), "id": id, "retiree": true }));
+    let id = texte(&corps, "id");
+    let retiree = bobines::retirer(&etat.base, id).await?;
+    publier(&etat, json!({ "id": id, "retiree": true }));
     Ok(json(StatusCode::OK, &retiree))
 }
 
 /// Une bobine renommée depuis son menu pendant qu'une autre est ouverte.
 async fn renommer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = lire_corps(&entetes, corps).await?;
-    let projet = texte(&corps, "project");
-    bobines::projet_requis(&etat.base, projet).await?;
     let nom = corps.get("name").cloned().unwrap_or(Value::Null);
-    let renommee = bobines::renommer(&etat.base, projet, texte(&corps, "id"), &nom).await?;
-    super::exports::apres_un_changement(&etat, projet_de(projet), &renommee, &[]);
-    dire(&etat, projet, &renommee);
+    let renommee = bobines::renommer(&etat.base, texte(&corps, "id"), &nom).await?;
+    super::exports::apres_un_changement(&etat, &renommee, &[]);
+    dire(&etat, &renommee);
     Ok(json(
         StatusCode::OK,
         &json!({ "id": renommee["id"], "name": renommee["name"] }),
     ))
 }
 
-/// Une bobine de la corbeille revenue là où elle a été mise de côté, dans un projet toujours là.
+/// Une bobine de la corbeille revenue parmi les autres.
 async fn restaurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = lire_corps(&entetes, corps).await?;
-    let projet = texte(&corps, "project");
-    bobines::projet_requis(&etat.base, projet).await?;
     let id = texte(&corps, "id");
-    let revenue = bobines::restaurer(&etat.base, projet, id).await?;
+    let revenue = bobines::restaurer(&etat.base, id).await?;
     // (Une illisible revient aussi : elle n'a rien à dire aux pages ouvertes.)
-    if let Ok(bobine) = bobines::lire(&etat.base, projet, id).await {
-        dire(&etat, projet, &bobine);
+    if let Ok(bobine) = bobines::lire(&etat.base, id).await {
+        dire(&etat, &bobine);
     }
     Ok(json(StatusCode::OK, &revenue))
 }
 
-/// Une bobine de la corbeille effacée pour de bon, sans attendre ses 30 jours. Ses prises ne sont pas touchées.
+/// Une bobine de la corbeille effacée pour de bon, sans attendre ses 30 jours, avec les sons apportés pour elle seule. Ses
+/// prises ne sont pas touchées.
 async fn effacer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = lire_corps(&entetes, corps).await?;
     if corps.get("confirm") != Some(&Value::Bool(true)) {
         return Err(Probleme::new(Code::ConfirmerEffacementBobine).into());
     }
-    let effacee = bobines::effacer(&etat.base, texte(&corps, "project"), texte(&corps, "id")).await?;
-    Ok(json(StatusCode::OK, &effacee))
+    let id = texte(&corps, "id");
+    let sons = bobines::effacer(&etat.base, id).await?;
+    super::medias::sans_leur_bobine(&etat, sons).await;
+    Ok(json(StatusCode::OK, &json!({ "erased": id })))
 }
 
 async fn lire_distribution(State(etat): State<Etat>, uri: Uri) -> Resultat {
@@ -184,10 +182,10 @@ async fn retirer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
 
 /// Une bobine écrite, par la page ou par le serveur : les pages qui la montrent la relisent (sa révision : `updatedAt`),
 /// et la file montre ses plans tels qu'elle les dit maintenant. Son nom avec elle : renommée, sa révision ne change pas.
-pub(crate) fn dire(etat: &Etat, projet: &str, bobine: &Value) {
+pub(crate) fn dire(etat: &Etat, bobine: &Value) {
     publier(
         etat,
-        json!({ "projet": projet_de(projet), "id": bobine["id"], "revision": bobine["updatedAt"], "name": bobine["name"] }),
+        json!({ "id": bobine["id"], "revision": bobine["updatedAt"], "name": bobine["name"] }),
     );
 }
 
@@ -195,9 +193,4 @@ fn publier(etat: &Etat, dite: Value) {
     etat.fil.publier(moodix_core::evenements::Genre::Bobine, dite);
     let etat = etat.clone();
     tokio::spawn(async move { super::file::redire(&etat).await });
-}
-
-/// Le projet d'une demande comme les fichiers des bobines le nomment : « Sans projet » quand rien n'est dit.
-pub(crate) fn projet_de(projet: &str) -> &str {
-    if projet.is_empty() { "inbox" } else { projet }
 }

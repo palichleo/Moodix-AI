@@ -5,8 +5,6 @@
 
 use std::path::Path;
 
-use moodix_models::besoin::Mesures;
-use moodix_models::moe::TypeContexte;
 use moodix_models::placement::{Memoire, Placement, Savoir};
 use moodix_models::profils::{self, Dense, Lancement, PART_A_MESURER, PART_SEULE};
 use serde_json::{Value, json};
@@ -153,23 +151,20 @@ impl Moteur {
             .next()?;
         let disposition = moodix_models::gguf::disposition(&modele, moodix_models::gguf::LIMITE_DISPOSITION)?;
         let nom = modele.to_string_lossy();
-        let mut mesures = Mesures::default();
-        for genre in [TypeContexte::F16, TypeContexte::Q8_0, TypeContexte::Q4_0] {
-            let connue = (1..=cartes.len()).find_map(|cartes| {
-                self.options.sondes.mesure_connue(&AMesurer {
-                    moteur: Path::new(&config.engine_path),
-                    modele: &nom,
-                    contexte: config.context_size,
-                    places: 1,
-                    genre,
-                    remplacement: "",
-                    table: false,
-                    cartes,
-                })
-            });
-            mesures.poser(genre, connue);
-        }
-        let mesures = mesures.completees(&disposition, f64::from(config.context_size));
+        let moteur = Path::new(&config.engine_path);
+        let connue = (1..=cartes.len()).find_map(|cartes| {
+            self.options.sondes.mesure_connue(&AMesurer {
+                moteur,
+                modele: &nom,
+                contexte: config.context_size,
+                places: 1,
+                seize: self.options.sondes.refuse_les_8_bits(moteur, &modele),
+                remplacement: "",
+                table: false,
+                cartes,
+            })
+        });
+        let mesure = connue.or_else(|| moodix_models::moe::estimer(&disposition, f64::from(config.context_size)));
         let blocs = disposition
             .metadonnees
             .get(&format!("{}.block_count", disposition.architecture))
@@ -192,8 +187,7 @@ impl Moteur {
                 reserve: true,
                 allege: true,
             },
-            mesures,
-            conversation: config.options.kv_cache.genre(),
+            mesure,
         };
         let part = self.part_d_une_carte(&reglage(&Demande::depuis(config)), cartes, |siennes| {
             profils::dehors(compte.as_ref(), siennes, &lancement)

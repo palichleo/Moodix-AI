@@ -526,9 +526,9 @@ export function setupCloudSettings({
     const rows = [];
     if (cloud?.setAside) {
       const seen = button('J’ai vu', () => void post('cloud/spending/seen', {}), 'bouton creux', {
-        title: 'Les créations CLOUD reprennent ; le registre mis de côté reste dans data/',
+        title: 'Les créations en ligne reprennent ; le registre mis de côté reste dans data/',
       });
-      const line = row('Registre des dépenses mis de côté', 'Illisible · les créations CLOUD attendent', seen);
+      const line = row('Registre des dépenses mis de côté', 'Illisible · les créations en ligne attendent', seen);
       line.title = cloud.setAside.said;
       line.dataset.seen = 'set-aside';
       rows.push(line);
@@ -603,7 +603,7 @@ export function setupCloudSettings({
         node(
           'small',
           '',
-          'Les modèles locaux n’en demandent aucun. Un compte ajoute des modèles cloud, ou débloque un téléchargement.',
+          'Les modèles locaux n’en demandent aucun. Un compte ajoute des modèles en ligne, ou débloque un téléchargement.',
         ),
       );
       empty.append(cloudMark(), text, node('span', 'cloud-empty-month', `${amountOf(cloud)} ce mois-ci`));
@@ -618,8 +618,10 @@ export function setupCloudSettings({
         const open = iconButton('sliders', `Réglages de ${account.name}`, () => openAccount(account.id));
         open.dataset.settingsOpen = 'account';
         open.dataset.opens = account.id;
-        const line = row(account.name, account.state, open);
+        const label = labelOf(account),
+          line = row(account.name, label ? `${account.state} · ${label}` : account.state, open);
         line.dataset.account = account.id;
+        if (account.kind === 'provider') void readSaid(account);
         return line;
       });
       if (count > 1) rows.push(pager(shown, count));
@@ -670,7 +672,7 @@ export function setupCloudSettings({
           section('Ce qui ne change jamais'),
           card(
             'accord prix création cloud toujours confirmer',
-            row('Avant chaque création cloud : son prix, puis votre accord', '', always),
+            row('Avant chaque création en ligne : son prix, puis votre accord', '', always),
           ),
         );
       }
@@ -794,7 +796,9 @@ export function setupCloudSettings({
     box.classList.add('cloud-gauge');
     return box;
   }
-  /** Ce que le service dit de ses dépenses, lu une fois à l'ouverture de la page (une lecture, rien de payant). */
+  /** Quel compte : l'étiquette que le service donne à sa clé, lue avec ses dépenses (lot 286). */
+  const labelOf = account => (account.connected && said.get(account.id)?.label) || '';
+  /** Ce que le service dit de ses dépenses et de la clé, lu une fois par ouverture de l'onglet (rien de payant). */
   async function readSaid(account) {
     if (!account?.cloud?.connected || said.has(account.id)) return;
     said.set(account.id, { loading: true });
@@ -804,14 +808,14 @@ export function setupCloudSettings({
     } catch (failure) {
       said.set(account.id, { error: failure?.message || String(failure) });
     }
-    if (page === 'account' && current === account.id) render();
+    if (!page || (page === 'account' && current === account.id)) render();
   }
   function creationsRow(account) {
     const creator = account.cloud,
       help = [creator.reads, creator.tried ? '' : 'Jamais essayé avec une vraie clé.'].filter(Boolean).join(' ');
     const sub = creator.creations
-      ? 'Les modèles cloud de ce compte · leur prix, puis votre accord, avant chaque création'
-      : 'Éteint : aucun modèle cloud de ce compte dans Moodix';
+      ? 'Les modèles en ligne de ce compte · leur prix, puis votre accord, avant chaque création'
+      : 'Éteint : aucun modèle en ligne de ce compte dans Moodix';
     const line = row(
       'Créer des images, des vidéos et des sons',
       sub,
@@ -841,9 +845,9 @@ export function setupCloudSettings({
       top = node('div', 'cloud-accord-head'),
       text = node('div', 'cloud-empty-text');
     box.setAttribute('role', 'group');
-    box.setAttribute('aria-label', 'Accord pour les créations cloud');
+    box.setAttribute('aria-label', 'Accord pour les créations en ligne');
     text.append(
-      node('strong', '', 'Créer aussi avec des modèles cloud'),
+      node('strong', '', 'Créer aussi avec des modèles en ligne'),
       node(
         'small',
         '',
@@ -904,7 +908,7 @@ export function setupCloudSettings({
         accord = null;
         render();
       }, 'bouton creux settings-head-button'),
-      agree = button('Activer les créations cloud', () => {
+      agree = button('Activer les créations en ligne', () => {
         const body = accordBody(accord, cloud?.caps);
         if (!body) return;
         void post('cloud/creations', { account: creator.id, on: true, accord: body }).then(done => {
@@ -1044,6 +1048,8 @@ export function setupCloudSettings({
       if (remove) end.push(button('Retirer', () => remove.click(), 'bouton creux settings-head-button'));
     } else if (account.connected) end.push(button('Se déconnecter', () => disconnect(account), 'bouton creux settings-head-button'));
     parts.push(head(account.name, { back: true, end }), problem());
+    const label = labelOf(account);
+    if (label) parts.push(node('p', 'field-help', `Connecté · ${label}`));
     if (accord && accord.account === account.cloud?.id) {
       parts.push(accordCard(account));
       return void fill(pages.account, parts);
@@ -1215,7 +1221,6 @@ export function setupCloudSettings({
     current = id;
     lit = null;
     openedConnected = null;
-    said.delete(id);
     found.clear();
     accord = null;
     page = 'account';
@@ -1233,6 +1238,8 @@ export function setupCloudSettings({
   function changed() {
     if (!visible()) return;
     remote = remoteUI?.view?.() ?? remote;
+    // Une autre clé, peut-être : ce que le service en dit est relu.
+    said.clear();
     render();
     void load().catch(() => {});
   }
@@ -1241,6 +1248,7 @@ export function setupCloudSettings({
     /** The tab shown: all read again. (0.6.784) What had brought here once (`light`) is not said a second time. */
     load() {
       lit = null;
+      said.clear();
       return load();
     },
     amount,

@@ -68,8 +68,8 @@ POST /api/distribution/import
 GET /api/distribution/{projet}
 POST /api/distribution/save
 POST /api/distribution/remove
-GET /api/montages/{projet}
-GET /api/montages/{projet}/{bobine}
+GET /api/montages
+GET /api/montages/{bobine}
 POST /api/montages/save
 POST /api/montages/remove
 POST /api/montages/rename
@@ -116,11 +116,11 @@ GET /media/films/{conversation}/{creation}/{sortie}
 GET /media/strips/{conversation}/{creation}/{sortie}
 GET /media/waves/{conversation}/{creation}/{sortie}
 GET /media/zips/{archive}
-GET /media/montage-sounds/{projet}/{fichier}
-GET /media/montage-waves/{projet}/{fichier}
+GET /media/montage-sounds/{fichier}
+GET /media/montage-waves/{fichier}
 POST /api/gallery/thumbnail
 POST /api/gallery/thumbnail-colors
-GET /api/montage-sounds/{projet}
+GET /api/montage-sounds
 POST /api/montages/import-sound
 GET /api/montages/autoexport
 POST /api/montages/autoexport

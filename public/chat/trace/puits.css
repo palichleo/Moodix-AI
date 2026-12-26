@@ -209,3 +209,10 @@
 .sites.conversations > button > .coupe {
   min-width: 0;
 }
+.sites.conversations > .partie {
+  padding: 0 10px;
+  line-height: 28px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  font-style: italic;
+}

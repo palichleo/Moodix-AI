@@ -1,7 +1,8 @@
 //! Les conversations (lib/history.mjs) : enregistrées en une transaction, leurs messages dans leur forme exacte,
 //! leurs pièces jointes en fichiers à côté (`history/<id>/`). Ce qui ne change pas :
-//! - la révision : une page enregistre sur celle qu'elle a lue ; un autre onglet a écrit depuis : 409 `stale` ;
-//! - un enregistrement qui retire des messages garde la version d'avant (les cinq dernières), et le journal le dit ;
+//! - la révision : une page enregistre sur celle qu'elle a lue ; un autre onglet a écrit depuis : 409 `stale`. Sans elle, un
+//!   enregistrement ne retire aucun message : il ne les a pas lus ;
+//! - un message modifié, une réponse refaite n'ont jamais existé : rien n'en reste (`partis`) ;
 //! - une conversation supprimée va à la corbeille 30 jours, ses prises avec elle ; rendue, elle revient entière ;
 //!   effacée pour de bon, il ne reste d'elle que « effacée » dans le journal.
 //!
@@ -22,8 +23,11 @@ use sha2::{Digest, Sha256};
 use crate::journal::noter;
 use crate::js::{est_uuid, longueur};
 use crate::messages::normaliser;
+use crate::recherche::citations;
 use crate::texte::{self, debut, motifs, separer_videos};
-use crate::{Sql, entree, instants, js, projets};
+use crate::{Sql, effacement, entree, instants, journal, js, projets, souvenirs};
+
+mod partis;
 
 /// Une pièce jointe telle que l'utilisateur l'a donnée, au plus.
 pub const ORIGINAL_MAX: usize = 64 * 1024 * 1024;
@@ -32,8 +36,6 @@ const ENREGISTREMENT_MAX: usize = 32 * 1024 * 1024;
 /// Les jours qu'une conversation attend dans la corbeille.
 pub const JOURS_CORBEILLE: i64 = 30;
 pub const CORBEILLE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-/// Les versions gardées quand un enregistrement retire des messages.
-const VERSIONS_GARDEES: i64 = 5;
 
 /// Pourquoi une conversation quitte l'historique : l'utilisateur, ou la page d'elle-même (vérifié sur la base).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -377,7 +379,7 @@ fn donne_en_json(donne: Option<&str>) -> Option<Value> {
     }
 }
 
-/// L'enregistrement entier d'une conversation, comme l'ancien fichier `conversation.json` (versions gardées).
+/// L'enregistrement entier d'une conversation, comme l'ancien fichier `conversation.json` : ce qu'elle pèse.
 fn enregistrement(id: &str, garde: &Gardee, messages: &[Value]) -> Value {
     let mut objet = Map::new();
     objet.insert("version".into(), json!(1));
@@ -417,11 +419,19 @@ pub fn enregistrer(
     let transaction = connexion.transaction().sql()?;
     let resume = enregistrer_dans(&transaction, historique, entree, options)?;
     transaction.commit().sql()?;
+    effacement::finir(connexion);
     Ok(resume)
 }
 
+pub(crate) fn perimee() -> Probleme {
+    Probleme::new(Code::ConversationPerimee).drapeaux(Drapeaux {
+        perime: true,
+        ..Drapeaux::default()
+    })
+}
+
 /// `enregistrer`, dans la transaction de l'appelant : ce qu'il écrit avec la conversation l'est avec elle, ou rien ne
-/// l'est.
+/// l'est. La transaction finie, il appelle `effacement::finir`.
 pub fn enregistrer_dans(
     connexion: &Connection,
     historique: &Path,
@@ -454,29 +464,33 @@ pub fn enregistrer_dans(
         }
         Err(Probleme::new(Code::OriginalJointIntrouvable))
     };
-    let normalises = normaliser(entree.get("messages"), &mut image)?;
+    let mut normalises = normaliser(entree.get("messages"), &mut image)?;
     let mut titre = texte::titre_depuis(&normalises);
     let mut donne: Option<String> = None;
     let gardee = gardee(connexion, &id)?;
     let mut cree_le = instants::maintenant();
+    let mut precedents = Vec::new();
+    let mut retire = false;
     if let Some(garde) = &gardee {
-        if let Some(revision) = entree.get("revision").and_then(Value::as_i64)
-            && entree
-                .get("revision")
-                .is_some_and(|valeur| valeur.is_i64() || valeur.is_u64())
-            && revision != garde.revision
-        {
-            return Err(Probleme::new(Code::ConversationPerimee).drapeaux(Drapeaux {
-                perime: true,
-                ..Drapeaux::default()
-            }));
+        let revision = entree.get("revision").and_then(Value::as_i64);
+        if revision.is_some_and(|revision| revision != garde.revision) {
+            return Err(perimee());
+        }
+        precedents = messages_de(connexion, &id)?;
+        retire = retire_des_messages(&precedents, &normalises);
+        if retire && revision.is_none() {
+            return Err(perimee());
         }
         cree_le = garde.cree_le.clone();
-        if garde.donne.is_some() {
+        // Changé là d'où il vient, le nom que le modèle a donné part, du journal aussi.
+        let reste = garde.donne.as_deref() != Some("auto")
+            || partis::d_ou_vient_le_nom(&normalises).starts_with(&partis::d_ou_vient_le_nom(&precedents));
+        if garde.donne.is_some() && reste {
             titre = garde.titre.clone();
             donne = garde.donne.clone();
         }
     }
+    citations::a_l_ecriture(connexion, &precedents, &mut normalises)?;
     let dossier = dossier(historique, &id);
     for nom in &nommees {
         match fichier_ordinaire(&dossier.join(nom), ORIGINAL_MAX) {
@@ -513,32 +527,21 @@ pub fn enregistrer_dans(
     if taille > ENREGISTREMENT_MAX {
         return Err(Probleme::new(Code::ConversationTropLourde));
     }
+    let mut partis = None;
     if let Some(garde) = gardee.as_ref() {
-        let precedents = messages_de(connexion, &id)?;
-        crate::lectures::suivre_la_conversation(connexion, &id, &precedents, &normalises)?;
-        crate::souvenirs::suivre::les_messages(connexion, &id, &precedents, &normalises)?;
-        if retire_des_messages(&precedents, &normalises) {
-            let avant = enregistrement(&id, garde, &precedents);
-            connexion
-                .execute(
-                    "INSERT INTO versions_conversation (conversation, garde_le, json) VALUES (?1, ?2, ?3)",
-                    params![id, instants::maintenant(), avant.to_string()],
-                )
-                .sql()?;
-            connexion
-                .execute(
-                    "DELETE FROM versions_conversation WHERE conversation = ?1 AND id NOT IN (
-                        SELECT id FROM versions_conversation WHERE conversation = ?1 ORDER BY id DESC LIMIT ?2)",
-                    params![id, VERSIONS_GARDEES],
-                )
-                .sql()?;
-            let prises = nombre_de_prises(connexion, &id)?;
+        let oublies = souvenirs::suivre::les_messages(connexion, &id, &precedents, &normalises)?;
+        if retire {
+            partis = Some(partis::oublier(connexion, &id, (&precedents, &normalises), oublies)?);
+            if garde.titre != titre {
+                journal::oublier_le_nom(connexion, &id).sql()?;
+            }
+            // Des nombres : ce qui est parti ne se dit nulle part.
             noter(
                 connexion,
-                "version gardée",
+                "messages retirés",
                 entree! {
-                    "id": id, "title": garde.titre, "messages": precedents.len(), "after": normalises.len(),
-                    "takes": prises, "reason": "un enregistrement retire des messages", "tab": options.onglet,
+                    "id": id, "messages": precedents.len(), "after": normalises.len(),
+                    "takes": nombre_de_prises(connexion, &id)?, "tab": options.onglet,
                 },
             )
             .sql()?;
@@ -576,6 +579,9 @@ pub fn enregistrer_dans(
         )
         .sql()?;
     ecrire_messages(connexion, &id, &normalises)?;
+    if let Some(partis) = partis {
+        partis.finir(connexion, &id)?;
+    }
     let resume = resume_de(connexion, &id)?.ok_or_else(|| Probleme::interne("conversation écrite introuvable"))?;
     Ok(resume)
 }
@@ -757,6 +763,11 @@ pub fn nommee(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
     Ok(gardee(connexion, id)?.is_some_and(|garde| !garde.corbeille && garde.donne.is_some()))
 }
 
+/// Les messages d'où le modèle tire son nom : changés pendant qu'il le cherchait, ce nom ne se donne plus.
+pub fn d_ou_vient_son_nom(connexion: &Connection, id: &str) -> Result<Vec<Value>, Probleme> {
+    Ok(partis::d_ou_vient_le_nom(&messages_de(connexion, id)?))
+}
+
 /// Le projet d'une conversation enregistrée ; rien quand elle ne l'est pas.
 pub fn projet_de(connexion: &Connection, id: &str) -> Result<Option<String>, Probleme> {
     Ok(gardee(connexion, id)?
@@ -869,7 +880,9 @@ pub fn corbeille(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
     let mut requete = connexion
         .prepare(
             "SELECT c.id, c.titre, c.projet, c.corbeille_le, c.corbeille_raison, c.nombre_messages,
-                (SELECT COUNT(*) FROM creations WHERE conversation = c.id)
+                (SELECT COUNT(*) FROM creations WHERE conversation = c.id),
+                (SELECT COUNT(*) FROM souvenirs WHERE conversation = c.id AND ou <> 'conversation'
+                    AND remplace_par IS NULL AND oublie_le IS NULL)
              FROM conversations c WHERE c.corbeille_le IS NOT NULL AND c.parent IS NULL ORDER BY c.corbeille_le DESC",
         )
         .sql()?;
@@ -885,6 +898,8 @@ pub fn corbeille(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
                 "reason": raison.nom(),
                 "messages": ligne.get::<_, i64>(5)?,
                 "takes": ligne.get::<_, i64>(6)?,
+                // Ceux qui servent ailleurs qu'en elle, et partiraient avec elle.
+                "memories": ligne.get::<_, i64>(7)?,
                 "saved": true,
             }))
         })
@@ -935,6 +950,11 @@ pub fn rendre(connexion: &Connection, id: Option<&Value>, onglet: &str) -> Resul
     Ok(resume_de(connexion, &id)?.unwrap_or(Value::Null))
 }
 
+/// Si la conversation `id` est dans la base, à la corbeille ou non.
+pub fn existe(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
+    Ok(gardee(connexion, id)?.is_some())
+}
+
 /// Si la conversation `id` attend dans la corbeille.
 pub fn a_la_corbeille(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
     Ok(gardee(connexion, id)?.is_some_and(|garde| garde.corbeille))
@@ -963,13 +983,17 @@ pub fn expirees(connexion: &Connection, maintenant_ms: i64) -> Result<Vec<String
 /// Ce que l'effacement d'une conversation dit d'elle au journal, et son projet.
 pub struct Effacee {
     pub projet: String,
-    /// Les conversations de ses sous-agents, parties avec elle : leurs dossiers aussi (`effacer_dossier`).
-    pub sous_agents: Vec<String>,
+    /// Celles qui la citaient, et ne la citent plus.
+    pub touchees: Vec<String>,
 }
 
-/// Une conversation de la corbeille effacée pour de bon, dans `connexion` (une transaction) : sa ligne et ses
-/// messages ; le journal ne garde d'elle que « effacée », sans son nom. Ses prises sont celles de l'appelant
-/// (`prises::effacer_conversation`), lues avant ; ses fichiers, après la transaction (`effacer_dossier`).
+/// La raison d'un effacement après `JOURS_CORBEILLE` jours ; toute autre est un geste de l'utilisateur.
+pub const EXPIREE: &str = "trente-jours";
+
+/// Une conversation de la corbeille effacée pour de bon, dans `connexion` (une transaction) : sa ligne, ses messages et
+/// les conversations de ses sous-agents ; le journal ne garde d'elle que « effacée », sans son nom. Ses prises sont celles
+/// de l'appelant (`prises::effacer_conversation`), lues avant ; ses fichiers et les copies de la base, après la transaction
+/// (`effacement::finir`).
 pub fn effacer(
     connexion: &Connection,
     id: &str,
@@ -990,52 +1014,70 @@ pub fn effacer(
     };
     let prises = nombre_de_prises(connexion, id)?;
     let sous_agents = crate::sous_agents::enfants(connexion, id)?;
-    for une in sous_agents.iter().map(String::as_str).chain([id]) {
-        crate::journal::oublier(connexion, une).sql()?;
-        crate::arrivees::vider(connexion, une)?;
-        crate::programmes::vider(connexion, une)?;
-        crate::lectures::vider(connexion, une)?;
-        crate::souvenirs::suivre::conversation_effacee(connexion, une)?;
-        // Les mots de ses réponses, le prompt de ses créations.
-        for (table, colonne) in [
-            ("tours", "conversation"),
-            ("traces", "conversation"),
-            ("file_creations", "conversation"),
-            ("conversations", "id"),
-        ] {
-            connexion
-                .execute(&format!("DELETE FROM {table} WHERE {colonne} = ?1"), params![une])
-                .sql()?;
-        }
+    // Après son temps dans la corbeille, ce que l'utilisateur en retient ailleurs reste.
+    let par_l_utilisateur = raison != EXPIREE;
+    for une in &sous_agents {
+        oublier_une(connexion, une, par_l_utilisateur)?;
     }
+    let touchees = oublier_une(connexion, id, par_l_utilisateur)?;
+    let mut dossiers: Vec<&str> = sous_agents.iter().map(String::as_str).collect();
+    dossiers.push(id);
+    effacement::dossiers(connexion, &dossiers)?;
+    effacement::pour_de_bon(connexion)?;
     noter(
         connexion,
         evenement,
         entree! { "id": id, "messages": nombre, "takes": prises, "reason": raison, "tab": onglet },
     )
     .sql()?;
-    Ok(Some(Effacee { projet, sous_agents }))
+    Ok(Some(Effacee { projet, touchees }))
 }
 
-/// Le dossier des fichiers d'une conversation effacée, retiré du disque (réessayé quand Windows le tient un instant).
-pub fn effacer_dossier(historique: &Path, id: &str) {
+/// Tout ce que la base tient d'une conversation, et ce que les autres en citent. Celles-ci.
+fn oublier_une(connexion: &Connection, une: &str, par_l_utilisateur: bool) -> Result<Vec<String>, Probleme> {
+    let anciens = partis::anciens_resultats(une, &messages_de(connexion, une)?, &[]);
+    effacement::messages_partis(connexion, anciens, false)?;
+    journal::oublier(connexion, une).sql()?;
+    crate::arrivees::vider(connexion, une)?;
+    crate::programmes::vider(connexion, une)?;
+    crate::lectures::vider(connexion, une)?;
+    let oublies = souvenirs::suivre::conversation_effacee(connexion, une, par_l_utilisateur)?;
+    let touchees = citations::effacer(connexion, une, oublies)?;
+    // Les mots de ses réponses, le prompt de ses créations.
+    for (table, colonne) in [
+        ("tours", "conversation"),
+        ("traces", "conversation"),
+        ("file_creations", "conversation"),
+        ("conversations", "id"),
+    ] {
+        connexion
+            .execute(&format!("DELETE FROM {table} WHERE {colonne} = ?1"), params![une])
+            .sql()?;
+    }
+    Ok(touchees)
+}
+
+/// Le dossier des fichiers d'une conversation effacée, retiré du disque (réessayé quand Windows le tient un instant). Faux : il y
+/// est encore.
+pub fn effacer_dossier(historique: &Path, id: &str) -> bool {
     if !est_uuid(id) {
-        return;
+        return true;
     }
     let chemin = dossier(historique, id);
     for essai in 0..6 {
         match fs::remove_dir_all(&chemin) {
-            Ok(()) => return,
-            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return,
+            Ok(()) => return true,
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return true,
             Err(erreur) if essai < 5 && moodix_core::fichiers::refus_passager(&erreur) => {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             Err(erreur) => {
-                tracing::warn!("dossier d'une conversation effacée gardé : {erreur}");
-                return;
+                tracing::warn!("dossier d'une conversation effacée pas encore parti : {erreur}");
+                return false;
             }
         }
     }
+    false
 }
 
 /// Une pièce jointe gardée telle que l'utilisateur l'a donnée (PNG, JPEG ou WebP, 64 Mo au plus), avant que la
@@ -1193,10 +1235,14 @@ pub fn elaguer_jamais_enregistrees(
     Ok(effaces)
 }
 
-/// Les résultats entiers d'avant qu'ils soient gardés avec leur conversation (`tmp/agent`) : de vieilles conversations y
-/// renvoient encore. Chacun part 30 jours après sa dernière écriture ; le dossier, une fois vide. Combien sont partis.
+/// Les résultats entiers d'avant qu'ils soient gardés avec leur conversation : de vieilles conversations y renvoient encore.
+pub(crate) fn anciens_resultats(donnees: &Path) -> PathBuf {
+    donnees.join("tmp").join("agent")
+}
+
+/// Chacun part 30 jours après sa dernière écriture ; le dossier, une fois vide. Combien sont partis.
 pub fn elaguer_anciens_resultats(donnees: &Path, maintenant_ms: i64) -> usize {
-    let dossier = donnees.join("tmp").join("agent");
+    let dossier = anciens_resultats(donnees);
     let Ok(entrees) = fs::read_dir(&dossier) else {
         return 0;
     };

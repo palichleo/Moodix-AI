@@ -16,6 +16,7 @@ use moodix_store::bobines::modele;
 use moodix_store::texte::legende;
 use serde_json::{Value, json};
 
+use super::ailleurs;
 use super::bobine::{
     A_CREER_COURTE, A_CREER_HABITUELLE, A_CREER_LONGUE, IMAGE_FIXE, Lien, Longueur, Piste, a_creer, lien, piste,
     secondes_de_prise,
@@ -111,7 +112,7 @@ fn legende_de(prompt: Option<&Value>) -> Value {
     }
 }
 
-/// Les prises du projet, lues une fois.
+/// Les prises du projet, et celles que la bobine montre d'ailleurs (`ailleurs`), lues une fois.
 struct Prises<'a> {
     fiches: Vec<&'a Value>,
 }
@@ -131,6 +132,12 @@ impl<'a> Prises<'a> {
         };
         let take = a.or_else(|| sorties.and_then(|s| s.get(0)).and_then(|s| s.get("take")));
         moodix_store::js::entier(take)
+    }
+
+    /// Son numéro, et d'où elle vient quand ce n'est pas du projet.
+    fn nom(fiche: &Value, sortie: Option<&Value>) -> Option<String> {
+        let numero = Prises::numero(fiche, sortie).filter(|n| *n != 0)?;
+        Some(format!("prise {numero}{}", ailleurs::d_ou(fiche, sortie)))
     }
 
     fn vrai_numero(fiche: &Value) -> Option<i64> {
@@ -160,9 +167,7 @@ impl<'a> Prises<'a> {
     fn nom_de(&self, source: Option<&Value>) -> Option<String> {
         let fiche = self.fiches[self.de_source(source)?];
         let sortie = source.and_then(|s| s.get("output")).filter(|s| !s.is_null());
-        Prises::numero(fiche, Some(sortie.unwrap_or(&json!(0))))
-            .filter(|n| *n != 0)
-            .map(|n| format!("prise {n}"))
+        Prises::nom(fiche, Some(sortie.unwrap_or(&json!(0))))
     }
 
     fn par_numero(&self, numero: i64) -> Option<usize> {
@@ -447,7 +452,8 @@ fn texte_des_prises(plans: &[Value], prises: &Prises<'_>, plus: f64, demande: &s
         } else {
             format!(": \"{dit}\"")
         };
-        format!("prise {}, {quoi}{avis}{ou}{apropos}", numero(rang))
+        let nom = Prises::nom(fiche, None).unwrap_or_default();
+        format!("{nom}, {quoi}{avis}{ou}{apropos}")
     };
     let mut triees = gardees.clone();
     triees.sort_by_key(|rang| numero(*rang));

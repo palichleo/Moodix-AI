@@ -28,15 +28,14 @@ fn frein(placement: &Placement, compte: bool) -> u8 {
 /// Le contexte à proposer pour ce lancement ; rien quand il va bien, ou qu'aucun plus petit n'y changerait rien.
 pub fn contexte(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> Option<u32> {
     // Un modèle ordinaire dont son moteur ne compte pas la mémoire, ou aux couches choisies à la main : personne ne le sait.
-    let su =
-        compte.is_some() || (lancement.dense.is_some_and(|dense| dense.ajuste) && lancement.mesures.poids().is_some());
+    let su = compte.is_some() || (lancement.dense.is_some_and(|dense| dense.ajuste) && lancement.mesure.is_some());
     if !su || lancement.couches_gpu <= 0 {
         return None;
     }
     let freine = |contexte: u32| {
         let essaye = Lancement {
             contexte,
-            mesures: lancement.mesures.pour(lancement.contexte, contexte),
+            mesure: lancement.mesure.map(|mesure| mesure.pour(lancement.contexte, contexte)),
             // Ce qu'il donnerait au prochain lancement, pas après les manques de mémoire de celui-ci.
             essai: 0,
             ..*lancement

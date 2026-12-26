@@ -19,14 +19,17 @@ async fn retenu_ailleurs(monde: &Monde, mots: &'static str, remplace: Option<Str
     let dossier = monde.services.historique_dossier.clone();
     let faire = move |connexion: &mut _| {
         let message = json!({"role": "user", "content": mots});
-        let entree = json!({"id": AILLEURS, "projectId": "inbox",
-            "messages": [message.clone(), {"role": "assistant", "content": "Noté."}]});
+        // (À la suite de ce qu'il y a déjà dit : ce qui en a été retenu reste.)
+        let mut messages = moodix_store::conversations::messages_de(connexion, AILLEURS)?;
+        let rang = messages.len();
+        messages.extend([message.clone(), json!({"role": "assistant", "content": "Noté."})]);
+        let entree = json!({"id": AILLEURS, "projectId": "inbox", "messages": messages});
         let options = moodix_store::conversations::Options::default();
         moodix_store::conversations::enregistrer(connexion, &dossier, entree.as_object().unwrap(), &options)?;
         inscrire(connexion, AILLEURS, 1, false, "")?;
         let lu = ALire {
             conversation: AILLEURS.into(),
-            rang: 0,
+            rang: rang as i64,
             projet: String::new(),
             message,
             avant: Vec::new(),

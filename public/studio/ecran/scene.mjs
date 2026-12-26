@@ -255,7 +255,7 @@ export function scene(studio) {
     // maquette « les boutons d'une prise », étape 4) As in the window of a take: the pictogram of its kind, its number.
     const said = numbered ? take : coming,
       kind = numbered ? screenKind(mediaOf(last), castMark(last)?.kind) : coming ? screenKind(mode) : '';
-    return { screen, box, frame, over, said: Number.isInteger(said) ? said : null, kind, coming: Boolean(coming) };
+    return { screen, box, frame, over, said: Number.isInteger(said) ? said : null, projet: numbered ? montage.projetDe(last) : '', kind, coming: Boolean(coming) };
   }
   /**
    * (0.6.255, lot 3) The take whose actions stand in a column at the right of the frame: the one on the screen (the
@@ -299,7 +299,7 @@ export function scene(studio) {
   }
   function watchedShown() {
     if (etat.working || !etat.watched) return null;
-    return etat.runs.some(item => item.id === etat.watched.id) ? etat.watched : null;
+    return montage.prise(etat.watched.id) ? etat.watched : null;
   }
   /** (0.6.600) The bobine on the screen of the page; what plays on the screen of a take stops. */
   function lookAtBobine() {
@@ -315,7 +315,7 @@ export function scene(studio) {
     if (!record) return;
     montage.hush?.();
     etat.bare = null;
-    etat.watched = etat.runs.find(item => item.id === record.id) ?? record;
+    etat.watched = montage.prise(record.id) ?? record;
     etat.screenOn = 'media';
     sayScreen();
     lookAt(lookOf(etat.watched));

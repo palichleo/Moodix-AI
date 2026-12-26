@@ -2,7 +2,8 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::{Commande, Enfant, agent, garde};
 
@@ -57,6 +58,34 @@ pub(super) fn groupe_vivant(groupe: u32) -> bool {
     // SAFETY: le signal 0 ne fait que vérifier qu'un processus du groupe existe.
     let fait = unsafe { libc::kill(-groupe, 0) };
     fait == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Arrête le processus `pid` si `voulu` accepte le chemin de son programme ; attendu dix secondes.
+pub(super) fn arreter_si(pid: u32, voulu: impl FnOnce(&Path) -> bool) -> bool {
+    let Ok(numero) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    let cible = sysinfo::Pid::from_u32(pid);
+    let mut systeme = sysinfo::System::new();
+    systeme.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[cible]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always),
+    );
+    let programme = systeme.process(cible).and_then(sysinfo::Process::exe);
+    // (Ni soi, ni un numéro qui viserait un groupe.)
+    if numero <= 1 || pid == std::process::id() || !programme.is_some_and(voulu) {
+        return false;
+    }
+    // SAFETY: `kill` ne touche à aucune mémoire ; un numéro positif vise ce seul processus.
+    if unsafe { libc::kill(numero, libc::SIGKILL) } != 0 {
+        return false;
+    }
+    let fin = Instant::now() + Duration::from_secs(10);
+    while vivant(pid) && Instant::now() < fin {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !vivant(pid)
 }
 
 pub(super) fn vivant(pid: u32) -> bool {

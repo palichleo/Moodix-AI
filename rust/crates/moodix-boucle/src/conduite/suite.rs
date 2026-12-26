@@ -174,6 +174,10 @@ pub(super) async fn enchainer(
     venu: Option<(String, String)>,
     essais: u32,
 ) {
+    // Elle reste due.
+    if services.modeles.ouvrir_demanderait_windows() {
+        return;
+    }
     loop {
         let gardes = vivants.lock().await;
         if !une_reponse_en_cours(&gardes, &conversation) {

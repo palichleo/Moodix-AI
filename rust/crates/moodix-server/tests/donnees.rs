@@ -413,7 +413,7 @@ async fn supprimee_puis_rendue_une_conversation_se_dit_aux_autres_fenetres() {
         // Une page qui l'avait encore l'enregistre : elle en sort.
         (
             "/api/history/save",
-            json!({ "id": id, "projectId": "inbox", "messages": suite }),
+            json!({ "id": id, "projectId": "inbox", "revision": 1, "messages": suite }),
         ),
     ] {
         assert_eq!(poster(&lance, route, corps).await.statut, 200);
@@ -594,5 +594,74 @@ async fn chercher_trouve_les_conversations_d_avant_et_suit_la_corbeille() {
     assert_eq!(chercher("lampe").await.len(), 1);
     poster(&lance, "/api/preferences", json!({ "saveHistory": false })).await;
     assert_eq!(lire(&lance, "/api/history/search?q=lampe").await.statut, 403);
+    arreter(lance).await;
+}
+
+/// Ce qu'une conversation effacée laissait chez les autres, à la fenêtre, et dans la copie qu'une version à l'essai garde.
+#[tokio::test(flavor = "multi_thread")]
+async fn effacee_pour_de_bon_elle_se_dit_a_qui_la_citait_et_la_copie_d_une_version_a_l_essai_part_a_sa_confirmation() {
+    const EFFACEE: &str = "11111111-2222-4333-8444-0000000000e1";
+    const QUI_CITE: &str = "11111111-2222-4333-8444-0000000000e2";
+    let donnees = moodix_essais::dossier().unwrap();
+    let statut = |etat: &str| {
+        let dit = json!({"state": etat, "version": moodix_core::VERSION, "error": "", "pid": null});
+        std::fs::write(donnees.path().join(moodix_store::effacement::STATUT), dit.to_string()).unwrap();
+    };
+    statut("restarting");
+    let copie = moodix_store::effacement::avant(donnees.path(), moodix_core::VERSION);
+    let vieille = moodix_store::effacement::avant(donnees.path(), "0.7.1");
+    for dossier in [&copie, &vieille] {
+        std::fs::create_dir_all(dossier).unwrap();
+        std::fs::write(dossier.join("moodix.sqlite"), "copie").unwrap();
+    }
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let vue = json!({"id": EFFACEE, "titre": "Le phare", "le": "2026-12-26T10:00:00.000Z", "extrait": "un phare"});
+    let messages = json!([
+        {"role": "user", "content": "Et le phare ?"},
+        {"role": "assistant", "content": "", "etapes": [{"genre": "lit", "ms": 1, "resume": "Le phare", "conversation": vue, "appel": "r"}],
+         "tool_calls": [{"id": "r", "type": "function", "function": {"name": "recall", "arguments": "{\"open\":1}"}}]},
+        {"role": "tool", "tool_call_id": "r", "content": "un phare"},
+        {"role": "assistant", "content": "Oui."},
+    ]);
+    for corps in [
+        json!({"id": EFFACEE, "messages": [{"role": "user", "content": "un phare"}]}),
+        json!({"id": QUI_CITE, "messages": messages}),
+    ] {
+        assert_eq!(poster(&lance, "/api/history/save", corps).await.statut, 200);
+    }
+    let id = json!({"id": EFFACEE, "confirm": true});
+    assert_eq!(poster(&lance, "/api/history/delete", id.clone()).await.statut, 200);
+    let mut fil = lance.etat.fil.suivre(None);
+    let effacee = poster(&lance, "/api/history/erase", id).await;
+    assert_eq!((effacee.statut, effacee.json()), (200, json!({"erased": true})));
+    assert_eq!(effacee.entete("clear-site-data"), Some("\"cache\""));
+    let dite = tokio::time::timeout(AU_PLUS, async {
+        loop {
+            if let moodix_core::evenements::Recu::Evenement(evenement) = fil.prochain().await
+                && evenement.donnees["id"] == QUI_CITE
+            {
+                return evenement.donnees.clone();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!((&dite["revision"], &dite["aRelire"]), (&json!(2), &json!(true)));
+    let lue = lire(&lance, &format!("/api/history/{QUI_CITE}")).await.json();
+    assert_eq!(
+        lue["messages"][1]["etapes"][0]["conversation"],
+        json!({"effacee": true})
+    );
+    assert_eq!(lue["messages"][2]["content"], "[The user deleted this conversation.]");
+    assert!(!vieille.exists());
+    assert!(copie.exists(), "elle ferait revenir la version d'avant");
+    statut("done");
+    tokio::time::timeout(AU_PLUS, async {
+        while copie.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("la copie part dès que la version est confirmée");
     arreter(lance).await;
 }

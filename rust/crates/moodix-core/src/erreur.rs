@@ -265,11 +265,9 @@ codes! {
     BobinePriseACreer => "bobine-prise-a-creer", 400;
     BobinePrisesACreer => "bobine-prises-a-creer", 400;
     BobinePriseDisparue => "bobine-prise-disparue", 409;
-    BobinePriseAutreProjet => "bobine-prise-autre-projet", 409;
     BobineObjet3d => "bobine-objet-3d", 409;
     BobineSonImporteAbsent => "bobine-son-importe-absent", 409;
     BobineConversationInvalide => "bobine-conversation-invalide", 400;
-    BobineConversationAutreProjet => "bobine-conversation-autre-projet", 409;
     BobineTropDeNoms => "bobine-trop-de-noms", 409;
     BobineTravailPlein => "bobine-travail-plein", 409;
     BobineRienDeCree => "bobine-rien-de-cree", 400;
@@ -349,7 +347,12 @@ codes! {
     LlamaEnUtilisation => "llama-en-utilisation", 409;
     LlamaArchiveSansProgramme => "llama-archive-sans-programme", 502;
     LlamaNeDemarrePas => "llama-ne-demarre-pas", 400;
-    VisualCppAbsent => "visual-cpp-absent", 503;
+    VisualCppNonInstalle => "visual-cpp-non-installe", 503;
+    VisualCppNonTelecharge => "visual-cpp-non-telecharge", 503;
+    VisualCppNonSigne => "visual-cpp-non-signe", 503;
+    VisualCppARedemarrer => "visual-cpp-a-redemarrer", 503;
+    VisualCppTelechargement => "visual-cpp-telechargement", 200;
+    VisualCppAccord => "visual-cpp-accord", 200;
     LlamaNeVoitPasLaCarte => "llama-ne-voit-pas-la-carte", 400;
     LlamaDecompression => "llama-decompression", 502;
     LlamaBibliothequesIntrouvables => "llama-bibliotheques-introuvables", 502;
@@ -382,7 +385,7 @@ codes! {
     RessourceInactive => "ressource-inactive", 403;
     AttendreModifierRessource => "attendre-modifier-ressource", 409;
     AttendreSupprimerRessource => "attendre-supprimer-ressource", 409;
-    // Les bobines d'un projet (lib/montages.mjs) : {etiquette} est « Prise 3 », « Son 2 », « Prise 3, photo »…
+    // Les bobines : {etiquette} est « Prise 3 », « Son 2 », « Prise 3, photo »…
     BobineInvalide => "bobine-invalide", 400;
     BobineVersionInconnue => "bobine-version-inconnue", 400;
     BobineNom => "bobine-nom", 400;
@@ -1259,6 +1262,7 @@ codes! {
     InstallationAutreSysteme => "installation-autre-systeme", 400;
     InstallationPlusRecente => "installation-plus-recente", 409;
     InstallationDossierRefuse => "installation-dossier-refuse", 400;
+    InstallationCheminTropLong => "installation-chemin-trop-long", 400;
     InstallationMoodixOuvert => "installation-moodix-ouvert", 409;
     InstallationOccupee => "installation-occupee", 409;
     InstallationFichierTenu => "installation-fichier-tenu", 500;

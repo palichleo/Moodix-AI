@@ -64,12 +64,16 @@ impl Monde {
         self.dossier.path().join("history")
     }
 
+    /// Comme la page qui vient de la relire : avec sa révision.
     fn ecrire_dans(&self, id: &str, projet: &str, messages: &[Value]) {
-        let entree: Map<String, Value> = json!({"id": id, "projectId": projet, "messages": messages})
-            .as_object()
-            .unwrap()
-            .clone();
-        conversations::enregistrer(&mut self.base.tenir(), &self.historique(), &entree, &Options::default()).unwrap();
+        let mut connexion = self.base.tenir();
+        let revision = conversations::lire(&connexion, &self.historique(), id).map(|lue| lue["revision"].clone());
+        let entree: Map<String, Value> =
+            json!({"id": id, "projectId": projet, "revision": revision.unwrap_or_default(), "messages": messages})
+                .as_object()
+                .unwrap()
+                .clone();
+        conversations::enregistrer(&mut connexion, &self.historique(), &entree, &Options::default()).unwrap();
     }
 
     fn ecrire(&self, id: &str, messages: &[Value]) {
@@ -158,9 +162,8 @@ fn un_message_se_lit_avec_ce_qui_le_precede_et_ce_qui_vaut_ici() {
     let outil = json!({"role": "assistant", "content": "", "tool_calls": [
         {"id": "a", "type": "function", "function": {"name": "glob", "arguments": "{}"}}]});
     let rendu = json!({"role": "tool", "tool_call_id": "a", "content": "rien"});
-    let mut messages: Vec<Value> = (0..5)
-        .flat_map(|n| [dit(&format!("q{n}")), repond(&format!("r{n}"))])
-        .collect();
+    let mut messages = vec![dit("bonjour"), repond("bonjour")];
+    messages.extend((1..5).flat_map(|n| [dit(&format!("q{n}")), repond(&format!("r{n}"))]));
     messages.extend([interne, outil, rendu, dit("le dernier")]);
     monde.ecrire(A, &messages);
     inscrire(&monde.base.tenir(), A, 1, false, "").unwrap();
@@ -314,9 +317,9 @@ fn oublier_le_dernier_d_une_chaine_ne_ramene_aucun_des_precedents() {
     // Effacé pour de bon 30 jours après, avec ceux qu'il avait remplacés.
     gestes::oublier(&mut monde.base.tenir(), &c).unwrap();
     let jours = |jours: i64| instants::maintenant_ms() + jours * 24 * 3_600_000;
-    assert_eq!(gestes::purger(&monde.base.tenir(), jours(29)).unwrap(), 0);
+    assert_eq!(gestes::purger(&mut monde.base.tenir(), jours(29)).unwrap(), 0);
     assert_eq!(monde.nombre("souvenirs"), 3);
-    gestes::purger(&monde.base.tenir(), jours(31)).unwrap();
+    gestes::purger(&mut monde.base.tenir(), jours(31)).unwrap();
     assert_eq!(monde.nombre("souvenirs"), 0);
 }
 
@@ -610,12 +613,12 @@ fn coupee_ou_decalee_une_conversation_garde_chaque_chose_a_son_message() {
     // « Régénérer » : le message reste, ce qui est à lui aussi.
     monde.ecrire(A, &messages[..4]);
     assert_eq!(monde.donnes(A).len(), 2);
-    // « Modifier » : ce qu'il portait s'en va ; ce qui en avait été retenu reste.
+    // « Modifier » : ce qu'il portait s'en va, et ce qui en avait été retenu, même pour partout.
     messages[3] = dit("autre chose");
     monde.ecrire(A, &messages);
     assert_eq!(dits(&monde.donnes(A)), [(None, "Un.", None)]);
     assert_eq!(monde.etapes(A)[4], json!([]));
-    assert_eq!(monde.en_service().len(), 3);
+    assert_eq!(monde.en_service().len(), 2);
     // Le premier modifié : elle recommence.
     messages[0] = dit("bonsoir");
     monde.ecrire(A, &messages[..2]);
@@ -686,15 +689,62 @@ fn efface_pour_de_bon_il_n_en_reste_rien_dans_les_fichiers() {
     assert_eq!(traces(&monde, "Kilimandjaro") + traces(&monde, "kilimandjaro"), 0);
 }
 
-/// Le message qui l'avait dit n'est plus là : la conversation ne le sait plus, elle le reçoit comme les autres.
+/// Le message qui l'avait dit n'est plus là : rien n'en reste. Celui qu'il avait remplacé, dit dans un message toujours là,
+/// revient en service, et la conversation le reçoit comme les autres.
 #[test]
-fn un_souvenir_dont_le_message_est_modifie_se_rappelle_de_nouveau() {
+fn un_souvenir_dont_le_message_est_modifie_part_et_celui_qu_il_remplacait_revient() {
     let monde = Monde::new();
     let debut = [dit("bonsoir"), repond("bonsoir")];
     monde.ecrire(B, &[&debut[..], &[dit("réponds en anglais"), repond("oui")]].concat());
     monde.retenir(B, &[trouve("Répondre en anglais.", Ou::Partout, None)]);
     monde.ecrire(B, &[&debut[..], &[dit("autre chose")]].concat());
-    assert_eq!(dits(&monde.donner(B)), [(Some(1), "Répondre en anglais.", None)]);
+    assert!(monde.donner(B).is_empty() && monde.en_service().is_empty());
+
+    let ancien = monde.retenir(A, &[trouve("Aime le vert.", Ou::Partout, None)]);
+    for (rang, texte) in ["Aime le bleu.", "Aime le rouge."].into_iter().enumerate() {
+        let vieux = monde.en_service();
+        assert_eq!(vieux.len(), 1);
+        let id = liste(&monde.base.tenir()).unwrap()[0].id.clone();
+        let dits: Vec<Value> = (0..=rang)
+            .flat_map(|n| [dit(&format!("en fait {n}")), repond("oui")])
+            .collect();
+        monde.ecrire(B, &[&debut[..], &dits[..]].concat());
+        monde.retenir(B, &[trouve(texte, Ou::Partout, Some(&id))]);
+    }
+    assert_eq!(monde.en_service(), ["Aime le rouge."]);
+    // Le dernier message seul : celui d'avant revient.
+    monde.ecrire(
+        B,
+        &[&debut[..], &[dit("en fait 0"), repond("oui"), dit("non")]].concat(),
+    );
+    assert_eq!(monde.en_service(), ["Aime le bleu."]);
+    // Puis l'autre : le tout premier, venu d'une autre conversation. Avec la chaîne entière d'un coup, pareil.
+    monde.ecrire(B, &[&debut[..], &[dit("rien")]].concat());
+    assert_eq!(monde.en_service(), ["Aime le vert."]);
+    assert_eq!(dits(&monde.donner(B)), [(Some(1), "Aime le vert.", None)]);
+    assert_eq!(liste(&monde.base.tenir()).unwrap()[0].id, ancien);
+}
+
+/// « Oublie ça », dit dans un message modifié depuis, reste fait. « Régénérer » garde le message, donc ses souvenirs.
+#[test]
+fn un_oubli_demande_dans_un_message_parti_reste_fait_et_regenerer_ne_retire_aucun_souvenir() {
+    let monde = Monde::new();
+    let debut = [dit("bonsoir"), repond("bonsoir")];
+    let id = monde.retenir(B, &[trouve("Aime le vert.", Ou::Partout, None)]);
+    monde.ecrire(B, &[&debut[..], &[dit("oublie ça"), repond("oui")]].concat());
+    inscrire(&monde.base.tenir(), B, 1, false, "").unwrap();
+    let lu = monde.a_lire().unwrap();
+    let oubli = trouve("", Ou::Partout, Some(&id));
+    assert!(noter(&mut monde.base.tenir(), &lu, &[oubli]).unwrap());
+    assert!(monde.en_service().is_empty());
+    monde.ecrire(B, &[&debut[..], &[dit("autre chose")]].concat());
+    assert!(monde.en_service().is_empty());
+
+    monde.ecrire(A, &[dit("je suis végétarien"), repond("noté")]);
+    monde.retenir(A, &[trouve("Est végétarien.", Ou::Partout, None)]);
+    monde.ecrire(A, &[dit("je suis végétarien")]);
+    monde.ecrire(A, &[dit("je suis végétarien"), repond("très bien")]);
+    assert_eq!(monde.en_service(), ["Est végétarien."]);
 }
 
 /// Corrigé à la main, lu avec un message, puis ce message modifié : la correction se redit avec le nouveau.

@@ -97,16 +97,16 @@ pub async fn renommer(etat: &Etat, avant: &Value, renommee: &Value) {
         .filter(|resultat| resultat["status"] == "film_sent")
         .map(|resultat| resultat["bobine"].clone());
     for ecrite in bobines_ecrites {
-        let (Some(projet), Some(id)) = (ecrite["project"].as_str(), ecrite["id"].as_str()) else {
+        let Some(id) = ecrite["id"].as_str() else {
             continue;
         };
         let ancien = nom_de(avant["title"].as_str().unwrap_or_default());
-        let sienne = bobines::lire(&etat.base, projet, id).await;
+        let sienne = bobines::lire(&etat.base, id).await;
         if ecrite["name"] != ancien || !sienne.is_ok_and(|bobine| bobine["name"] == ancien) {
             continue;
         }
-        match bobines::renommer(&etat.base, projet, id, &json!(nom)).await {
-            Ok(bobine) => super::bobines::dire(etat, projet, &bobine),
+        match bobines::renommer(&etat.base, id, &json!(nom)).await {
+            Ok(bobine) => super::bobines::dire(etat, &bobine),
             Err(probleme) => tracing::warn!("bobine du film non renommée : {probleme}"),
         }
     }
@@ -289,9 +289,9 @@ impl EnTrain<'_> {
         let Some(id) = self.bobine.as_ref().and_then(|b| b["id"].as_str()).map(str::to_string) else {
             return Ok(());
         };
-        if let Some(film) = bobines::changer(&self.etat.base, &self.film.projet, &id, changement).await? {
-            super::bobines::dire(self.etat, &self.film.projet, &film);
-            super::exports::apres_un_changement(self.etat, &self.film.projet, &film, &[]);
+        if let Some(film) = bobines::changer(&self.etat.base, &id, changement).await? {
+            super::bobines::dire(self.etat, &film);
+            super::exports::apres_un_changement(self.etat, &film, &[]);
             self.bobine = Some(film);
         }
         Ok(())
@@ -370,14 +370,14 @@ impl EnTrain<'_> {
                 let vide = self.nouvelle().await?;
                 match plans::poser_l_ecrit(&vide, ajout, projet, &neuf) {
                     // (Le film est dans les Archives dès son premier plan, comme une bobine changée dans le Studio.)
-                    Some(film) => bobines::enregistrer(&self.etat.base, &self.film.projet, &film, true).await?,
+                    Some(film) => bobines::enregistrer(&self.etat.base, &film, true).await?,
                     None => return Ok(()),
                 }
             }
             Some(film) => {
                 let id = film["id"].as_str().unwrap_or_default().to_string();
                 let (prises, ajout, neuf) = (self.prises.clone(), ajout.clone(), neuf.clone());
-                let ecrite = bobines::changer(&self.etat.base, &self.film.projet, &id, move |film| {
+                let ecrite = bobines::changer(&self.etat.base, &id, move |film| {
                     let projet = plans::Projet {
                         prises: &prises,
                         modeles: &[],
@@ -391,8 +391,8 @@ impl EnTrain<'_> {
                 }
             }
         };
-        super::bobines::dire(self.etat, &self.film.projet, &gardee);
-        super::exports::apres_un_changement(self.etat, &self.film.projet, &gardee, &[]);
+        super::bobines::dire(self.etat, &gardee);
+        super::exports::apres_un_changement(self.etat, &gardee, &[]);
         self.total += 1;
         self.poses.push(neuf.clone());
         let plan = gardee["plans"]
@@ -456,7 +456,7 @@ mod essais {
         for nom in [demande, "Mon phare"] {
             let id = uuid::Uuid::new_v4().to_string();
             let vide = modele::nouvelle(nom, "16:9", &id, &instants::maintenant()).unwrap();
-            bobines::enregistrer(&etat.base, "inbox", &Value::Object(vide), false)
+            bobines::enregistrer(&etat.base, &Value::Object(vide), false)
                 .await
                 .unwrap();
             let bobine = json!({ "projet": "inbox", "id": id, "name": demande });
@@ -479,7 +479,7 @@ mod essais {
         for resultat in &resultats {
             let garde = moodix_agent::json::lire(resultat["content"].as_str().unwrap()).unwrap();
             let id = garde["bobine"]["id"].as_str().unwrap().to_string();
-            noms.push(bobines::lire(&etat.base, "inbox", &id).await.unwrap()["name"].clone());
+            noms.push(bobines::lire(&etat.base, &id).await.unwrap()["name"].clone());
         }
         assert_eq!(noms, ["Le gardien", "Mon phare"]);
         lance.etat.arret.annuler();
@@ -553,7 +553,7 @@ mod essais {
         };
         en_train.tenir_la_duree(&fixe).await.unwrap();
         let id = en_train.bobine.as_ref().unwrap()["id"].as_str().unwrap().to_string();
-        let gardee = bobines::lire(&etat.base, "inbox", &id).await.unwrap();
+        let gardee = bobines::lire(&etat.base, &id).await.unwrap();
         let lus: Vec<(&str, f64)> = gardee["plans"]
             .as_array()
             .unwrap()

@@ -29,7 +29,7 @@ export async function studio(a, { mode = 'Vidéo', famille = '', prompt = PROMPT
         { id: randomUUID(), source: source(6), track: 'music', at: 5, from: 0, to: 8, volume: 0.6 },
       ],
     };
-  await a.poster('/api/montages/save', { project: 'inbox', montage: film });
+  await a.poster('/api/montages/save', { montage: film });
   const lu = await a.js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
     return (await fetch('/api/studio', { headers: { Authorization: 'Bearer ' + token } })).json(); })()`);
   await a.remplacer('/api/studio', { ...lu, ...catalogue, enabled: true });

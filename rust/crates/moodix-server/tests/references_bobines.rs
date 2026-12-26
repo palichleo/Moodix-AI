@@ -486,16 +486,13 @@ async fn les_routes_des_bobines() {
         "sounds": [],
     });
     let gardee = essai
-        .post(
-            "/api/montages/save",
-            json!({ "project": "inbox", "montage": bobine, "archive": true }),
-        )
+        .post("/api/montages/save", json!({ "montage": bobine, "archive": true }))
         .await;
     assert_eq!(gardee.statut, 200);
     let gardee = gardee.json();
     assert_eq!(gardee["plans"][0]["at"], 0);
     assert_eq!(gardee["archived"]["name"], "Le phare");
-    let liste = essai.get("/api/montages/inbox").await.json();
+    let liste = essai.get("/api/montages").await.json();
     assert_eq!(
         (
             liste["montages"][0]["id"].as_str(),
@@ -503,32 +500,37 @@ async fn les_routes_des_bobines() {
         ),
         (Some(id), Some(5))
     );
-    assert_eq!(essai.get(&format!("/api/montages/inbox/{id}")).await.json(), gardee);
+    assert_eq!(essai.get(&format!("/api/montages/{id}")).await.json(), gardee);
     assert_eq!(
-        essai.get(&format!("/api/montages/inbox/{id}/plus")).await.erreur(),
+        essai.get(&format!("/api/montages/{id}/plus")).await.erreur(),
         (404, "Bobine introuvable.".into())
     );
-    // Plus précise que `{projet}` : les fichiers de la bobine (`exports.rs`), qui refusent un identifiant invalide.
+    // Plus précise que `{bobine}` : les fichiers de la bobine (`exports.rs`), qui refusent un identifiant invalide.
     assert_eq!(
         essai.get("/api/montages/autoexport?id=x").await.erreur(),
         (400, "Bobine invalide.".into())
     );
     let renommee = essai
-        .post(
-            "/api/montages/rename",
-            json!({ "project": "inbox", "id": id, "name": "Le port" }),
-        )
+        .post("/api/montages/rename", json!({ "id": id, "name": "Le port" }))
         .await;
     assert_eq!(renommee.json(), json!({ "id": id, "name": "Le port" }));
+    // Elle n'est à aucun projet : ce qu'on en dirait ne change rien.
     let ailleurs = essai
         .post("/api/montages/save", json!({ "project": P, "montage": bobine }))
         .await;
-    assert_eq!(ailleurs.erreur(), (404, "Projet introuvable.".into()));
+    assert_eq!(ailleurs.statut, 200);
+    assert_eq!(
+        essai.get("/api/montages").await.json()["montages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    essai
+        .post("/api/montages/rename", json!({ "id": id, "name": "Le port" }))
+        .await;
     let mauvaise = essai
-        .post(
-            "/api/montages/save",
-            json!({ "project": "inbox", "montage": { "schemaVersion": 1 } }),
-        )
+        .post("/api/montages/save", json!({ "montage": { "schemaVersion": 1 } }))
         .await;
     assert_eq!(
         mauvaise.erreur(),
@@ -538,41 +540,33 @@ async fn les_routes_des_bobines() {
         )
     );
     assert_eq!(
-        essai
-            .post("/api/montages/remove", json!({ "project": "inbox", "id": id }))
-            .await
-            .json(),
+        essai.post("/api/montages/remove", json!({ "id": id })).await.json(),
         json!({ "removed": id })
     );
     assert_eq!(
-        essai.get(&format!("/api/montages/inbox/{id}")).await.erreur(),
+        essai.get(&format!("/api/montages/{id}")).await.erreur(),
         (404, "Cette bobine n’existe plus.".into())
     );
     // Elle attend dans la Corbeille des Paramètres, à côté des conversations et des prises.
     let corbeille = essai.get("/api/history/trash").await.json();
     let mise = &corbeille["montages"][0];
     assert_eq!(
-        (&mise["project"], &mise["id"], &mise["name"]),
-        (&json!("inbox"), &json!(id), &json!("Le port"))
+        (mise.get("project"), &mise["id"], &mise["name"]),
+        (None, &json!(id), &json!("Le port"))
     );
     assert!(mise["deletedAt"].is_string());
     assert_eq!(
-        essai
-            .post("/api/montages/restore", json!({ "project": "inbox", "id": id }))
-            .await
-            .json(),
+        essai.post("/api/montages/restore", json!({ "id": id })).await.json(),
         json!({ "restored": id })
     );
     assert_eq!(
-        essai.get(&format!("/api/montages/inbox/{id}")).await.json()["name"],
+        essai.get(&format!("/api/montages/{id}")).await.json()["name"],
         "Le port"
     );
     assert_eq!(essai.get("/api/history/trash").await.json()["montages"], json!([]));
     // Supprimée de nouveau, puis effacée pour de bon : elle ne revient plus.
-    essai
-        .post("/api/montages/remove", json!({ "project": "inbox", "id": id }))
-        .await;
-    let effacer = |confirm: bool| json!({ "project": "inbox", "id": id, "confirm": confirm });
+    essai.post("/api/montages/remove", json!({ "id": id })).await;
+    let effacer = |confirm: bool| json!({ "id": id, "confirm": confirm });
     assert_eq!(
         essai.post("/api/montages/erase", effacer(false)).await.erreur(),
         (400, "Confirmez l’effacement définitif de la bobine.".into())
@@ -583,15 +577,12 @@ async fn les_routes_des_bobines() {
     );
     assert_eq!(essai.get("/api/history/trash").await.json()["montages"], json!([]));
     assert_eq!(
-        essai
-            .post("/api/montages/restore", json!({ "project": "inbox", "id": id }))
-            .await
-            .erreur(),
+        essai.post("/api/montages/restore", json!({ "id": id })).await.erreur(),
         (404, "Cette bobine n’est plus dans la corbeille.".into())
     );
     assert_eq!(
         essai.get("/api/montages/save").await.erreur(),
-        (400, "Projet invalide.".into())
+        (400, "Bobine : identifiant invalide.".into())
     );
     essai.arreter().await;
 }
@@ -659,13 +650,9 @@ async fn une_bobine_mise_de_cote_depuis_plus_de_trente_jours_part_au_lancement()
     let recente = "00000902-0000-4000-8000-000000000000";
     for (id, nom) in [(ancienne, "La vieille"), (recente, "La neuve")] {
         let bobine = json!({ "schemaVersion": 1, "id": id, "name": nom, "format": "16:9", "width": 1344, "height": 768, "fps": 24, "plans": [], "sounds": [] });
-        let gardee = essai
-            .post("/api/montages/save", json!({ "project": "inbox", "montage": bobine }))
-            .await;
+        let gardee = essai.post("/api/montages/save", json!({ "montage": bobine })).await;
         assert_eq!(gardee.statut, 200);
-        let mise = essai
-            .post("/api/montages/remove", json!({ "project": "inbox", "id": id }))
-            .await;
+        let mise = essai.post("/api/montages/remove", json!({ "id": id })).await;
         assert_eq!(mise.statut, 200);
     }
     essai.arreter().await;
@@ -678,7 +665,7 @@ async fn une_bobine_mise_de_cote_depuis_plus_de_trente_jours_part_au_lancement()
         .unwrap();
     drop(base);
     essai.lancer().await;
-    let restaurer = |id: &str| json!({ "project": "inbox", "id": id });
+    let restaurer = |id: &str| json!({ "id": id });
     assert_eq!(
         essai
             .post("/api/montages/restore", restaurer(ancienne))
@@ -704,9 +691,7 @@ async fn le_film_se_lit_et_se_change_du_chat() {
         "schemaVersion": 1, "id": id, "name": "Le phare", "format": "16:9", "width": 1344, "height": 768, "fps": 24,
         "plans": [{ "id": plan, "kind": "video", "from": 0, "to": 5, "todo": { "prompt": "Un phare" } }], "sounds": [],
     });
-    let gardee = essai
-        .post("/api/montages/save", json!({ "project": "inbox", "montage": bobine }))
-        .await;
+    let gardee = essai.post("/api/montages/save", json!({ "montage": bobine })).await;
     assert_eq!(gardee.statut, 200);
     let lue = essai.get(&format!("/api/film?projet=inbox&id={id}")).await;
     assert_eq!(lue.statut, 200, "{:?}", lue.erreur());
@@ -738,7 +723,7 @@ async fn le_film_se_lit_et_se_change_du_chat() {
     assert_eq!(changee.statut, 200, "{:?}", changee.erreur());
     let changee = changee.json();
     assert_ne!(changee["revision"], vue["revision"]);
-    let relue = essai.get(&format!("/api/montages/inbox/{id}")).await.json();
+    let relue = essai.get(&format!("/api/montages/{id}")).await.json();
     assert_eq!((&relue["format"], &relue["width"]), (&json!("9:16"), &json!(768)));
     // Changé du Chat, il est dans les Archives, comme une bobine changée dans le Studio.
     let archives = essai.get("/api/library?images=0").await.json();
@@ -753,7 +738,7 @@ async fn le_film_se_lit_et_se_change_du_chat() {
         .await;
     assert_eq!(passee.statut, 409);
     assert_eq!(passee.json()["code"], "bobine-changee-depuis");
-    assert_eq!(essai.get(&format!("/api/montages/inbox/{id}")).await.json(), relue);
+    assert_eq!(essai.get(&format!("/api/montages/{id}")).await.json(), relue);
     assert_eq!(
         essai
             .get("/api/film?projet=inbox&id=00000902-0000-4000-8000-000000000000")

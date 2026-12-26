@@ -125,6 +125,56 @@ pub fn ouverts(connexion: &Connection) -> Result<Vec<Ligne>, Probleme> {
     Ok(tours)
 }
 
+/// Les étapes gardées avec chaque tour de `conversation`.
+pub(crate) fn etapes_de(connexion: &Connection, conversation: &str) -> Result<Vec<(String, Value)>, Probleme> {
+    let mut requete = connexion
+        .prepare_cached(
+            "SELECT id, json_extract(json, '$.etapes') FROM tours WHERE conversation = ?1 AND json_valid(json)
+             AND json_type(json, '$.etapes') = 'array'",
+        )
+        .sql()?;
+    let lignes = requete
+        .query_map(params![conversation], |ligne| {
+            Ok((ligne.get(0)?, ligne.get::<_, String>(1)?))
+        })
+        .sql()?;
+    lignes
+        .map(|ligne| {
+            let (id, etapes) = ligne.sql()?;
+            Ok((
+                id,
+                moodix_core::json::lire(etapes.as_bytes()).map_err(Probleme::interne)?,
+            ))
+        })
+        .collect()
+}
+
+pub(crate) fn remplacer_les_etapes(connexion: &Connection, id: &str, etapes: &Value) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "UPDATE tours SET json = json_set(json, '$.etapes', json(?2)) WHERE id = ?1",
+            params![id, etapes.to_string()],
+        )
+        .sql()?;
+    Ok(())
+}
+
+/// La réponse que `conversation` donnait depuis `depuis` n'y est plus : ses tours finis oublient ce qu'elle disait, et gardent ce
+/// qu'une réponse suivante lit encore d'eux (quand ils ont eu lieu, comment ils ont fini, ce qui leur était montré).
+pub(crate) fn oublier(connexion: &Connection, conversation: &str, depuis: &str) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "UPDATE tours SET en_cours = NULL, json = json_remove(
+                json_set(json, '$.texte', '', '$.raisonnement', '', '$.note', ''),
+                '$.etapes', '$.taches', '$.attente', '$.creation', '$.plan', '$.personnage', '$.bloc', '$.fin.erreur',
+                '$.demande.screen', '$.demande.lookedBefore')
+             WHERE conversation = ?1 AND modifie_le >= ?2 AND etat IN ('fini', 'interrompu', 'echec')",
+            params![conversation, depuis],
+        )
+        .sql()?;
+    Ok(())
+}
+
 /// Le tour pas fini d'une conversation, s'il y en a un (il n'y en a jamais deux).
 pub fn ouvert_de(connexion: &Connection, conversation: &str) -> Result<Option<Ligne>, Probleme> {
     let brute = connexion

@@ -37,6 +37,9 @@ pub(super) struct Feuille {
     formule_montree: bool,
     sans_valeur: bool,
     commentaires: Vec<(String, String)>,
+    /// Les lignes écrites avant elle et après elle : ses en-têtes et ses pieds de page.
+    pub(super) avant: Vec<String>,
+    pub(super) apres: Vec<String>,
 }
 
 /// Les lettres d'une colonne (1 : A, 27 : AA).
@@ -122,6 +125,8 @@ impl Feuille {
             formule_montree: false,
             sans_valeur: false,
             commentaires: Vec::new(),
+            avant: Vec::new(),
+            apres: Vec::new(),
         }
     }
 
@@ -225,6 +230,7 @@ impl Feuille {
     /// Son tableau, écrit à la suite de `sortie`.
     fn ecrire(&self, sortie: &mut String) {
         let mut coupee = self.coupee;
+        ecrire_les_lignes(sortie, &self.avant);
         sortie.push_str(&format!("## Sheet \"{}\"\n", en_cellule(&self.nom)));
         if self.colonnes.is_empty() {
             sortie.push_str("(empty)\n");
@@ -263,6 +269,7 @@ impl Feuille {
                 sortie.push_str(&format!("[comment on {ou}{suite}] {}\n", morceau.trim_end()));
             }
         }
+        ecrire_les_lignes(sortie, &self.apres);
     }
 
     /// Une ligne du tableau, sur plusieurs lignes quand elle est trop longue pour `read`.
@@ -293,6 +300,14 @@ impl Feuille {
     /// Ce que cette feuille a pris de la place commune.
     pub(super) fn prise(&self) -> usize {
         self.accordee - self.place
+    }
+}
+
+/// Des lignes de texte, les trop longues coupées comme ailleurs.
+fn ecrire_les_lignes(sortie: &mut String, lignes: &[String]) {
+    for morceau in lignes.iter().flat_map(|ligne| morceaux(ligne, LIGNE)) {
+        sortie.push_str(morceau.trim_end());
+        sortie.push('\n');
     }
 }
 

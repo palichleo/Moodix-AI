@@ -132,7 +132,7 @@ fn sur(parties: &Parties, materiel: &Materiel, cartes: &[Memoire], devine: usize
         };
         return Some((valeur, super::dire(&plan, parties, materiel)));
     }
-    let trouve = conversation::choisir(materiel, |gardee| essayer(parties, materiel, cartes, devine, gardee))?;
+    let trouve = conversation::choisir(|gardee| essayer(parties, materiel, cartes, devine, gardee))?;
     let valeur = Valeur {
         conversation_en_vive: trouve.conversation.en_vive,
         manque: trouve.manque,
@@ -263,7 +263,7 @@ fn essayer(
 
 fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) -> Placement {
     let mut args = lecture_a_la_demande(parties);
-    args.extend(trouve.conversation.arguments());
+    args.extend(trouve.conversation.argument());
     // La sortie compte comme une couche de plus, sur la dernière carte, avec les couches qui devinent les jetons
     // suivants (laissées de côté par le moteur).
     let mut split = trouve.comptes.clone();
@@ -292,7 +292,7 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
     }
     let reste = vive(materiel, reserve) - trouve.hote;
     args.extend(cache_conversations(reste));
-    dit.push_str(&trouve.conversation.dite());
+    dit.push_str(trouve.conversation.dite());
     if materiel.projecteur > 0.0 {
         dit.push_str(if trouve.vu {
             ", projecteur sur la première carte"

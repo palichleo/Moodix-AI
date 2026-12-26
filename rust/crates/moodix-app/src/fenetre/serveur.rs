@@ -222,7 +222,8 @@ fn suivre(handle: &AppHandle) {
 }
 
 /// Le serveur s'est arrêté sans qu'on le lui demande : la vue de la panne le dit, avec la fin de son journal, et
-/// attend « Relancer ». Relancé, la page le reprend. Faux si la fenêtre se ferme entre-temps.
+/// attend « Relancer », ou qu'il revienne de lui-même (une mise à jour qui a tardé). Relancé, la page le reprend. Faux si
+/// la fenêtre se ferme entre-temps.
 fn panne(handle: &AppHandle) -> bool {
     let etat = etat(handle);
     let mut raison = String::new();
@@ -230,19 +231,29 @@ fn panne(handle: &AppHandle) -> bool {
         let (relance, demandee): (Sender<()>, Receiver<()>) = channel();
         *etat.relance.lock().unwrap_or_else(PoisonError::into_inner) = Some(relance);
         montrer_panne(handle, &raison);
+        let avant = etat.port();
         // Attendue sans fin : la fenêtre qui se ferme coupe tout (le programme finit).
-        while demandee.recv_timeout(Duration::from_millis(500)).is_err() {
+        let revenu = loop {
+            if demandee.recv_timeout(Duration::from_millis(500)).is_ok() {
+                break None;
+            }
             if etat.quitte.load(Ordering::SeqCst) {
                 return false;
             }
-        }
-        let avant = etat.port();
-        let relance = lancer_et_attendre(&etat.cible(), None, true, ATTENTE_SERVEUR, &|| {
-            etat.quitte.load(Ordering::SeqCst)
-        });
+            if let Some(bref) = lanceur::revenu(&etat.cible.donnees) {
+                break Some(bref);
+            }
+        };
+        let relance = match revenu {
+            Some(bref) => Ok((bref, None)),
+            None => lancer_et_attendre(&etat.cible(), None, true, ATTENTE_SERVEUR, &|| {
+                etat.quitte.load(Ordering::SeqCst)
+            })
+            .map(|(bref, enfant)| (bref, Some(enfant))),
+        };
         match relance {
             Ok((bref, enfant)) => {
-                adopter(handle, &bref, Some(enfant));
+                adopter(handle, &bref, enfant);
                 if let Some(vue) = handle.get_webview("panne") {
                     let _ = vue.close();
                 }

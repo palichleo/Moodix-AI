@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::Refus;
 use super::super::archive::{Archive, Relation, nommee};
+use super::super::bords::Bords;
 use super::super::redaction::Redaction;
 use super::super::xml::{Balise, Evenement};
 use super::Recit;
@@ -63,7 +64,7 @@ fn paires(archive: &mut Archive, reglages: &str) -> Result<bool, Refus> {
 }
 
 impl Recit {
-    /// Met dans le texte ceux que Word montre. Un même texte ne se redit pas, et un numéro de page seul ne se dit pas.
+    /// Met dans le texte ceux que Word montre (`bords` dit ce qui ne se redit pas).
     pub(super) fn mettre_les_bords(
         &mut self,
         archive: &mut Archive,
@@ -73,8 +74,8 @@ impl Recit {
         let sections = std::mem::take(&mut self.sections);
         let mut bords = sections.iter().flat_map(|(_, section)| &section.bords);
         let paires = bords.any(|bord| bord.pages == "even") && paires(archive, &nommee(relations, "settings"))?;
-        let (mut parties, mut dits) = (HashSet::new(), HashSet::new());
-        let (mut ajouts, mut debut) = (Vec::new(), 0);
+        let mut parties = HashSet::new();
+        let (mut ajouts, mut debut) = (Bords::default(), 0);
         for (fin, section) in &sections {
             for pied in [false, true] {
                 for bord in section.bords.iter().filter(|bord| bord.pied == pied) {
@@ -97,14 +98,11 @@ impl Recit {
                     self.lire(&mut lecteur, &mut sienne)?;
                     let texte = sienne.en_une_ligne();
                     lecteur.garder(2 * texte.len())?;
-                    if texte.contains(char::is_alphabetic) && dits.insert((pied, texte.clone())) {
-                        let (place, nom) = if pied { (*fin, "Footer") } else { (debut, "Header") };
-                        ajouts.push((place, format!("[{nom}] {texte}")));
-                    }
+                    ajouts.mettre(if pied { *fin } else { debut }, pied, &texte);
                 }
             }
             debut = *fin;
         }
-        redaction.inserer(&ajouts)
+        ajouts.poser(redaction)
     }
 }

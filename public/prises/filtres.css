@@ -1,0 +1,71 @@
+/* Les lignes d'un filtre et les conversations d'un projet : la colonne des Archives, et le panneau PROJETS des Prises du Studio
+   (projets.mjs). */
+:is(.library-view.neuf, .filtre-projets) {
+  .library-find { display: flex; align-items: center; gap: 10px; height: 34px; flex: none; padding: 0 10px; color: var(--gris-2); }
+  .library-find:focus-within { box-shadow: inset 0 -1px var(--bord-champ-ecrit); color: var(--ivoire); }
+  .library-find-words { flex: 1; min-width: 0; height: 100%; color: var(--ivoire); }
+  .library-section-title { padding: 0 10px 6px; font-size: var(--t-petit); color: var(--gris-1); }
+  .library-choices { display: flex; flex-direction: column; }
+  .library-choice {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 32px;
+    flex: none;
+    width: 100%;
+    padding: 0 10px;
+    color: var(--gris-1);
+  }
+  .library-choice:hover { color: var(--ivoire); background: var(--survol); }
+  .library-choice[aria-checked='true'] { color: var(--ivoire); background: var(--choisi); }
+  .library-choice[aria-checked='mixed'] { color: var(--ivoire); background: var(--survol); }
+  .library-choice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .library-choice-count { margin-left: auto; font: 400 var(--t-mono) var(--mono); color: var(--gris-2); }
+  .library-cover {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: var(--r-petit);
+    background: var(--cover, none) center / cover, rgba(238, 232, 222, 0.08);
+  }
+
+  /* Les conversations d'un projet choisi */
+  .library-talks { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--d-petit) var(--arrive); }
+  .library-talks.is-open { grid-template-rows: 1fr; }
+  .library-talks-lines { min-height: 0; overflow: hidden; }
+  .library-talks .library-choice { padding-left: 39px; font-size: var(--t-petit); }
+  .library-talks-more { display: flex; gap: 3px; width: 100%; padding: 8px 39px; }
+  .library-talks-more i { width: 3px; height: 3px; border-radius: 50%; background: var(--gris-2); }
+  .library-talks-more:hover { background: var(--survol); }
+  .library-talks-window {
+    position: fixed;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 300px;
+    max-height: min(60vh, 420px);
+    padding: 10px;
+    background: var(--panneau);
+    border: 1px solid var(--bord);
+    border-radius: var(--r-bloc);
+    box-shadow: var(--ombre);
+  }
+  .library-talks-list { min-height: 0; overflow: auto; scrollbar-width: none; }
+  .library-talks-window .library-choice-date { margin-left: auto; font-size: var(--t-petit); color: var(--gris-2); }
+  .library-talks-window .library-choice-date + .library-choice-count { margin-left: 0; }
+  .library-talks-none { padding: 6px 10px; color: var(--gris-2); }
+}
+
+.filtre-projets.panneau {
+  width: 264px;
+  max-height: min(70vh, 520px);
+  padding: 12px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+/* Le filtre montre autre chose que le projet où l'on est. */
+.montage-projets { position: relative; }
+.montage-projets.is-active { color: var(--ivoire); }
+.montage-projets.is-active::after { content: ''; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; background: var(--ivoire); }

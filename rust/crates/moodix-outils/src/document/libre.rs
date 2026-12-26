@@ -1,6 +1,8 @@
-//! Les documents de LibreOffice (`.odt`, `.ods`, `.odp`) : un même langage pour les trois, dans une seule partie.
+//! Les documents de LibreOffice (`.odt`, `.ods`, `.odp`) : un même langage pour les trois, le texte dans une partie,
+//! les styles de page et leurs en-têtes dans une autre (`pages`).
 
 mod classeur;
+mod pages;
 mod recit;
 
 use super::archive::Archive;
@@ -41,13 +43,15 @@ pub(super) fn lire(archive: &mut Archive, genre: Genre) -> Result<String, Refus>
     if est_protege(archive)? {
         return Err(Refus::Protege(super::ancien::PROTEGE.into()));
     }
+    let mut recit = Recit::default();
+    pages::lire(archive, &mut recit)?;
     let mut lecteur = archive.xml_exige(CONTENU)?;
     if genre == Genre::Classeur {
-        return classeur::lire(&mut lecteur);
+        return classeur::lire(&mut lecteur, recit);
     }
-    let mut recit = Recit::default();
     let mut redaction = Redaction::default();
     recit.lire(&mut lecteur, &mut redaction)?;
+    recit.mettre_les_bords(genre, &mut redaction)?;
     let mut avis = recit.avis();
     if genre == Genre::Presentation {
         avis.insert(0, format!("Presentation, slides: {}", recit.diapositives));

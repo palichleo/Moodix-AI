@@ -798,7 +798,8 @@ async fn rien_ne_part_chez_un_service_choisi_en_route() {
 }
 
 /// « Régénérer » et « Modifier » retirent de la conversation l'échange qu'ils reprennent. La lecture que cet échange avait lancée
-/// n'a plus de bloc, donc plus de bouton : elle s'arrête aussitôt, au milieu d'un fichier ou en pause, sans rappeler personne.
+/// n'a plus de bloc, donc plus de bouton : elle s'arrête aussitôt, au milieu d'un fichier ou en pause, sans rappeler personne, et
+/// rien d'elle ne reste.
 #[tokio::test(flavor = "multi_thread")]
 async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
     let cas = ["une page l'enregistre", "en pause", "modifier", "regenerer"].into_iter();
@@ -814,7 +815,8 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
         let demandes = usize::from(places.min(2));
         banc.demandees(demandes).await;
         let garder = async |messages: &[Value]| {
-            let gardee = json!({ "id": UNE, "messages": messages, "incomplete": false });
+            let revision = demander(&banc.lance, &format!("GET /api/history/{UNE}"), None).await.1["revision"].clone();
+            let gardee = json!({ "id": UNE, "messages": messages, "incomplete": false, "revision": revision });
             let (statut, rendu) = banc.poster("/api/history/save", gardee).await;
             assert_eq!(statut, 200, "{rendu}");
         };
@@ -855,7 +857,7 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
         } else {
             garder(&avant).await;
         }
-        assert_eq!(banc.vue().await["etat"], "arretee", "{cas}");
+        assert_eq!(banc.vue().await["etat"], Value::Null, "{cas}");
         attendre_que("le fichier en cours lâché", async || {
             let tenus = banc.lance.etat.file.en_cours();
             let lit = tenus.iter().any(|(genre, _)| *genre == Genre::LectureFichiers);
@@ -876,7 +878,9 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
             reponses,
             "personne n'est rappelé"
         );
-        assert_eq!(banc.geste("reprendre").await["etat"], "arretee");
+        // Rien à reprendre.
+        let route = format!("/api/lectures/{UNE}/1/reprendre");
+        assert_eq!(banc.poster(&route, json!({})).await.0, 404);
         banc.fermer().await;
     }
 }

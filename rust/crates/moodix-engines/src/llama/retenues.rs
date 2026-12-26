@@ -24,6 +24,9 @@ struct Reponse {
     mesure: Option<Mesure>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     ouvert: bool,
+    /// Il refuse ce modèle avec un contexte en 8 bits.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    seize: bool,
 }
 
 /// Des sondes qui se souviennent.
@@ -48,7 +51,7 @@ fn cle_mesure(demande: &AMesurer<'_>) -> Option<String> {
         fichier(demande.moteur)?,
         fichier(Path::new(demande.modele))?,
         json!(demande.contexte),
-        json!(demande.genre.nom()),
+        json!(if demande.seize { "f16" } else { "q8_0" }),
         json!(demande.remplacement),
         json!(demande.cartes),
     ];
@@ -99,14 +102,10 @@ impl Sondes for Retenues {
 
     fn couches_sur_la_carte<'a>(
         &'a self,
-        moteur: &'a Path,
-        modele: &'a str,
-        contexte: u32,
-        remplacement: &'a str,
+        demande: &'a AMesurer<'a>,
         variables: &'a Variables,
     ) -> BoxFuture<'a, Option<i64>> {
-        self.sondes
-            .couches_sur_la_carte(moteur, modele, contexte, remplacement, variables)
+        self.sondes.couches_sur_la_carte(demande, variables)
     }
 
     fn mesure<'a>(&'a self, demande: &'a AMesurer<'a>, variables: &'a Variables) -> BoxFuture<'a, Option<Mesure>> {
@@ -126,9 +125,56 @@ impl Sondes for Retenues {
         cle_mesure(demande).and_then(|cle| self.dites.lire(&cle).mesure)
     }
 
+    fn refuse_les_8_bits(&self, moteur: &Path, modele: &Path) -> bool {
+        cle_ouvert(moteur, modele).is_some_and(|cle| self.dites.lire(&cle).seize)
+    }
+
+    fn retenir_le_refus(&self, moteur: &Path, modele: &Path) {
+        if let Some(cle) = cle_ouvert(moteur, modele) {
+            self.dites.changer(&cle, |reponse| reponse.seize = true);
+        }
+    }
+
     fn oublier(&self, moteur: &Path, modele: &Path) {
         if let Some(cle) = cle_ouvert(moteur, modele) {
             self.dites.changer(&cle, |reponse| reponse.ouvert = false);
         }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Ce que les versions d'avant ont compté en 8 bits sert encore ; ce qu'elles ont compté en 16 n'est jamais pris pour.
+    #[test]
+    fn les_comptes_deja_gardes_se_relisent() {
+        let dossier = tempfile::tempdir().unwrap();
+        let (moteur, modele) = (dossier.path().join("llama-server"), dossier.path().join("m.gguf"));
+        std::fs::write(&moteur, b"m").unwrap();
+        std::fs::write(&modele, b"GGUF").unwrap();
+        let (deux, chemin) = ([fichier(&moteur), fichier(&modele)], modele.to_string_lossy());
+        let compte = |poids: u32| json!({ "vu": 1, "mesure": { "poids": poids, "contexte": 2, "calcul": 1 } });
+        let gardes: serde_json::Map<String, Value> = [("f16", 16), ("q8_0", 8)]
+            .into_iter()
+            .map(|(genre, poids)| (json!([deux[0], deux[1], 8192, genre, "", 1]).to_string(), compte(poids)))
+            .collect();
+        let garde = dossier.path().join("moteur-reponses.json");
+        std::fs::write(&garde, Value::from(gardes).to_string()).unwrap();
+        let retenues = Retenues::new(Arc::new(super::super::choix::Systeme), Some(garde));
+        for (seize, poids) in [(false, 8.0), (true, 16.0)] {
+            let demande = AMesurer {
+                moteur: &moteur,
+                modele: &chemin,
+                contexte: 8192,
+                places: 1,
+                seize,
+                remplacement: "",
+                table: false,
+                cartes: 1,
+            };
+            assert_eq!(retenues.mesure_connue(&demande).map(|mesure| mesure.poids), Some(poids));
+        }
+        assert!(!retenues.refuse_les_8_bits(&moteur, &modele));
     }
 }

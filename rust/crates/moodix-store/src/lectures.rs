@@ -8,6 +8,7 @@ use moodix_core::{Code, Probleme};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::effacement::{Quoi, Reste};
 use crate::{Sql, arrivees, instants};
 
 /// Le dossier des tableaux, dans celui de la conversation.
@@ -281,28 +282,32 @@ fn commencee(message: &Value) -> Option<u32> {
 }
 
 /// La conversation s'enregistre sans des messages d'avant (« Régénérer », « Modifier ») : une lecture dont l'appel part avec eux
-/// n'a plus de bloc à l'écran, et s'arrête. La conversation ne la connaît plus : rien ne lui en est dit.
+/// n'a plus de bloc à l'écran, et part aussi ; le serveur l'arrête (`routes::lectures`). Ses tableaux, à effacer.
 pub(crate) fn suivre_la_conversation(
     connexion: &Connection,
     conversation: &str,
     avant: &[Value],
     apres: &[Value],
-) -> Result<(), Probleme> {
+) -> Result<Vec<Reste>, Probleme> {
     let restent: Vec<u32> = apres.iter().filter_map(commencee).collect();
-    for numero in avant
-        .iter()
-        .filter_map(commencee)
-        .filter(|numero| !restent.contains(numero))
-    {
+    let mut restes = Vec::new();
+    for numero in avant.iter().filter_map(commencee) {
+        if restent.contains(&numero) {
+            continue;
+        }
         connexion
             .execute(
-                "UPDATE lectures SET etat = 'arretee', raison = '' \
-                 WHERE conversation = ?1 AND numero = ?2 AND etat IN ('en-cours', 'pause')",
+                "DELETE FROM lectures WHERE conversation = ?1 AND numero = ?2",
                 params![conversation, numero],
             )
             .sql()?;
+        arrivees::oublier_l_avis(connexion, conversation, &numero.to_string(), "<moodix_reading ")?;
+        restes.extend([false, true].map(|a_ouvrir| Reste {
+            conversation: conversation.to_owned(),
+            quoi: Quoi::Fichier(format!("{DOSSIER}/{}", nom_du_tableau(numero, a_ouvrir))),
+        }));
     }
-    Ok(())
+    Ok(restes)
 }
 
 /// Celles qui avançaient sont en pause : au lancement, ou quand `conversation` part à la corbeille. Rien ne reprend sans un clic.
@@ -373,8 +378,11 @@ pub const DU_MODELE: Ecriture = Ecriture {
 /// part : son tableur tient le fichier tant qu'il est ouvert, et la fin de la lecture ne pourrait plus écrire l'autre.
 pub fn tableau(historique: &Path, conversation: &str, numero: u32, a_ouvrir: bool) -> Option<PathBuf> {
     let sien = crate::js::est_uuid(conversation).then(|| crate::conversations::dossier(historique, conversation))?;
-    let nom = if a_ouvrir { "-tableur" } else { "" };
-    Some(sien.join(DOSSIER).join(format!("{numero}{nom}.csv")))
+    Some(sien.join(DOSSIER).join(nom_du_tableau(numero, a_ouvrir)))
+}
+
+fn nom_du_tableau(numero: u32, a_ouvrir: bool) -> String {
+    format!("{numero}{}.csv", if a_ouvrir { "-tableur" } else { "" })
 }
 
 /// Une valeur telle qu'on l'écrit : un texte sans ses guillemets, rien pour ce que le fichier ne dit pas.

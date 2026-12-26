@@ -134,6 +134,13 @@ export function castOf(text, cast, members) {
     places = ids.filter(id => known.get(id).kind === 'place');
   return [...people, ...places].slice(0, CAST_LIMITS.perTake).map(id => known.get(id));
 }
+/**
+ * Qui une prise à créer contient (son `todo`). `dAilleurs(source)` : une prise d'un autre projet que celui où l'on est. La
+ * distribution d'un autre projet y a mis ses images : les noms de son texte sont ceux de là-bas, seuls ceux posés à la main
+ * sont d'ici.
+ */
+export const castDe = (todo, members, dAilleurs = () => false) =>
+  castOf((todo.cast?.given ?? []).some(dAilleurs) ? '' : todo.prompt, todo.cast, members);
 /** Ce qu'une prise garde de sa distribution, sans les listes vides : `null` quand il n'y a rien. */
 export function keptCast(cast) {
   const hand = [...new Set(cast?.hand ?? [])].slice(0, CAST_LIMITS.perTake),
@@ -192,9 +199,9 @@ export function castSentence(cast) {
  * contient (castOf) d'abord, puis ses sujets à elle, sans doublon, neuf au plus. `todo.cast.given` dit les images que la
  * distribution y a mises : celles qui n'y sont plus ont été retirées à la main (le × d'une case, ou de la piste), et
  * leur membre est retiré de la prise (`off`) ; celles d'un membre qui n'y est plus sont reprises. Le même objet quand
- * rien ne change.
+ * rien ne change. Celles que la distribution d'un autre projet a mises (`dAilleurs`) restent.
  */
-export function recastTodo(todo, members) {
+export function recastTodo(todo, members, dAilleurs = () => false) {
   if (!todo || !Array.isArray(members)) return todo;
   const subjects = todo.subjects ?? [],
     given = todo.cast?.given ?? [];
@@ -203,15 +210,16 @@ export function recastTodo(todo, members) {
   for (const picture of given)
     if (!subjects.some(item => sameTake(item, picture)))
       for (const member of members) if (sameTake(pictureOf(member), picture)) cast = castWithout(cast, member.id);
-  const own = subjects.filter(item => !given.some(picture => sameTake(item, picture))),
+  const etrangeres = given.filter(dAilleurs),
+    own = subjects.filter(item => !given.some(picture => sameTake(item, picture)) || etrangeres.some(picture => sameTake(item, picture))),
     pictures = [];
-  for (const member of castOf(todo.prompt, cast, members)) {
+  for (const member of castDe({ prompt: todo.prompt, cast: { ...cast, given } }, members, dAilleurs)) {
     const picture = pictureOf(member);
     if (picture && !pictures.some(item => sameTake(item, picture))) pictures.push(picture);
   }
   const placed = pictures.slice(0, CAST_LIMITS.perTake),
     next = [...placed, ...own.filter(item => !placed.some(picture => sameTake(item, picture)))].slice(0, CAST_LIMITS.perTake),
-    kept = placed.filter(picture => next.some(item => sameTake(item, picture))),
+    kept = [...etrangeres, ...placed].filter(picture => next.some(item => sameTake(item, picture))),
     whole = cast || kept.length ? { ...(cast ?? {}), ...(kept.length ? { given: kept } : {}) } : null;
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   if (same(next, todo.subjects ?? []) && same(whole, todo.cast ?? null)) return todo;
@@ -219,12 +227,12 @@ export function recastTodo(todo, members) {
   return { ...rest, ...(next.length ? { subjects: next } : {}), ...(whole ? { cast: whole } : {}) };
 }
 /** La bobine dont chaque prise à créer suit sa distribution (recastTodo) ; la même quand rien ne change. */
-export function recastMontage(montage, members) {
+export function recastMontage(montage, members, dAilleurs) {
   if (!montage || !Array.isArray(members)) return montage;
   let changed = false;
   const plans = montage.plans.map(plan => {
     if (!plan.todo || plan.source) return plan;
-    const todo = recastTodo(plan.todo, members);
+    const todo = recastTodo(plan.todo, members, dAilleurs);
     if (todo === plan.todo) return plan;
     changed = true;
     return { ...plan, todo };

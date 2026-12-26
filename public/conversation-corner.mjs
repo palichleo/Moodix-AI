@@ -9,11 +9,16 @@
 export const DONE_MS = 1000;
 
 const KIND_WORDS = { image: 'l’image', video: 'la vidéo', audio: 'le son', object: 'l’objet' };
+/** « 186 », « 186 (Le renard) » ; rien sans numéro. */
+const numero = looked => (Number.isInteger(looked.take) ? ' ' + looked.take + (looked.projet ? ' (' + looked.projet + ')' : '') : '');
+/** Le numéro qui la nomme ici, dans un message : une prise d'un autre projet n'en a pas, le sien y désignerait une autre. */
+export const numeroIci = looked => (looked && !looked.projet && Number.isInteger(looked.take) ? looked.take : null);
 
 /**
  * What the user looks at, for the text of the input (« Et l’image 183 ? ») and the context of a message: the last
  * media clicked (a take of the Prises, of the bobine, of the screen, of the Archives), or a take to create of the
- * bobine set in the panel (« Et la suite de la 86 ? »). `looked`: { media, take, suite, after, first, todo } or null.
+ * bobine set in the panel (« Et la suite de la 86 ? »). `looked`: { media, take, suite, after, first, todo } or null ;
+ * `projet` : le nom du sien quand la prise n'est pas du projet où l'on est.
  * `view`: the page (studio, library…).
  */
 export function lookedWords(looked, view = 'studio') {
@@ -25,7 +30,7 @@ export function lookedWords(looked, view = 'studio') {
     return 'Et la prise à créer ?';
   }
   const words = KIND_WORDS[looked.media] ?? 'la prise';
-  return Number.isInteger(looked.take) ? `Et ${words} ${looked.take} ?` : `Et ${words} ?`;
+  return `Et ${words}${numero(looked)} ?`;
 }
 
 /**
@@ -50,7 +55,7 @@ export function lookedBubble(looked, now) {
     ? looked.media === 'audio'
       ? 'le son à créer'
       : 'la prise à créer'
-    : (KIND_WORDS[looked.media] ?? 'la prise') + (Number.isInteger(looked.take) ? ' ' + looked.take : '');
+    : (KIND_WORDS[looked.media] ?? 'la prise') + numero(looked);
   return (now ? 'Vous regardez ' : 'Vous regardiez ') + what;
 }
 
@@ -66,7 +71,7 @@ export function sameLook(a, b) {
  * at last once it is no longer on the screen, when it is another. Each { take, media } or null.
  */
 export function lookedSent(looked, now, studioScreen = null) {
-  const take = Number.isInteger(looked?.take) ? { take: looked.take, media: looked.media } : null,
+  const take = numeroIci(looked) !== null ? { take: looked.take, media: looked.media } : null,
     screen = (now ? take : null) ?? studioScreen ?? null;
   return { screen, before: !now && take && take.take !== screen?.take ? take : null };
 }

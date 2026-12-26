@@ -65,6 +65,22 @@ export function setupFiltersFold({ panel, button, storage = globalThis.localStor
   };
 }
 
+/** Les conversations des prises lues, la plus récente d'abord (elles le sont) : de chacune, sa dernière prise et son projet ; par projet. */
+export function conversationsDe(runs) {
+  const talks = new Map(),
+    talksIn = new Map();
+  for (const record of runs) {
+    const id = record.conversationId,
+      project = record.projectId || 'inbox';
+    if (!id || talks.has(id)) continue;
+    talks.set(id, { project, record });
+    if (talksIn.has(project)) talksIn.get(project).push(id);
+    else talksIn.set(project, [id]);
+  }
+  return { talks, talksIn };
+}
+
+/** `a.sections` : celles à dessiner seules (les Prises du Studio n'ont que PROJETS), sans ce qui est au-dessus d'elles. */
 export function setupFiltres(a) {
   // (0.6.625) ------------------------------------------------------------- the panel of filters
   // At the left of the Archives, always there (maquette « Deux projets choisis »): « FILTRES », « Tout remettre » once
@@ -76,12 +92,12 @@ export function setupFiltres(a) {
   // the last one lit stays lit (a sheet is never emptied by them).
   const lists = {},
     choices = new Map(),
-    reset = a.$('library-reset');
-  for (const { id, title } of PANEL) {
+    reset = a.sections ? null : a.$('library-reset');
+  for (const { id, title } of a.sections ?? PANEL) {
     const box = a.node('div', 'library-section'),
       head = a.node('h3', 'library-section-title', title),
       list = a.node('div', id === 'formats' ? 'library-chips' : 'library-choices');
-    head.id = 'library-section-' + id;
+    head.id = (a.sections ? 'prises-section-' : 'library-section-') + id;
     box.dataset.section = id;
     box.setAttribute('role', 'group');
     box.setAttribute('aria-labelledby', head.id);
@@ -188,10 +204,10 @@ export function setupFiltres(a) {
   /** Whether a filter is on: a section not at « Tout », or words searched. */
   const active = () => SECTION_IDS.some(id => a.filter[id]) || Boolean(a.search.value.trim());
   // (Léo le 20/12) The column folds by the button at the right of « FILTRES »: folded at first.
-  a.filtersFold = setupFiltersFold({ panel: a.$('library-filters'), button: a.$('library-filters-fold'), storage: a.storage, active });
+  a.filtersFold = reset ? setupFiltersFold({ panel: a.$('library-filters'), button: a.$('library-filters-fold'), storage: a.storage, active }) : null;
   // « Tout remettre »: every section « Tout », (0.6.830) the three lines of AVIS lit, no search; the focus on the
   // search (the button goes).
-  reset.onclick = () => {
+  if (reset) reset.onclick = () => {
     for (const id of SECTION_IDS) a.filter[id] = null;
     dropTalks();
     a.search.value = '';
@@ -362,19 +378,18 @@ export function setupFiltres(a) {
   }
   /** Words without their accents nor their capitals: « foret » finds « Forêt brumeuse ». */
   const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const all = section => {
+    const kept = choiceOf(section, 'all');
+    markChoice(kept, !a.filter[section]);
+    return kept.button;
+  };
+  const line = (section, value, options, count) => {
+    const kept = choiceOf(section, value, options);
+    markChoice(kept, a.filter[section]?.has(value) ?? false, count);
+    return kept;
+  };
   /** The panel as the filters and the takes are now: what is chosen, the numbers. */
   function paintPanel(counts, order) {
-    a.seenCounts = counts;
-    const all = section => {
-      const kept = choiceOf(section, 'all');
-      markChoice(kept, !a.filter[section]);
-      return kept.button;
-    };
-    const line = (section, value, options, count) => {
-      const kept = choiceOf(section, value, options);
-      markChoice(kept, a.filter[section]?.has(value) ?? false, count);
-      return kept;
-    };
     const named = list => list.map(item => line(item.section, item.id, item, item.count).button);
     put(lists.kinds, [
       all('kinds'),
@@ -410,8 +425,16 @@ export function setupFiltres(a) {
         return kept.button;
       }),
     ]);
-    // (21/12) PROJETS: « Tout », then each project in the order of the line above the sheet, its picture and its number;
-    // under a project chosen, the start of its conversations, then « … » for the others (0.6.870).
+    paintProjects(counts, order);
+    reset.hidden = !active();
+    a.filtersFold?.paint();
+  }
+  /**
+   * (21/12) PROJETS: « Tout », then each project in the order of the line above the sheet, its picture and its number;
+   * under a project chosen, the start of its conversations, then « … » for the others (0.6.870).
+   */
+  function paintProjects(counts, order) {
+    a.seenCounts = counts;
     put(lists.projects, [
       all('projects'),
       ...order.flatMap(({ id, cover }) => {
@@ -431,8 +454,6 @@ export function setupFiltres(a) {
       }),
     ]);
     paintTalks();
-    reset.hidden = !active();
-    a.filtersFold?.paint();
   }
   /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
   const summary = () => ({ project: a.filter.projects?.size === 1 ? [...a.filter.projects][0] : 'all' });
@@ -461,5 +482,5 @@ export function setupFiltres(a) {
     clearTimeout(unlit);
     unlit = setTimeout(() => line.classList.remove('is-signale'), 1800);
   }
-  Object.assign(a, { paintPanel, paintTotal, summary, projectOrder, dropTalks, signalProject });
+  Object.assign(a, { paintPanel, paintProjects, paintTotal, summary, projectOrder, dropTalks, signalProject });
 }

@@ -786,9 +786,15 @@ fn envoyer_emplacements(etat: &Etat) {
     let ancien = garde(&etat.ancien).clone();
     let mut choix = etat.options.choix(e.clone(), creation);
     choix.dictee = etat.dictee.load(Ordering::Relaxed);
-    let programme = crate::source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
-        .and_then(|s| crate::source::manifeste(&s).ok())
-        .map_or(crate::parcours::POIDS_PROGRAMME, |m| m.taille());
+    let manifeste = crate::source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
+        .and_then(|s| crate::source::manifeste(&s).ok());
+    // Une première installation au chemin trop long : dit tout de suite, avant « Installer ».
+    let profond = Disposition::depuis_dossier(&e.programme)
+        .installation()
+        .is_none()
+        .then(|| crate::chemins_longs::trop_profond(&e, creation, manifeste.as_ref()))
+        .flatten();
+    let programme = manifeste.map_or(crate::parcours::POIDS_PROGRAMME, |m| m.taille());
     let disques = crate::parcours::place(&choix, programme, ancien.as_ref().map_or(0, |(_, octets)| *octets));
     let besoin: u64 = disques.iter().map(|d| d.1).sum();
     // Le disque montré : celui qui manque de place, sinon celui des données.
@@ -809,6 +815,8 @@ fn envoyer_emplacements(etat: &Etat) {
         "besoin": taille_en_mots(besoin),
         "dictee": taille_en_mots(crate::parcours::POIDS_DICTEE),
         "refuse": refuse,
+        "profond": profond,
+        "tropProfond": profond.as_ref().map(|_| Probleme::new(moodix_core::Code::InstallationCheminTropLong).texte()),
         "disque": montre.map(|(disque, besoin_ici, libre, total)| json!({
             "nom": disque,
             "libre": taille_en_mots(libre),

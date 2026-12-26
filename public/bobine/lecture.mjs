@@ -178,11 +178,10 @@ export function setupLecture(b) {
     // (0.6.600) The bobine and the take under the head, its number; the bobine alone over a take to create or a hole.
     // (0.6.926, maquette « les boutons d'une prise ») As the number of a take on the screen of the Studio: the pictogram
     // of the bobine, the number, no word (« Bobine · Prise 65 » before).
-    const number = at && !todo ? b.outputOf(at.plan.source)?.take : null,
-      tagged = Number.isInteger(number) ? String(number) : '';
+    const tagged = at && !todo ? b.takeLabel(at.plan.source) : '';
     if (b.media.tag && b.media.tag.dataset.said !== tagged) {
       b.media.tag.dataset.said = tagged;
-      b.media.tag.replaceChildren(icone('film', 'petite'), b.node('span', '', tagged ? 'Prise ' + tagged : b.montage.name));
+      b.media.tag.replaceChildren(icone('film', 'petite'), b.node('span', '', tagged || b.montage.name));
     }
     b.sayActs(at);
     b.live.line?.cuts(cutsOf(), b.total());

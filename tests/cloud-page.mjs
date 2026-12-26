@@ -52,7 +52,7 @@ test('la fenêtre d’une création CLOUD : prix, compte, accord au clic seuleme
   let reponse;
   const fin = accepterLePrix(demande(), new AbortController().signal).then(accepte => (reponse = accepte));
   assert.equal(fenetre.ouverte, true);
-  assert.equal($('tool-title').textContent, 'Création CLOUD · Confirmer ?');
+  assert.equal($('tool-title').textContent, 'Création en ligne · Confirmer ?');
   assert.equal($('tool-name').textContent, 'Seedance 2.0 Mini · CLOUD · OpenRouter · ≈ 0,38 $ les 5 s');
   for (const dit of ['A red fox runs through snow.', 'Durée : 5 s', 'Prix : ≈ 0,38 $ les 5 s, payé par votre compte OpenRouter', 'elle sera payée', 'la proposition est de 15 s'])
     assert.ok($('tool-arguments').textContent.includes(dit), dit);

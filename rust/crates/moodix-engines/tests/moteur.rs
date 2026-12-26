@@ -14,7 +14,7 @@ mod places;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -31,8 +31,10 @@ use moodix_engines::reglages::ConfigLlm;
 use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
-use moodix_models::reglages::{Conversation, Mtp};
+use moodix_models::reglages::Mtp;
+use moodix_models::visual_cpp::{Poste, VisualCpp};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Un essai : une fonction qui rend son futur.
 type Futur = fn() -> BoxFuture<'static, ()>;
@@ -53,6 +55,9 @@ fn main() -> ExitCode {
             deux_arrets_puis_un_demarrage().boxed()
         }),
         ("pas_llama_server", || pas_llama_server().boxed()),
+        ("visual_c_manquant_est_pose_puis_le_modele_s_ouvre", || {
+            visual_c_manquant_est_pose_puis_le_modele_s_ouvre().boxed()
+        }),
         ("plantage_en_pleine_reponse", || plantage_en_pleine_reponse().boxed()),
         ("arret_sans_attendre_la_reponse", || {
             arret_sans_attendre_la_reponse().boxed()
@@ -196,6 +201,12 @@ fn main() -> ExitCode {
         ("dense_entier_d_apres_le_compte_de_son_moteur", || {
             dense_entier_d_apres_le_compte_de_son_moteur().boxed()
         }),
+        ("tout_modele_a_son_contexte_en_8_bits", || {
+            tout_modele_a_son_contexte_en_8_bits().boxed()
+        }),
+        ("un_moteur_qui_refuse_les_8_bits_ouvre_quand_meme", || {
+            un_moteur_qui_refuse_les_8_bits_ouvre_quand_meme().boxed()
+        }),
         ("arret_entre_deux_relances", || arret_entre_deux_relances().boxed()),
         ("des_couches_choisies_a_la_main_ne_sont_pas_relancees", || {
             des_couches_choisies_a_la_main_ne_sont_pas_relancees().boxed()
@@ -275,6 +286,7 @@ impl Lieu {
             threads_batch: None,
             cache_des_prompts: true,
             chat: true,
+            seize: false,
             options: moodix_models::reglages::Options::default(),
         }
     }
@@ -340,6 +352,7 @@ impl Lieu {
             reprise: Some(self.dossier.join("gardee")),
             places_vides: None,
             mtp_essaye: self.mtp_essaye,
+            visual_cpp: VisualCpp::du_systeme(),
         })
     }
 }
@@ -420,8 +433,8 @@ async fn lancement_arguments_et_arret() {
     assert_eq!(
         args.join(" "),
         format!(
-            "-m {} --host 127.0.0.1 --port {port} --api-key {cle} --ctx-size 8192 --n-gpu-layers 0 --parallel 1 \
-             --jinja --reasoning-format deepseek --offline --no-mmproj-offload",
+            "-m {} --host 127.0.0.1 --port {port} --api-key {cle} {HUIT_BITS} --ctx-size 8192 --n-gpu-layers 0 \
+             --parallel 1 --jinja --reasoning-format deepseek --offline --no-mmproj-offload",
             lieu.modele.display()
         )
     );
@@ -555,6 +568,87 @@ async fn pas_llama_server() {
     assert_eq!(moteur.erreur(), refus.texte());
     assert!(!moteur.tourne());
     assert!(lieu.lancements().is_empty());
+}
+
+/// Un faux Windows sans Visual C++ : l'utilisateur accepte sa demande, ou la refuse.
+struct FauxWindows {
+    pose: Arc<AtomicBool>,
+    accepte: bool,
+}
+
+impl Poste for FauxWindows {
+    fn manque(&self) -> bool {
+        !self.pose.load(Ordering::SeqCst)
+    }
+
+    fn signataire(&self, _fichier: &Path) -> BoxFuture<'static, Option<String>> {
+        async { Some("Microsoft Corporation".to_string()) }.boxed()
+    }
+
+    fn poser(&self, _fichier: &Path) -> BoxFuture<'static, Option<i32>> {
+        let (pose, accepte) = (self.pose.clone(), self.accepte);
+        async move {
+            pose.store(accepte, Ordering::SeqCst);
+            Some(if accepte { 0 } else { 1602 })
+        }
+        .boxed()
+    }
+}
+
+/// Le faux serveur de Microsoft : un faux fichier pour toute demande.
+async fn faux_microsoft() -> String {
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let adresse = format!("http://{}/vc_redist.x64.exe", ecoute.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let mut tampon = [0u8; 4096];
+            let _ = flux.read(&mut tampon).await;
+            let _ = flux
+                .write_all(b"HTTP/1.1 200 X\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfaux")
+                .await;
+        }
+    });
+    adresse
+}
+
+/// Visual C++ retiré d'un Moodix installé : au premier modèle ouvert, il est demandé à Windows, puis le modèle s'ouvre.
+/// Refusé, rien n'est lancé et c'est dit.
+async fn visual_c_manquant_est_pose_puis_le_modele_s_ouvre() {
+    for accepte in [false, true] {
+        let lieu = Lieu::new(
+            if accepte {
+                "visual-cpp-pose"
+            } else {
+                "visual-cpp-refuse"
+            },
+            json!({}),
+        );
+        let pose = Arc::new(AtomicBool::new(false));
+        let windows = FauxWindows {
+            pose: pose.clone(),
+            accepte,
+        };
+        let visual_cpp = VisualCpp::new(faux_microsoft().await, lieu.dossier.join("attente"), Arc::new(windows));
+        let moteur = Moteur::new(Options {
+            visual_cpp,
+            ..systeme()
+        });
+        let ouvert = moteur.demarrer(lieu.lancement()).await;
+        assert_eq!(pose.load(Ordering::SeqCst), accepte);
+        if accepte {
+            ouvert.unwrap();
+            pret(&moteur).await;
+            moteur.arreter().await;
+        } else {
+            let refus = ouvert.unwrap_err().texte();
+            assert_eq!(
+                refus,
+                "Visual C++ n’a pas pu être installé. Acceptez la demande de Windows, puis réessayez."
+            );
+            assert_eq!(moteur.erreur(), refus);
+            assert!(lieu.lancements().is_empty());
+        }
+    }
 }
 
 /// Une réponse en flux demandée au faux : ce qui est reçu avant la fin, et comment elle finit.
@@ -990,7 +1084,7 @@ async fn les_mots_devines_essayes_d_eux_memes() {
     let regle = |avec: f64| {
         json!({
             "aide": aide,
-            "mesure": { "f16": ["CUDA0 7000 3500 300"], "q8_0": ["CUDA0 7000 1860 300"] },
+            "mesure": { "q8_0": ["CUDA0 7000 1860 300"] },
             "lignes": reponses(100.0),
             "lignesMtp": reponses(avec),
         })
@@ -999,7 +1093,7 @@ async fn les_mots_devines_essayes_d_eux_memes() {
     refus["refuseMtp"] = json!(true);
     // Tel que Moodix est livré : jamais essayé, même quand il ferait gagner.
     let mut trop_gros = regle(120.0);
-    trop_gros["mesure"] = json!({ "f16": ["CUDA0 27000 3500 300"], "q8_0": ["CUDA0 27000 1860 300"] });
+    trop_gros["mesure"] = json!({ "q8_0": ["CUDA0 27000 1860 300"] });
     // Six cas, chacun dans son lieu : ensemble, leurs quarante lancements ne font plus la queue.
     let cas = [
         ("mtp-livre", regle(120.0), [false; 6]),
@@ -1072,7 +1166,7 @@ fn lieu_dflash(nom: &str, avec: f64, couches: u32, plus: &Value) -> Lieu {
     };
     let mut reglage = json!({
         "aide": faux::AIDE_DFLASH,
-        "mesure": { "f16": ["CUDA0 7000 3500 300"], "q8_0": ["CUDA0 7000 1860 300"] },
+        "mesure": { "q8_0": ["CUDA0 7000 1860 300"] },
         "lignes": reponses(100.0),
         "lignesMtp": reponses(avec),
     });
@@ -1294,7 +1388,6 @@ async fn le_fichier_dflash_quand_il_est_choisi() {
 /// le modèle.
 async fn le_fichier_dflash_sur_deux_cartes() {
     let mesure = json!({ "mesure": {
-        "f16": ["CUDA0 7000 750 300", "CUDA1 7000 750 300"],
         "q8_0": ["CUDA0 7000 400 300", "CUDA1 7000 400 300"],
     } });
     for (couches, pris) in [(2, true), (80, false)] {
@@ -1956,7 +2049,7 @@ async fn dictee_ses_fils_et_son_cache() {
     let lance = &lieu.lancements()[0];
     let args: Vec<String> = serde_json::from_value(lance["args"].clone()).unwrap();
     assert_eq!(
-        args[14..].join(" "),
+        args[18..].join(" "),
         "--jinja --reasoning-format deepseek --offline --threads 8 --threads-batch 14 --no-mmproj-offload"
     );
     assert_eq!(lance["env"]["LLAMA_ARG_CACHE_RAM"], "0");
@@ -2731,7 +2824,7 @@ async fn un_reglage_neuf_prend_deja_la_bonne_carte() {
     // Mio ; les cartes reçues.
     for (nom, cle, poids, cartes) in [("neuf-trop", 49_152, 14_000, 1), ("neuf-peu", 1, 26_000, 2)] {
         let compte = |contexte: u32| json!([format!("CUDA0 {poids} {contexte} 300")]);
-        let mesure = json!({ "mesure": { "f16": compte(750), "q8_0": compte(400) } });
+        let mesure = json!({ "mesure": { "q8_0": compte(400) } });
         let lieu = lieu_dflash(nom, 180.0, 2, &mesure);
         let modele = entete(
             &[
@@ -2973,7 +3066,7 @@ async fn dense_trop_gros_laisse_a_llama_avec_la_marge() {
         assert!(moteur.journal().iter().any(|ligne| ligne == EN_PARTIE));
         let calcul = lieu.ajustements().pop().unwrap();
         assert_eq!(calcul["env"]["LLAMA_ARG_FIT_TARGET"], marge);
-        assert!(arguments_de(&calcul).ends_with("-c 8192 --offline"));
+        assert!(arguments_de(&calcul).ends_with(&format!("-c 8192 --offline {HUIT_BITS}")));
     }
     let projecteur = lieu.dossier.join("projecteur.gguf");
     std::fs::write(&projecteur, b"GGUF\x03\0\0\0").unwrap();
@@ -3256,10 +3349,10 @@ async fn une_boucle_de_couches_jusqu_au_processeur() {
     plus_rien(&lieu);
 }
 
-/// La mémoire d'un modèle, comptée par son moteur : il est dit entier sans la ligne « offloaded », sa conversation est
-/// en 8 bits sauf si l'utilisateur la veut entière, et rien n'est recompté au lancement suivant.
+/// La mémoire d'un modèle, comptée par son moteur : une seule fois, en 8 bits ; il est dit entier sans la ligne « offloaded »,
+/// et rien n'est recompté au lancement suivant.
 async fn dense_entier_d_apres_le_compte_de_son_moteur() {
-    let mesure = json!({ "f16": ["CUDA0 7000 3500 300", "Host 900 0 40"], "q8_0": ["CUDA0 7000 1860 300"] });
+    let mesure = json!({ "q8_0": ["CUDA0 7000 1860 300", "Host 900 0 40"] });
     let lieu = Lieu::new("dense-compte", json!({ "mesure": mesure })).avec_fit_params();
     let mesures = || {
         std::fs::read_to_string(lieu.dossier.join("mesures.jsonl"))
@@ -3280,28 +3373,100 @@ async fn dense_entier_d_apres_le_compte_de_son_moteur() {
         })
     };
     let lancement = lieu.lancement_dense();
-    let mut en_seize = lancement.clone();
-    en_seize.options.kv_cache = Conversation::F16;
-    for (mio, voulu, huit, entier) in [
-        (12282.0, &lancement, true, true),
-        (16384.0, &lancement, true, true),
-        (8192.0, &lancement, true, false),
-        (16384.0, &en_seize, false, true),
-        (12282.0, &en_seize, false, false),
-    ] {
+    for (mio, entier) in [(12282.0, true), (16384.0, true), (8192.0, false)] {
         let moteur = sur(mio);
-        let (lance, _) = lancer_et_lire(&lieu, &moteur, voulu.clone()).await;
-        assert_eq!(arguments_de(&lance).contains("--cache-type-k q8_0"), huit, "{mio}");
+        let (lance, _) = lancer_et_lire(&lieu, &moteur, lancement.clone()).await;
+        assert!(arguments_de(&lance).contains(HUIT_BITS), "{mio}");
         assert_eq!(moteur.pose().unwrap().entier, entier, "{mio}");
         assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "on");
-        assert_eq!(mesures(), 2, "{mio}");
+        assert_eq!(mesures(), 1, "{mio}");
     }
     // Un autre contexte se recompte.
     let mut large = lancement;
     large.contexte *= 2;
     lancer_et_lire(&lieu, &sur(12282.0), large).await;
-    assert_eq!(mesures(), 4);
+    assert_eq!(mesures(), 2);
     plus_rien(&lieu);
+}
+
+const HUIT_BITS: &str = "--cache-type-k q8_0 --cache-type-v q8_0";
+
+/// Tout modèle s'ouvre avec un contexte en 8 bits : compté par son moteur ou non, laissé à llama.cpp, à des couches choisies à
+/// la main, au processeur, ou pas du chat. Sauf celui qui garde ses 16 bits (la voix).
+async fn tout_modele_a_son_contexte_en_8_bits() {
+    let lieu = Lieu::new("huit-bits", json!({ "couches": 33, "ajustees": 20 })).avec_fit_params();
+    let muet = Lieu::new("huit-bits-muet", json!({ "aide": false }));
+    let les_couches = |lieu: &Lieu, couches: i64| {
+        let mut lancement = lieu.lancement_dense();
+        lancement.couches_gpu = couches;
+        lancement
+    };
+    let mut pas_du_chat = lieu.lancement_dense();
+    pas_du_chat.chat = false;
+    for (lieu, lancement) in [
+        (&lieu, les_couches(&lieu, 999)),
+        (&lieu, les_couches(&lieu, 20)),
+        (&lieu, les_couches(&lieu, 0)),
+        (&lieu, pas_du_chat),
+        (&muet, les_couches(&muet, 999)),
+    ] {
+        let (lance, _) = lancer_et_lire(lieu, &lieu.moteur_avec(carte_de(8192.0)), lancement).await;
+        assert!(arguments_de(&lance).contains(HUIT_BITS), "{}", arguments_de(&lance));
+    }
+    // Ce que llama.cpp mettra sur le processeur est compté avec le même contexte.
+    assert!(arguments_de(&lieu.ajustements()[0]).contains(HUIT_BITS));
+    let mut en_seize = les_couches(&muet, 999);
+    en_seize.seize = true;
+    let (lance, _) = lancer_et_lire(&muet, &muet.moteur_avec(carte_de(8192.0)), en_seize).await;
+    assert!(!arguments_de(&lance).contains("--cache-type"));
+    plus_rien(&lieu);
+    plus_rien(&muet);
+}
+
+/// Un moteur qui refuse les 8 bits pour ce modèle : il s'ouvre quand même, sans l'option, compté sans elle ; c'est retenu pour
+/// eux deux, et redemandé quand le modèle ou le moteur change. Un autre arrêt n'y change rien.
+async fn un_moteur_qui_refuse_les_8_bits_ouvre_quand_meme() {
+    let mesure = json!({ "f16": ["CUDA0 7000 3500 300"] });
+    let lieu = Lieu::new("refuse-huit", json!({ "refuseHuit": true, "mesure": mesure })).avec_fit_params();
+    let lancement = lieu.lancement_dense();
+    let ouvrir = async |attendues: &[bool]| {
+        let deja = lieu.lancements().len();
+        let mut options = systeme();
+        options.cartes = Some(Arc::new(|| Box::pin(async { sur_la_4070() }) as BoxFuture<'static, _>));
+        options.lire_carte = Arc::new(|_| Box::pin(async { carte_de(16_384.0) }));
+        options.sondes = Arc::new(Retenues::new(
+            Arc::new(moodix_engines::llama::choix::Systeme),
+            Some(lieu.dossier.join("moteur-reponses.json")),
+        ));
+        let moteur = Moteur::new(options);
+        moteur.demarrer(lancement.clone()).await.unwrap();
+        pret(&moteur).await;
+        assert!(moteur.pose().unwrap().entier, "compté en 16 bits");
+        moteur.arreter().await;
+        let en_huit: Vec<bool> = lieu.lancements()[deja..]
+            .iter()
+            .map(|lance| arguments_de(lance).contains("--cache-type"))
+            .collect();
+        assert_eq!(en_huit, attendues);
+    };
+    ouvrir(&[true, false]).await;
+    ouvrir(&[false]).await;
+    // Le modèle remplacé par un autre, au même endroit.
+    let mut remplace = std::fs::read(&lancement.modele).unwrap();
+    remplace.push(0);
+    std::fs::write(&lancement.modele, remplace).unwrap();
+    ouvrir(&[true, false]).await;
+    plus_rien(&lieu);
+
+    let casse = Lieu::new(
+        "arret-huit",
+        json!({ "sortie": { "code": 1, "dit": "Segmentation fault" } }),
+    );
+    let moteur = casse.moteur_avec(carte_de(16_384.0));
+    let (lances, _) = jusqu_au_bout(&casse, &moteur, casse.lancement_dense()).await;
+    assert_eq!(moteur.etat_seul(), EtatModele::Error);
+    assert!(lances.iter().all(|lance| arguments_de(lance).contains(HUIT_BITS)));
+    plus_rien(&casse);
 }
 
 /// Un arrêt demandé pendant que la relance se prépare : rien d'autre n'est lancé.

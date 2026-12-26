@@ -5,6 +5,13 @@ import { filmStrip, posterOf } from '../reel-pictures.mjs';
 import { castKind, keepMark, lengthText, marked, opinionsOf as tileOpinions, paintMarks as paintTile, paintWave as paintBars, sameTake, shadeOf, soundOf, takeTile, tileParts, watchMarks } from '../take-tile.mjs';
 import { NAMES, mediaOf, outputOf, takeId, secondsOf, shortDate } from './rangees.mjs';
 
+/** (0.6.622) The picture of a tile: its thumbnail; an object's, made from the picture beside its GLB, once kept. */
+export const imageDe = (record, media) => {
+  const output = outputOf(record);
+  if (media === 'object') return output.thumbUrl && output.thumbUrl !== output.pictureUrl ? output.thumbUrl : '';
+  return output.thumbUrl || '';
+};
+
 export function setupTuiles(a) {
   // (0.6.622) The kind of a take as its fiche writes it, in capitals; a sound by what it is.
   const KIND_WORDS = { image: 'IMAGE', video: 'VIDÉO', object: 'OBJET 3D' };
@@ -84,7 +91,7 @@ export function setupTuiles(a) {
       picture.onload = () => seen(kept);
       kept.picture = picture;
       pick.append(picture);
-      const url = pictureOf(record, media);
+      const url = imageDe(record, media);
       if (url) show(kept, url);
       else kept.lacks = wanting(record, media);
     }
@@ -134,12 +141,6 @@ export function setupTuiles(a) {
       thread: () => a.shownList(),
     });
   }
-  /** (0.6.622) The picture of a tile: its thumbnail; an object's, made from the picture beside its GLB, once kept. */
-  const pictureOf = (record, media) => {
-    const output = outputOf(record);
-    if (media === 'object') return output.thumbUrl && output.thumbUrl !== output.pictureUrl ? output.thumbUrl : '';
-    return output.thumbUrl || '';
-  };
   /**
    * (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix);
    * (0.6.622) an object in 3D from its picture.
@@ -294,7 +295,7 @@ export function setupTuiles(a) {
   // (0.6.444) And when the bobine its click opens changes: its length, its takes, its format (the width of its card),
   // said by the server of the bobine as it is now (moodix-store/bobines/mod.rs).
   const reelKey = bobine =>
-    ['bobine', bobine.project, bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine).map(record => posterOf(record) || takeId(record))]
+    ['bobine', bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine).map(record => posterOf(record) || takeId(record))]
       .concat(bobine.archived.seconds, bobine.archived.plans)
       .join('|');
   const reelPictures = bobine => bobine.archived.pictures
@@ -332,7 +333,7 @@ export function setupTuiles(a) {
     );
     pick.dataset.tip = 'Ouvrir dans le Studio';
     // (0.6.623) Never chosen: while takes are, a click on it does nothing.
-    pick.onclick = () => void (a.choosing() || a.openBobine?.({ project: bobine.project, id: bobine.id }));
+    pick.onclick = () => void (a.choosing() || a.openBobine?.({ id: bobine.id }));
     pick.append(strip);
     card.append(pick, shadeOf(a.node), said);
     kept = { card, pick, key, records, lacks: pictures.length < records.length };
@@ -384,11 +385,11 @@ export function setupTuiles(a) {
     // (0.6.598) Its colors and its thumbnail as the server says them now (one made elsewhere since, made again).
     tint(kept, output.colors);
     if (kept.picture) {
-      const url = pictureOf(record, kept.media);
+      const url = imageDe(record, kept.media);
       if (url) show(kept, url);
       else if (!kept.src) kept.lacks = wanting(record, kept.media);
     }
     return kept;
   }
-  Object.assign(a, { kindWord, lengthOf, whereOf, openTake, pictureOf, show, tint, readWave, paintMarks, focusKey, keyOf, reelKey, reelPictures, reel, tile, wanting });
+  Object.assign(a, { kindWord, lengthOf, whereOf, openTake, pictureOf: imageDe, show, tint, readWave, paintMarks, focusKey, keyOf, reelKey, reelPictures, reel, tile, wanting });
 }

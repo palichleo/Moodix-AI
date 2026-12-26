@@ -54,6 +54,6 @@ test('le garde-fou du Studio : ce qui est dans les cases, et un modèle qui sait
     cloudMismatch({ model: seedance }, { notes: ['Seedance 2.0 Mini ne prend pas des sujets : la proposition passe par LTX 2.5.'] }),
     'Seedance 2.0 Mini ne prend pas des sujets : la proposition passe par LTX 2.5.',
   );
-  assert.match(cloudMismatch({ model: ltx }, { cloud: {} }), /CLOUD à la place du modèle choisi/);
+  assert.match(cloudMismatch({ model: ltx }, { cloud: {} }), /création en ligne à la place du modèle choisi/);
   assert.equal(cloudMismatch({ model: ltx }, {}), '');
 });

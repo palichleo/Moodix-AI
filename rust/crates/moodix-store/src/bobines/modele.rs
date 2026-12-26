@@ -545,6 +545,27 @@ fn plans_de(bobine: &Value) -> &[Value] {
         .unwrap_or_default()
 }
 
+/// Tout ce que montre une version d'une bobine : la prise de chaque plan, ses images, ses sujets, la prise faite qui le
+/// remplacerait, ses sons ; dans l'ordre, répétées.
+pub fn sources(version: &Map<String, Value>) -> Vec<&Value> {
+    let liste = |cle: &str| version.get(cle).and_then(Value::as_array).into_iter().flatten();
+    let mut sources: Vec<&Value> = Vec::new();
+    for plan in liste("plans") {
+        sources.extend(plan.get("source"));
+        for ici in ["/photos/start", "/photos/end", "/replaces/source"] {
+            sources.extend(plan.pointer(ici));
+        }
+        sources.extend(
+            plan.pointer("/todo/subjects")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        );
+    }
+    sources.extend(liste("sounds").filter_map(|son| son.get("source")));
+    sources
+}
+
 /// La longueur du film, en secondes : jusqu'à la fin de son dernier plan (un son ne l'allonge jamais).
 pub fn secondes_du_film(bobine: &Value) -> f64 {
     places(plans_de(bobine))

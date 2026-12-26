@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   DONE_MS,
   lookedBubble,
+  numeroIci,
   lookedOnScreen,
   lookedSent,
   lookedWords,
@@ -104,6 +105,11 @@ test('(0.6.811) what was looked at last: on the screen now or no longer, its bub
   assert.equal(lookedBubble({ todo: true, media: 'audio', after: 97 }, true), 'Vous regardez le son à créer');
   assert.equal(lookedBubble({ todo: true, media: 'video', suite: 86 }, false), 'Vous regardiez la prise à créer');
   assert.equal(lookedBubble(null, true), '');
+  // Une prise d'un autre projet dit le sien, et n'a pas de numéro pour ce qui est dit ici : il y désignerait une autre prise.
+  const la = { ...studio, projet: 'Le renard' };
+  assert.equal(lookedBubble(la, true), 'Vous regardez l’image 186 (Le renard)');
+  assert.equal(lookedWords(la), 'Et l’image 186 (Le renard) ?');
+  assert.deepEqual([numeroIci(la), numeroIci(studio), lookedSent(la, true, null), lookedSent(la, false, null)], [null, 186, { screen: null, before: null }, { screen: null, before: null }]);
   // The same one clicked again is the same (its picture may have come since); from another place, another.
   assert.equal(sameLook(studio, { ...studio, thumb: '' }), true);
   assert.equal(sameLook(studio, { ...studio, from: 'library' }), false);

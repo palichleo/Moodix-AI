@@ -129,7 +129,11 @@ impl Carnet for CarnetDuServeur {
             let dit = avis.is_some() && matches!(ligne.etat, EtatGarde::Fini(_));
             let ecrite = self
                 .base
-                .faire(move |connexion| programmes::finir(connexion, &ligne, avis.as_deref()))
+                .faire(move |connexion| {
+                    let dite = programmes::finir(connexion, &ligne, avis.as_deref())?;
+                    moodix_store::effacement::finir(connexion);
+                    Ok(dite)
+                })
                 .await;
             if let Err(probleme) = &ecrite {
                 tracing::warn!("fin d'un programme non gardée : {probleme}");

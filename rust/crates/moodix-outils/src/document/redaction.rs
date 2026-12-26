@@ -59,6 +59,11 @@ impl Redaction {
         lignes.join(" ; ")
     }
 
+    /// Ce qui s'écrit va-t-il dans une cellule ?
+    pub(super) fn dans_un_tableau(&self) -> bool {
+        !self.tableaux.is_empty()
+    }
+
     /// Où en est le texte écrit.
     pub(super) fn place(&self) -> usize {
         self.texte.len()

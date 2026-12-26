@@ -77,9 +77,12 @@ fn un_message_relu_par_le_modele_garde_sa_forme_json_exacte() {
 fn seuls_les_messages_changes_s_ecrivent() {
     let lieu = lieu();
     let mut messages: Vec<Value> = (0..40).map(|rang| message(&format!("message {rang}"))).collect();
+    let revision = std::cell::Cell::new(0);
     let lignes_ecrites = |messages: &[Value]| {
         let avant = lieu.base.tenir().total_changes();
-        enregistrer_simple(&lieu, json!({ "id": ID, "messages": messages })).unwrap();
+        let entree = json!({ "id": ID, "revision": revision.get(), "messages": messages });
+        enregistrer_simple(&lieu, entree).unwrap();
+        revision.set(revision.get() + 1);
         let connexion = lieu.base.tenir();
         assert_eq!(messages_de(&connexion, ID).unwrap(), messages);
         connexion.total_changes() - avant
@@ -91,11 +94,11 @@ fn seuls_les_messages_changes_s_ecrivent() {
     // Un message de plus : lui, et la ligne de la conversation.
     messages.push(message("un de plus"));
     assert_eq!(lignes_ecrites(&messages), 2);
-    // Une réponse changée au milieu, puis des messages retirés : la version d'avant est gardée, et le journal le dit.
+    // Une réponse changée au milieu, puis des messages retirés : le journal le dit, et tout ce qu'ils laissaient s'efface.
     messages[20] = message("changé");
-    assert_eq!(lignes_ecrites(&messages), 4);
+    assert_eq!(lignes_ecrites(&messages), 5);
     messages.truncate(30);
-    assert_eq!(lignes_ecrites(&messages), 14);
+    assert_eq!(lignes_ecrites(&messages), 15);
 }
 
 #[test]
@@ -181,7 +184,9 @@ fn une_page_qui_ecrit_sur_une_copie_perimee_est_refusee() {
     // Rien n'a été écrit par-dessus.
     let lue = lire(&lieu.base.tenir(), &lieu.historique, ID).unwrap();
     assert_eq!(lue["messages"].as_array().unwrap().len(), 2);
-    // Un enregistrement qui ne nomme aucune révision (une session d'avant) est pris tel quel.
+    // Un enregistrement qui ne nomme aucune révision (une session d'avant) ajoute, et ne retire rien.
+    let perimee = enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("a")] })).unwrap_err();
+    assert_eq!((perimee.code, perimee.statut), (Code::ConversationPerimee, 409));
     let resume = enregistrer_simple(
         &lieu,
         json!({ "id": ID, "messages": [message("a"), message("b"), message("d")] }),
@@ -191,28 +196,87 @@ fn une_page_qui_ecrit_sur_une_copie_perimee_est_refusee() {
 }
 
 #[test]
-fn un_enregistrement_qui_retire_des_messages_garde_la_version_d_avant_les_cinq_dernieres() {
+fn un_enregistrement_qui_retire_des_messages_n_en_dit_que_le_nombre() {
     let lieu = lieu();
     let longue: Vec<Value> = (0..4).map(|n| message(&format!("m{n}"))).collect();
     enregistrer_simple(&lieu, json!({ "id": ID, "messages": longue })).unwrap();
+    // Mise à la corbeille et rendue, le journal dit son nom, tiré de son premier message.
+    {
+        let mut connexion = lieu.base.tenir();
+        assert!(mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "").unwrap());
+        rendre(&connexion, Some(&json!(ID)), "").unwrap();
+        renommer(&mut connexion, &json!(ID), Some(&json!("Les m")), true).unwrap();
+    }
     for tour in 0..7 {
         let suivants: Vec<Value> = (0..3).map(|n| message(&format!("t{tour}-{n}"))).collect();
-        enregistrer_simple(&lieu, json!({ "id": ID, "messages": suivants })).unwrap();
+        let entree = json!({ "id": ID, "revision": tour + 1, "messages": suivants });
+        let resume = enregistrer_simple(&lieu, entree).unwrap();
+        assert_eq!(
+            resume["title"],
+            format!("t{tour}-0"),
+            "le nom donné par le modèle est parti"
+        );
+        assert!(!nommee(&lieu.base.tenir(), ID).unwrap());
     }
     let connexion = lieu.base.tenir();
-    let gardees: i64 = connexion
-        .query_row(
-            "SELECT COUNT(*) FROM versions_conversation WHERE conversation = ?1",
-            [ID],
-            |ligne| ligne.get(0),
-        )
-        .unwrap();
-    assert_eq!(gardees, 5);
     let lignes = crate::journal::lignes(&connexion).unwrap();
-    let dites = lignes.iter().filter(|ligne| ligne["event"] == "version gardée").count();
+    let dites = lignes
+        .iter()
+        .filter(|ligne| ligne["event"] == "messages retirés")
+        .count();
     assert_eq!(dites, 7);
-    // Son nom (son premier message), jamais ce qu'elle disait ensuite.
-    assert!(!lignes.iter().any(|ligne| ligne.to_string().contains("t1-2")));
+    let journal = json!(lignes).to_string();
+    assert!(
+        !journal.contains("m0") && !journal.contains("t1-") && !journal.contains("Les m"),
+        "{journal}"
+    );
+}
+
+#[test]
+fn le_nom_donne_par_l_utilisateur_survit_a_son_premier_message() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("m0")] })).unwrap();
+    renommer(&mut lieu.base.tenir(), &json!(ID), Some(&json!("Le phare")), false).unwrap();
+    let resume = enregistrer_simple(&lieu, json!({ "id": ID, "revision": 1, "messages": [message("m1")] })).unwrap();
+    assert_eq!(
+        (&resume["title"], nommee(&lieu.base.tenir(), ID).unwrap()),
+        (&json!("Le phare"), true)
+    );
+}
+
+/// Des images seules, puis des mots : le nom a pu venir des uns ou des autres.
+#[test]
+fn le_nom_donne_par_le_modele_part_avec_le_message_d_ou_il_vient() {
+    let lieu = lieu();
+    let image = [b"\x89PNG\r\n\x1a\n".as_slice(), b"a"].concat();
+    let piece = ajouter_original(&lieu.historique, ID, &image).unwrap()["file"].clone();
+    let image = json!({"role": "user", "content": [{"type": "image_url", "file": piece}]});
+    let garder = |revision: i64, messages: Value| {
+        enregistrer_simple(&lieu, json!({ "id": ID, "revision": revision, "messages": messages })).unwrap();
+        nommee(&lieu.base.tenir(), ID).unwrap()
+    };
+    garder(0, json!([image]));
+    renommer(&mut lieu.base.tenir(), &json!(ID), Some(&json!("Le phare")), true).unwrap();
+    assert!(garder(1, json!([image, message("a")])), "rien n'est parti");
+    assert!(garder(2, json!([image, message("a"), message("b")])));
+    assert!(garder(3, json!([image, message("a"), message("c")])));
+    assert!(!garder(4, json!([image, message("d")])));
+}
+
+#[test]
+fn pendant_une_reponse_elle_seule_ecrit_la_conversation() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("a")] })).unwrap();
+    let etat = |etat: &str| {
+        let ligne = format!("INSERT OR REPLACE INTO tours VALUES ('t', '{ID}', '{etat}', 'x', 'x', NULL, '{{}}')");
+        lieu.base.tenir().execute_batch(&ligne).unwrap();
+    };
+    let deux = || json!({ "id": ID, "revision": 1, "messages": [message("a"), message("b")] });
+    etat("modele");
+    let refus = enregistrer_simple(&lieu, deux()).unwrap_err();
+    assert_eq!(refus.code, Code::ConversationPerimee);
+    etat("fini");
+    enregistrer_simple(&lieu, deux()).unwrap();
 }
 
 #[test]
@@ -461,23 +525,26 @@ fn les_anciens_resultats_partent_trente_jours_apres_leur_ecriture_et_leur_dossie
 #[test]
 fn un_onglet_reste_ouvert_qui_reenregistre_une_conversation_a_la_corbeille_n_efface_pas_ses_derniers_messages() {
     // Mise à la corbeille dans un onglet, enregistrée de nouveau par un autre qui ne l'avait pas relue : elle sort de
-    // la corbeille avec les messages de cet onglet. Ceux qu'il n'avait pas restent dans une version gardée (avant :
-    // la copie de la corbeille restait 30 jours).
-    let lieu = lieu();
-    let complets: Vec<Value> = (0..3).map(|n| message(&format!("m{n}"))).collect();
-    enregistrer_simple(&lieu, json!({ "id": ID, "messages": complets })).unwrap();
-    assert!(mettre_a_la_corbeille(&lieu.base.tenir(), ID, Raison::Utilisateur, "a").unwrap());
-    enregistrer_simple(&lieu, json!({ "id": ID, "revision": 0, "messages": [message("m0")] })).unwrap();
-    let connexion = lieu.base.tenir();
-    assert!(corbeille(&connexion).unwrap().is_empty());
-    let gardee: String = connexion
-        .query_row(
-            "SELECT json FROM versions_conversation WHERE conversation = ?1",
-            [ID],
-            |ligne| ligne.get(0),
-        )
-        .unwrap();
-    assert!(gardee.contains("m2"), "les derniers messages sont gardés");
+    // la corbeille entière, et cet onglet, périmé, la relit. Avec ou sans la révision qu'il en connaît.
+    for revision in [json!(0), Value::Null] {
+        let lieu = lieu();
+        let complets: Vec<Value> = (0..3).map(|n| message(&format!("m{n}"))).collect();
+        enregistrer_simple(&lieu, json!({ "id": ID, "messages": complets })).unwrap();
+        assert!(mettre_a_la_corbeille(&lieu.base.tenir(), ID, Raison::Utilisateur, "a").unwrap());
+        let refus = enregistrer_simple(
+            &lieu,
+            json!({ "id": ID, "revision": revision, "messages": [message("m0")] }),
+        );
+        assert_eq!(refus.unwrap_err().code, Code::ConversationPerimee);
+        let connexion = lieu.base.tenir();
+        assert!(corbeille(&connexion).unwrap().is_empty());
+        let lue = lire(&connexion, &lieu.historique, ID).unwrap();
+        assert_eq!(
+            lue["messages"].as_array().unwrap().len(),
+            3,
+            "les derniers messages sont gardés"
+        );
+    }
 }
 
 #[test]

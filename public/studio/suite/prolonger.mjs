@@ -14,13 +14,15 @@ export function prolonger(studio) {
     leaveRefilm, pieceWindow, openPiece, modeleQui, takesImages, setMode, current, choose, leaveLook, whyNot, fill,
     drafts, creationInput, followFormat, render, exclusiveWith, finishOn, answering,
   } = studio;
+  /** « 5 » ; « 5 (Le renard) » pour une prise d'un autre projet. */
+  const numeroDe = (record, take) => take + (studio.montage.projetDe(record) ? ' (' + studio.montage.projetDe(record) + ')' : '');
   /** (0.6.207) What a creation is, in a few signs: a take by its number and its length, a file by its name. */
   function saidOfRecord(record) {
     const take = record.outputs?.[0]?.take,
       media = mediaOf(record),
       length = media === 'video' ? lengthOfRecord(record, false) : null;
     if (!Number.isInteger(take) && !etat.runs.some(item => item.id === record.id)) return record.name || { video: 'Vidéo', image: 'Image' }[media] || 'Son';
-    return 'PRISE ' + (Number.isInteger(take) ? take : numberOf(record)) + ' · ' + (length ? seconds(length) : { video: 'VIDÉO', image: 'IMAGE' }[media] ?? 'SON');
+    return 'PRISE ' + (Number.isInteger(take) ? numeroDe(record, take) : numberOf(record)) + ' · ' + (length ? seconds(length) : { video: 'VIDÉO', image: 'IMAGE' }[media] ?? 'SON');
   }
   /**
    * (0.6.207, captures 98 and 98b; his answers 3 and 4 of 21/11) The clip a continuation goes on from, the first
@@ -72,7 +74,7 @@ export function prolonger(studio) {
           label: refilmed ? WORDS.refilm : 'À prolonger',
           media: 'video',
           said: saidOfRecord(record),
-          about: (refilmed ? 'Angle changé de ' : 'Suite de ') + (Number.isInteger(take) ? 'la prise ' + take : 'la vidéo') + (what ? ' : ' + what : ''),
+          about: (refilmed ? 'Angle changé de ' : 'Suite de ') + (Number.isInteger(take) ? 'la prise ' + numeroDe(record, take) : 'la vidéo') + (what ? ' : ' + what : ''),
           change: false,
           foot: { text: 'Retirer', run: leaveRefilm },
         }),

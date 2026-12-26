@@ -5,13 +5,12 @@ use std::collections::BTreeMap;
 use serde_json::{Map, json};
 
 use super::*;
-use crate::besoin::{Mesure, Mesures};
-use crate::moe::TypeContexte;
+use crate::besoin::Mesure;
 use crate::placement::{GIO, MIO, Savoir};
 use crate::profils::Dense;
 
-/// Un mélange d'experts de 32 couches : 2 Go qui restent sur la carte, 12 Go d'experts, une conversation de 128 Kio par
-/// jeton en 16 bits.
+/// Un mélange d'experts de 32 couches : 2 Go qui restent sur la carte, 12 Go d'experts, une conversation de 68 Kio par
+/// jeton.
 fn melange() -> Disposition {
     let mio = 1024 * 1024;
     let mut metadonnees = Map::new();
@@ -55,8 +54,7 @@ fn lancement(libre: f64, contexte: u32) -> Lancement {
             reserve: true,
             allege: true,
         },
-        mesures: Mesures::default(),
-        conversation: None,
+        mesure: None,
     }
 }
 
@@ -108,7 +106,7 @@ fn le_plus_grand_contexte_qui_leve_un_frein() {
     assert!(vus.iter().all(|vus| *vus > 3), "{vus:?}");
 }
 
-/// Un modèle ordinaire, d'après le compte de son moteur : 7 Go de poids, une conversation de 3,5 Go en 16 bits.
+/// Un modèle ordinaire, d'après le compte de son moteur : 7 Go de poids, une conversation de 1,86 Go.
 #[test]
 fn un_modele_ordinaire_d_apres_le_compte_de_son_moteur() {
     let demande = |carte: f64| {
@@ -118,14 +116,11 @@ fn un_modele_ordinaire_d_apres_le_compte_de_son_moteur() {
             ajuste: true,
             blocs: Some(32),
         });
-        for (genre, conversation) in [(TypeContexte::F16, 3.5), (TypeContexte::Q8_0, 1.86)] {
-            let mesure = Mesure {
-                poids: 7.0 * GIO,
-                contexte: conversation * GIO,
-                calcul: 0.3 * GIO,
-            };
-            demande.mesures.poser(genre, Some(mesure));
-        }
+        demande.mesure = Some(Mesure {
+            poids: 7.0 * GIO,
+            contexte: 1.86 * GIO,
+            calcul: 0.3 * GIO,
+        });
         demande
     };
     let propose = |demande: &Lancement| contexte(None, &[], demande);
@@ -154,7 +149,7 @@ fn un_modele_ordinaire_d_apres_le_compte_de_son_moteur() {
             ..demande(9.0)
         },
         Lancement {
-            mesures: Mesures::default(),
+            mesure: None,
             ..demande(9.0)
         },
     ];

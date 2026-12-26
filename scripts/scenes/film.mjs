@@ -31,7 +31,7 @@ async function garder(a, bobine, { combien = PLANS.length, faits = 0, prises = n
       ? { ...ici, kind: 'image', source: { conversationId: prises.conversation, runId: prises.ids[numero], output: 0 } }
       : { ...ici, kind: 'video', volume: 1, todo: { prompt } };
   });
-  await a.poster('/api/montages/save', { project: 'inbox', montage: { schemaVersion: 1, id: bobine.id, name: TITRE, format: '16:9', width: 1344, height: 768, fps: 24, plans, sounds: [] } });
+  await a.poster('/api/montages/save', { montage: { schemaVersion: 1, id: bobine.id, name: TITRE, format: '16:9', width: 1344, height: 768, fps: 24, plans, sounds: [] } });
 }
 const nouvelle = () => ({ id: randomUUID(), plans: PLANS.map(() => randomUUID()) });
 const dite = bobine => ({ projet: 'inbox', id: bobine.id, name: TITRE });

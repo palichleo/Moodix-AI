@@ -22,6 +22,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_machine::processus::{self, Commande};
+use moodix_models::visual_cpp::{Pas, VisualCpp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -66,9 +67,6 @@ fn en_clair(probleme: Probleme, quoi: &str) -> Probleme {
         Probleme::new(Code::DisquePlein).avec("nom", "Python")
     } else if dit(&RESEAU) {
         Probleme::new(Code::TelechargementCoupe).avec("nom", quoi)
-    } else if dit(&["[WinError 126]"]) {
-        // PyTorch ne trouve pas une bibliothèque de Windows : la seule qu'il n'apporte pas.
-        Probleme::new(Code::VisualCppAbsent)
     } else {
         return probleme;
     };
@@ -531,6 +529,8 @@ pub struct OptionsEnvironnement {
     pub heure: Duration,
     /// La pause avant de redemander `uv sync` refusé un instant par Windows (« Access is denied »).
     pub pause_refus: Duration,
+    /// Ce que PyTorch demande à Windows, posé s'il manque.
+    pub visual_cpp: VisualCpp,
 }
 
 impl OptionsEnvironnement {
@@ -544,6 +544,7 @@ impl OptionsEnvironnement {
             sources: SourcesUv::default(),
             heure: HEURE,
             pause_refus: PAUSE_REFUS,
+            visual_cpp: VisualCpp::du_systeme(),
         }
     }
 }
@@ -773,6 +774,11 @@ impl Environnement {
                 fait => break fait.map_err(|probleme| en_clair(probleme, "PyTorch"))?,
             }
         };
+        // PyTorch a besoin de Visual C++ pour s'ouvrir ; Python et uv apportent ce qu'il leur faut.
+        if self.0.options.systeme.os == Os::Windows {
+            let dire = |pas: Pas| self.avancer(&pas.texte());
+            self.0.options.visual_cpp.assurer(annulation, &dire).await?;
+        }
         let python = self.interprete();
         let tampon = dossier.join(VERIFIEE);
         let empreinte = empreinte(&self.0.options.projet, &python);

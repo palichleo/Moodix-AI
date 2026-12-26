@@ -24,7 +24,7 @@ use moodix_store::reglages::{self, Cle};
 use moodix_store::{bobines, prises};
 use serde_json::{Map, Value, json};
 
-use super::bobines::lire_bobines;
+use super::bobines::lire_bobine;
 use crate::corps;
 use crate::etat::{Etat, Interieur};
 use crate::reponse::{Resultat, json};
@@ -33,10 +33,10 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/montages/autoexport", route_get(etat_des_fichiers))
         .route("/api/montages/autoexport", route_post(demander))
-        .route("/api/montages/export", route_post(exporter_le_film).get(lire_bobines))
+        .route("/api/montages/export", route_post(exporter_le_film).get(lire_bobine))
         .route(
             "/api/montages/export-takes",
-            route_post(exporter_les_prises).get(lire_bobines),
+            route_post(exporter_les_prises).get(lire_bobine),
         )
 }
 
@@ -70,27 +70,23 @@ impl MondeDesBobines {
     }
 }
 
-/// Le fichier d'une source de la bobine `projet` (`takeFiles`) : une prise de ce projet (et si c'est un film exporté
+/// Le fichier d'une source d'une bobine (`takeFiles`) : une prise de n'importe quel projet (et si c'est un film exporté
 /// avec un filigrane), ou un son apporté de l'ordinateur ; refusé avec l'étiquette du plan.
 pub struct FichiersDuServeur {
     etat: Option<Etat>,
-    projet: String,
 }
 
-/// La fiche d'une prise de la bobine et le projet de sa conversation ; partie : le refus qui le dit.
+/// La fiche d'une prise de la bobine ; partie : le refus qui le dit.
 async fn prise_de(
     etat: &Etat,
     conversation: &str,
     creation: &str,
     etiquette: &str,
-) -> Result<(Map<String, Value>, String), Probleme> {
+) -> Result<Map<String, Value>, Probleme> {
     let session = etat.session.clone();
     let (conversation, creation) = (conversation.to_string(), creation.to_string());
     etat.base
-        .faire(move |connexion| {
-            let fiche = prises::obtenir(connexion, &session, &conversation, &creation, false)?;
-            Ok((fiche, prises::projet_pour(connexion, &session, &conversation)?))
-        })
+        .faire(move |connexion| prises::obtenir(connexion, &session, &conversation, &creation, false))
         .await
         .map_err(|_| Probleme::new(Code::BobinePriseDisparue).avec("etiquette", etiquette))
 }
@@ -103,7 +99,7 @@ impl Fichiers for FichiersDuServeur {
         };
         match source {
             Source::Importe { fichier } => moodix_media::sons::Sons::new(&etat.dossiers.donnees)
-                .chemin(&self.projet, fichier)
+                .chemin(fichier)
                 .ok()
                 .filter(|chemin| chemin.is_file())
                 .map(|chemin| (chemin, false))
@@ -113,10 +109,7 @@ impl Fichiers for FichiersDuServeur {
                 creation,
                 sortie,
             } => {
-                let (fiche, projet) = prise_de(etat, conversation, creation, etiquette).await?;
-                if projet != self.projet {
-                    return Err(Probleme::new(Code::BobinePriseAutreProjet).avec("etiquette", etiquette));
-                }
+                let fiche = prise_de(etat, conversation, creation, etiquette).await?;
                 if fiche.get("mediaType").and_then(Value::as_str) == Some("object") {
                     return Err(Probleme::new(Code::BobineObjet3d).avec("etiquette", etiquette));
                 }
@@ -159,7 +152,7 @@ impl Descriptions for FichiersDuServeur {
         else {
             return Ok((None, false));
         };
-        let (fiche, _) = prise_de(etat, conversation, creation, etiquette).await?;
+        let fiche = prise_de(etat, conversation, creation, etiquette).await?;
         let sortie = fiche
             .get("outputs")
             .and_then(Value::as_array)
@@ -177,26 +170,23 @@ impl Monde for MondeDesBobines {
     type Fichiers = FichiersDuServeur;
     type Ecriture = EcritureFfmpeg;
 
-    async fn bobine(&self, projet: &str, id: &str) -> Result<Option<Bobine>, Probleme> {
+    async fn bobine(&self, id: &str) -> Result<Option<Bobine>, Probleme> {
         let Some(etat) = self.etat() else {
             return Err(Probleme::new(Code::ApplicationFermeture));
         };
-        match bobines::lire(&etat.base, projet, id).await {
+        match bobines::lire(&etat.base, id).await {
             Ok(valeur) => Ok(Bobine::depuis(&valeur)),
             Err(probleme) if probleme.code == Code::BobineNExistePlus => Ok(None),
             Err(probleme) => Err(probleme),
         }
     }
 
-    fn descriptions(&self, projet: &str) -> FichiersDuServeur {
-        self.fichiers(projet)
+    fn descriptions(&self) -> FichiersDuServeur {
+        self.fichiers()
     }
 
-    fn fichiers(&self, projet: &str) -> FichiersDuServeur {
-        FichiersDuServeur {
-            etat: self.etat(),
-            projet: projet.to_string(),
-        }
+    fn fichiers(&self) -> FichiersDuServeur {
+        FichiersDuServeur { etat: self.etat() }
     }
 
     fn ecriture(&self) -> &EcritureFfmpeg {
@@ -261,7 +251,7 @@ pub fn au_lancement(etat: &Etat) {
 
 /// Une bobine gardée ou renommée : ses fichiers suivent, d'eux-mêmes ; les sons apportés qu'elle nomme (et ceux que
 /// « Annuler » peut ramener) gagnent une semaine.
-pub fn apres_un_changement(etat: &Etat, projet: &str, gardee: &Value, tenus: &[String]) {
+pub fn apres_un_changement(etat: &Etat, gardee: &Value, tenus: &[String]) {
     let sons = moodix_media::sons::Sons::new(&etat.dossiers.donnees);
     let nommes: Vec<&str> = gardee
         .get("sounds")
@@ -271,15 +261,10 @@ pub fn apres_un_changement(etat: &Etat, projet: &str, gardee: &Value, tenus: &[S
         .filter_map(|son| son.get("source").and_then(|s| s.get("file")).and_then(Value::as_str))
         .chain(tenus.iter().map(String::as_str))
         .collect();
-    sons.toucher(projet, nommes);
+    sons.toucher(nommes);
     if let Some(id) = gardee.get("id").and_then(Value::as_str) {
-        etat.bobines.demander(projet, id);
+        etat.bobines.demander(id);
     }
-}
-
-fn projet_de(valeur: Option<&Value>) -> Result<String, Probleme> {
-    let projet = valeur.and_then(Value::as_str).unwrap_or_default();
-    Ok(moodix_media::sons::projet(projet)?.to_string())
 }
 
 fn bobine_valide(valeur: Option<&Value>) -> Result<String, Probleme> {
@@ -290,10 +275,9 @@ fn bobine_valide(valeur: Option<&Value>) -> Result<String, Probleme> {
         .ok_or_else(|| Probleme::new(Code::BobineInvalide))
 }
 
-/// `GET /api/montages/autoexport?project&id` : les fichiers qu'une bobine garde d'elle-même, et ce qui s'en fait.
+/// `GET /api/montages/autoexport?id` : les fichiers qu'une bobine garde d'elle-même, et ce qui s'en fait.
 async fn etat_des_fichiers(State(etat): State<Etat>, Query(question): Query<Map<String, Value>>) -> Resultat {
     let id = bobine_valide(question.get("id"))?;
-    projet_de(Some(question.get("project").unwrap_or(&json!("inbox"))))?;
     Ok(json(StatusCode::OK, &etat.bobines.etat(&id)))
 }
 
@@ -302,8 +286,7 @@ async fn etat_des_fichiers(State(etat): State<Etat>, Query(question): Query<Map<
 async fn demander(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     let id = bobine_valide(demande.get("id"))?;
-    let projet = projet_de(Some(demande.get("project").unwrap_or(&json!("inbox"))))?;
-    let etat_bobine = etat.bobines.demander(&projet, &id);
+    let etat_bobine = etat.bobines.demander(&id);
     Ok(json(StatusCode::ACCEPTED, &json!({ "state": etat_bobine.nom() })))
 }
 
@@ -368,19 +351,20 @@ async fn place_d_export(etat: &Etat) -> Result<moodix_core::file::Place, Problem
         .map_err(|_| Probleme::new(Code::ApplicationFermeture))
 }
 
-/// `POST /api/montages/export` : le film de la bobine, gardé comme prise d'une conversation de son projet.
+/// `POST /api/montages/export` : le film de la bobine, gardé comme prise de la conversation où l'on travaille ; `project` :
+/// son projet, quand elle n'est pas encore gardée.
 async fn exporter_le_film(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     if etat.arret.est_annulee() {
         return Err(Probleme::new(Code::ApplicationFermeture).into());
     }
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let projet = projet_de(demande.get("project"))?;
-    let id = demande
-        .get("id")
+    let projet = demande
+        .get("project")
         .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let lue = bobines::lire(&etat.base, &projet, &id).await?;
+        .filter(|projet| moodix_store::js::projet_valide(projet))
+        .ok_or_else(|| Probleme::new(Code::ProjetInvalide))?;
+    let id = demande.get("id").and_then(Value::as_str).unwrap_or_default();
+    let lue = bobines::lire(&etat.base, id).await?;
     let conversation = demande
         .get("conversation")
         .and_then(Value::as_str)
@@ -395,18 +379,15 @@ async fn exporter_le_film(State(etat): State<Etat>, entetes: HeaderMap, corps: B
             .ok()
             .flatten()
     };
-    if connue.as_ref().is_some_and(|connu| *connu != projet) {
-        return Err(Probleme::new(Code::BobineConversationAutreProjet).into());
-    }
     if connue.is_none() && conversation != prises::STUDIO_ID {
-        etat.session.nommer_projet(&conversation, &projet);
+        etat.session.nommer_projet(&conversation, projet);
     }
     let bobine = Bobine::depuis(&lue).ok_or_else(|| Probleme::new(Code::BobineInvalide))?;
     let monde = etat.bobines.monde();
     let _a_la_main = ALaMain::new(&monde.a_la_main);
     ffmpeg_ou_telechargement(&etat).await?;
     let filigrane = monde.filigrane();
-    let fichiers = monde.fichiers(&projet);
+    let fichiers = monde.fichiers();
     let assemblage = moodix_media::bobine::assemblage_de(&bobine, &fichiers, filigrane).await?;
     let place = place_d_export(&etat).await?;
     let ffmpeg = etat.ffmpeg.obtenir().await?;
@@ -476,19 +457,14 @@ async fn exporter_le_film(State(etat): State<Etat>, entetes: HeaderMap, corps: B
 }
 
 /// `POST /api/montages/export-takes` : « Un fichier par prise », dans un dossier à elle sous `bobines` ; aucune prise
-/// du projet n'est faite.
+/// n'est faite.
 async fn exporter_les_prises(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     if etat.arret.est_annulee() {
         return Err(Probleme::new(Code::ApplicationFermeture).into());
     }
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let projet = projet_de(demande.get("project"))?;
-    let id = demande
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let lue = bobines::lire(&etat.base, &projet, &id).await?;
+    let id = demande.get("id").and_then(Value::as_str).unwrap_or_default();
+    let lue = bobines::lire(&etat.base, id).await?;
     let bobine = Bobine::depuis(&lue).ok_or_else(|| Probleme::new(Code::BobineInvalide))?;
     let monde = etat.bobines.monde();
     let _a_la_main = ALaMain::new(&monde.a_la_main);
@@ -503,7 +479,7 @@ async fn exporter_les_prises(State(etat): State<Etat>, entetes: HeaderMap, corps
     let (dossier, fichiers) = moodix_media::bobine::export::exporter_prises(
         &bobine,
         &etat.dossiers.sorties,
-        &monde.fichiers(&projet),
+        &monde.fichiers(),
         &ecriture,
         monde.filigrane(),
         place.annulation(),

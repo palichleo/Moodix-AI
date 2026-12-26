@@ -215,12 +215,13 @@ export function ligneDeCamera(studio) {
     if (refilming()) {
       if (etat.working) return null;
       const output = etat.extending.outputs?.[0] ?? {},
-        size = sizeOfRecord(etat.extending);
+        size = sizeOfRecord(etat.extending),
+        autre = studio.montage.projetDe(etat.extending);
       return {
         cas: 'prise',
         key: 'prise ' + etat.extending.id,
         mouvement: true,
-        titre: 'Changer d’angle' + (Number.isInteger(output.take) ? `, prise ${output.take}` : ''),
+        titre: 'Changer d’angle' + (Number.isInteger(output.take) ? `, prise ${output.take}${autre ? ` (${autre})` : ''}` : ''),
         refilm: workflow.refilm,
         boule: bouleDe(studio.orbitState(workflow).state),
         relief: output.thumbUrl ? { adresse: output.thumbUrl } : null,

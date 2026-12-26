@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex as Verrou;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(windows)]
 use moodix_essais::attendre_vu;
@@ -418,9 +419,114 @@ impl Outils for Demuni {
     }
 }
 
-/// Un Windows neuf n'a pas Visual C++ : aucun build n'y démarrerait. Dit avec quoi faire, sans télécharger les autres.
+/// Un faux Windows pour Visual C++ : il manque tant que `pose` est faux ; son installation est acceptée ou refusée.
+struct FauxWindows {
+    pose: Arc<AtomicBool>,
+    accepte: bool,
+}
+
+impl crate::visual_cpp::Poste for FauxWindows {
+    fn manque(&self) -> bool {
+        !self.pose.load(Ordering::SeqCst)
+    }
+
+    fn signataire(&self, _fichier: &Path) -> futures_util::future::BoxFuture<'static, Option<String>> {
+        Box::pin(async { Some("Microsoft Corporation".into()) })
+    }
+
+    fn poser(&self, _fichier: &Path) -> futures_util::future::BoxFuture<'static, Option<i32>> {
+        let (pose, accepte) = (self.pose.clone(), self.accepte);
+        Box::pin(async move {
+            pose.store(accepte, Ordering::SeqCst);
+            Some(if accepte { 0 } else { 1602 })
+        })
+    }
+}
+
+/// Un ordinateur dont le moteur ne s'ouvre pas tant que Visual C++ n'y est pas.
+struct SansVisualCpp {
+    demuni: Demuni,
+    pose: Arc<AtomicBool>,
+}
+
+impl Outils for SansVisualCpp {
+    fn essayer(
+        &self,
+        _serveur: &Path,
+        _v: Vec<(String, String)>,
+    ) -> futures_util::future::BoxFuture<'static, Option<(Option<i32>, String)>> {
+        let essai = if self.pose.load(Ordering::SeqCst) {
+            (Some(0), "Available devices:\n  Vulkan0: Intel\n".to_string())
+        } else {
+            (Some(moodix_machine::commande::SANS_BIBLIOTHEQUE), String::new())
+        };
+        Box::pin(async move { Some(essai) })
+    }
+
+    fn decompresser(
+        &self,
+        archive: &Path,
+        vers: &Path,
+    ) -> futures_util::future::BoxFuture<'static, Result<(), Probleme>> {
+        self.demuni.decompresser(archive, vers)
+    }
+
+    fn appareil(&self) -> futures_util::future::BoxFuture<'static, Appareil> {
+        self.demuni.appareil()
+    }
+}
+
+/// Le faux serveur de Microsoft est le faux GitHub : il sert le faux fichier à `/files/vc_redist.x64.exe`.
+async fn windows_neuf(accepte: bool) -> (tempfile::TempDir, Arc<Builds>, Arc<Verrou<Vec<String>>>) {
+    let racine = tempfile::tempdir().unwrap();
+    let mut contenus = contenus();
+    contenus.insert("vc_redist.x64.exe".into(), b"un faux vc_redist".to_vec());
+    let (base, demandes) = github(contenus, false).await;
+    let fichier = base.replace("/releases", "/files/vc_redist.x64.exe");
+    let pose = Arc::new(AtomicBool::new(false));
+    let outils = SansVisualCpp {
+        demuni: Demuni {
+            code: 0,
+            libre: u64::MAX,
+        },
+        pose: pose.clone(),
+    };
+    let builds = Builds::new(racine.path().to_path_buf(), base, Arc::new(outils));
+    let windows = FauxWindows { pose, accepte };
+    let dossier = racine.path().join("attente");
+    builds.poser_visual_cpp(crate::visual_cpp::VisualCpp::new(fichier, dossier, Arc::new(windows)));
+    (racine, builds, demandes)
+}
+
+/// Un Windows neuf n'a pas Visual C++ : Moodix le pose, puis le même build s'ouvre, sans en télécharger un autre.
 #[tokio::test]
-async fn sans_visual_c_l_installation_s_arrete_et_dit_quoi_installer() {
+async fn sans_visual_c_il_est_pose_puis_le_meme_build_est_essaye() {
+    let (racine, builds, demandes) = windows_neuf(true).await;
+    let installe = builds.installer("").await.unwrap();
+    assert_eq!(installe.id, "vulkan");
+    let demandes = demandes.lock().unwrap();
+    assert_eq!(demandes.iter().filter(|d| d.ends_with(".zip")).count(), 1);
+    assert_eq!(demandes.iter().filter(|d| d.ends_with("vc_redist.x64.exe")).count(), 1);
+    assert!(!racine.path().join("attente").exists());
+}
+
+/// Refusé à Windows : l'installation s'arrête là et le dit, sans télécharger les autres builds ; rien n'est à reprendre.
+#[tokio::test]
+async fn visual_c_refuse_l_installation_s_arrete_et_le_dit() {
+    let (racine, builds, demandes) = windows_neuf(false).await;
+    let refus = builds.installer("").await.unwrap_err().texte();
+    assert_eq!(
+        refus,
+        "Visual C++ n’a pas pu être installé. Acceptez la demande de Windows, puis réessayez."
+    );
+    let pris = demandes.lock().unwrap().iter().filter(|d| d.ends_with(".zip")).count();
+    assert_eq!(pris, 1);
+    assert!(racine.path().join("b12110-vulkan").join(PROGRAMME).exists());
+}
+
+/// Visual C++ là, une bibliothèque introuvable ne le concerne pas : le build suivant est essayé, rien n'est demandé.
+#[tokio::test]
+async fn visual_c_present_un_build_sans_sa_bibliotheque_laisse_la_place_au_suivant() {
     let racine = tempfile::tempdir().unwrap();
     let (base, demandes) = github(contenus(), false).await;
     let demuni = Demuni {
@@ -428,12 +534,22 @@ async fn sans_visual_c_l_installation_s_arrete_et_dit_quoi_installer() {
         libre: u64::MAX,
     };
     let builds = Builds::new(racine.path().to_path_buf(), base, Arc::new(demuni));
-    let refus = builds.installer("").await.unwrap_err().texte();
-    assert!(refus.contains("vc_redist.x64.exe"), "{refus}");
-    let pris = demandes.lock().unwrap().iter().filter(|d| d.ends_with(".zip")).count();
-    assert_eq!(pris, 1);
-    // Une fois Visual C++ installé, rien n'est à reprendre.
-    assert!(racine.path().join("b12110-vulkan").join(PROGRAMME).exists());
+    let windows = FauxWindows {
+        pose: Arc::new(AtomicBool::new(true)),
+        accepte: false,
+    };
+    let dossier = racine.path().join("attente");
+    builds.poser_visual_cpp(crate::visual_cpp::VisualCpp::new(
+        String::new(),
+        dossier,
+        Arc::new(windows),
+    ));
+    let refus = builds.installer("").await.unwrap_err();
+    assert_eq!(refus.code, Code::LlamaAucuneNeFonctionne, "{}", refus.texte());
+    assert_eq!(
+        demandes.lock().unwrap().iter().filter(|d| d.ends_with(".zip")).count(),
+        2
+    );
 }
 
 /// La place se compte avant : un disque plein ne se découvre pas au milieu d'une décompression, dite « impossible ».

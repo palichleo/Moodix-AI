@@ -1359,7 +1359,7 @@ try {
           return;
         }
         if (request.kind === 'film' && asked.film) {
-          // conduite/film.rs : chaque plan est gardé dans une bobine neuve du projet, puis dit ; la conversation sait dès le
+          // conduite/film.rs : chaque plan est gardé dans une bobine neuve, puis dit ; la conversation sait dès le
           // premier où est le film. La bobine est une vraie, au serveur.
           const projet = asked.project || 'inbox',
             montage = newMontage({ name: (await development('history/' + encodeURIComponent(conversationId)))?.title || 'Film', format: '16:9' }),
@@ -1369,7 +1369,7 @@ try {
             confie = plus => JSON.stringify({ status: 'film_sent', request: request.request, bobine: { project: projet, id: film, name }, message: '', ...plus });
           for (const { text, seconds } of simulated.arrangement.arrangement.add) {
             plans.push({ id: randomUUID(), at: plans.reduce((sum, plan) => sum + plan.to, 0), from: 0, to: seconds, kind: 'video', frame: 'fit', volume: 1, todo: { prompt: text } });
-            await development('montages/save', { project: projet, montage });
+            await development('montages/save', { montage });
             if (plans.length === 1) {
               result(confie(coupe));
               await save(true);
@@ -4650,10 +4650,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }
     tabs.push({ cle: 'part-clips', id: (await clipsMade()) ?? null, projet: 'inbox' });
     // (Both kept in the Archives by « Enregistrer »: the second row of their sheet.)
-    await development('montages/save', { project: 'inbox', montage: newMontage({ name: 'Sans titre', format: '16:9' }), archive: true });
+    await development('montages/save', { montage: newMontage({ name: 'Sans titre', format: '16:9' }), archive: true });
     let film = newMontage({ name: 'Sans titre', format: '16:9' });
     for (const at of [0, 10, 20]) film = withTodoDrawn(film, { id: randomUUID(), at, seconds: 10 }).montage;
-    await development('montages/save', { project: 'inbox', montage: film, archive: true });
+    await development('montages/save', { montage: film, archive: true });
     const project = elsewhere ? (await development('projects/save', { name: 'Vérification vide' })).project.id : 'inbox',
       open = { cle: 'part-ouvert', id: (object && (await objectsMade(project))) || null, projet: project };
     await click('#studio-open');
@@ -7920,7 +7920,6 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     });
     // The last bobine changed is the one the page opens: this one, of 10 or 11 seconds.
     const bobine = await call('montages/save', {
-      project: here ?? 'inbox',
       montage: {
         ...newMontage({ name: 'Retours du Studio', format: '16:9' }),
         plans: [
@@ -8313,7 +8312,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await run(
       'Studio (retours du 05/12) : la bobine d’essai retirée',
       async () => {
-        await call('montages/remove', { project: here ?? 'inbox', id: bobine.id });
+        await call('montages/remove', { id: bobine.id });
         await send('Page.reload');
         await wait(2000);
         return click('#studio-open');
@@ -8378,7 +8377,6 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     });
     // The last bobine changed is the one the page opens: this one, empty.
     const bobine = await call('montages/save', {
-        project: here ?? 'inbox',
         montage: newMontage({ name: 'Cadres vides', format: '2:3' }),
       }),
       sizeTo = (width, height) =>
@@ -8536,7 +8534,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await run(
       'Cadres vides : la bobine vide retirée',
       async () => {
-        await call('montages/remove', { project: here ?? 'inbox', id: bobine.id });
+        await call('montages/remove', { id: bobine.id });
         await send('Page.reload');
         await wait(2000);
         return true;
@@ -9215,6 +9213,40 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await entree();
       return true;
     }, () => js(`${reponse}.querySelector('.ligne-verbe').textContent === 'Retenu' && Boolean(${bouton('Corriger')})`), { within: 2000 });
+    // Celle qu'une réponse avait retrouvée, supprimée définitivement au vrai serveur : la page ouverte le dit d'elle-même.
+    const ANCIENNE = '7c1d9f2a-4b0e-4f3a-9a57-2c6f0e1b8d42',
+      QUI_CITE = '7c1d9f2a-4b0e-4f3a-9a57-2c6f0e1b8d43';
+    await run('Mémoire : une ancienne conversation supprimée définitivement devient « conversation effacée », en italique, grisée, sans clic', async () => {
+      const vue = { id: ANCIENNE, titre: 'Trouver un logo', le: '2026-10-12T10:00:00.000Z', extrait: 'une lampe vue de dessous' };
+      await development('history/save', { id: ANCIENNE, messages: [{ role: 'user', content: 'Trouve un logo.' }, { role: 'assistant', content: 'Une lampe vue de dessous.' }], incomplete: false, projectId: 'inbox' });
+      await development('history/save', { id: QUI_CITE, incomplete: false, projectId: 'inbox', messages: [
+        { role: 'user', content: 'Reprends le logo.' },
+        { role: 'assistant', content: '', tool_calls: [{ id: 'r1', type: 'function', function: { name: 'recall', arguments: '{"words":["logo"]}' } }],
+          etapes: [{ genre: 'lit', ms: 40, resume: vue.titre, conversation: vue, appel: 'r1' }] },
+        { role: 'tool', tool_call_id: 'r1', content: 'Une lampe vue de dessous.' },
+        { role: 'assistant', content: 'La lampe, donc.' },
+      ] });
+      await development('history/rename', { id: QUI_CITE, title: 'Le logo cité' });
+      await send('Page.reload');
+      await wait(2000);
+      await imiter();
+      await click('#chat-open');
+      await click('#thread-pill');
+      const nom = `[...document.querySelectorAll('.projets-corps .coupe')].find(nom => nom.textContent === 'Le logo cité')`;
+      if (!(await until(() => js(`Boolean(${nom})`), 4000))) return false;
+      await js(`(${nom}.closest('button').click(), true)`);
+      const tete = `document.querySelector('#messages .message.assistant .tete')`;
+      if (!(await until(() => js(`document.getElementById('messages').textContent.includes('La lampe, donc.') && ${tete}?.disabled === false`), 4000))) return false;
+      await js(`(${tete}.click(), true)`);
+      if (!(await until(() => js(`document.querySelector('#messages .etape .ligne-objet')?.textContent === 'Trouver un logo'`), 3000))) return false;
+      await development('history/delete', { id: ANCIENNE, confirm: true });
+      await development('history/erase', { id: ANCIENNE, confirm: true });
+      if (!(await until(() => js(`!document.getElementById('messages').textContent.includes('Trouver un logo')`), 4000))) return false;
+      return js(`(() => { const tete = ${tete}; if (!document.querySelector('#messages .etape')?.checkVisibility()) tete.click(); return true; })()`);
+    }, () => js(`(() => { const ligne = document.querySelector('#messages .etape > .ligne'), objet = ligne?.querySelector('.ligne-objet'); if (!objet) return false;
+      const { fontStyle, color } = getComputedStyle(objet);
+      return objet.textContent === 'conversation effacée' && objet.checkVisibility() && fontStyle === 'italic' && ligne.disabled &&
+        color === getComputedStyle(ligne.querySelector('.ligne-signe')).color && color !== getComputedStyle(ligne.querySelector('.ligne-verbe')).color; })()`), { within: 3000 });
     await run('Mémoire : le bloc des Paramètres dit combien, « Ouvrir » mène à la liste', async () => {
       await click('#settings-open');
       await until(() => js(`document.getElementById('settings').open`), 3000);
@@ -10731,7 +10763,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const said = await js(`(() => {
             const view = document.getElementById('studio-view'),
               notes = [...view.querySelectorAll('option')].map(option => option.dataset.note ?? '').join(' ');
-            return /cloud/i.test(view.textContent + ' ' + notes + ' ' + (view.querySelector('.studio-go')?.title ?? ''));
+            return /cloud|en ligne/i.test(view.textContent + ' ' + notes + ' ' + (view.querySelector('.studio-go')?.title ?? ''));
           })()`);
           if (said) problems.push([step, 'état', 'le mot CLOUD dans le mode ' + kind + ' sans compte']);
           if (said) return false;
@@ -10795,7 +10827,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           go: /^Créer · ≈ \d+,\d\d \$$/.test(seen.go) ? seen.go : 'Créer · ≈ …',
           // (22/12, maquette) Ce qu'il prend, dans la colonne ; rien d'autre.
           pieces: ['Début', 'Fin'],
-          tries: ['En CLOUD, une création à la fois : un prix et un accord pour chacune.', true],
+          tries: ['En ligne, une création à la fois : un prix et un accord pour chacune.', true],
           size: ['720p', true, 'Seedance 2.0 Mini crée en 720p : son prix est compté ainsi.'],
           formats: '16:9,9:16,1:1',
           listed: 8,
@@ -10874,7 +10906,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       async () => {
         const said = await js(`[document.getElementById('tool-title').textContent, document.getElementById('tool-name').textContent,
           document.getElementById('tool-once').textContent]`);
-        const wanted = ['Création CLOUD · Confirmer ?', 'Seedance 2.0 Mini · CLOUD · OpenRouter · ≈ 0,60 $ les 8 s',
+        const wanted = ['Création en ligne · Confirmer ?', 'Seedance 2.0 Mini · CLOUD · OpenRouter · ≈ 0,60 $ les 8 s',
           'Créer · ≈ 0,60 $ les 8 s'];
         if (JSON.stringify(said) !== JSON.stringify(wanted)) problems.push([step, 'état', JSON.stringify(said)]);
         const asked = creation.asked.length === 1 && JSON.parse(JSON.stringify(creation.lastArgs ?? {}));
@@ -12409,7 +12441,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }, () =>
       js(`(() => {
         const sign = document.querySelector('#gpu-rows .gpu-row[data-row="generation"] .gpu-note'), mine = [...document.querySelectorAll('#gpu-rows .gpu-row[data-row="generation"] .gpu-choice')];
-        return !sign.hidden && sign.dataset.kind === 'cloud' && /cloud/.test(sign.dataset.tip) && !mine.some(item => item.classList.contains('is-auto')) &&
+        return !sign.hidden && sign.dataset.kind === 'cloud' && /en ligne/.test(sign.dataset.tip) && !mine.some(item => item.classList.contains('is-auto')) &&
           mine.filter(item => !['cpu', 'all'].includes(item.dataset.value)).every(item => item.getAttribute('aria-disabled') !== 'true') &&
           ${segment('generation', 'all')}.getAttribute('aria-disabled') === 'true' &&
           ${segment('llm', 'all')}.classList.contains('is-auto') && document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden;
@@ -12472,9 +12504,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         await wait(150);
         // (0.6.784, retour du 05/12 : « sans compte, un état visible et grisé avec sa raison ») « Modèles cloud », the
         // entry to the models of an account, stays in sight in « Modèles », greyed: the one word of the cloud there.
-        const kept = tab === 'workflows' ? `.replace(/Modèles cloud/, '')` : '';
+        const kept = tab === 'workflows' ? `.replace(/Modèles en ligne/, '')` : '';
         if (kept && !(await js(`document.getElementById('models-cloud-open')?.dataset.off === 'true'`))) {
-          problems.push([step, 'état', '« Modèles cloud » n’est pas grisé sans compte qui crée']);
+          problems.push([step, 'état', '« Modèles en ligne » n’est pas grisé sans compte qui crée']);
           return false;
         }
         const said = await js(`(${visibleText})${kept}.match(/.{0,40}cloud.{0,40}/i)?.[0] ?? ''`);
@@ -12489,7 +12521,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await takeIn();
     const account = `document.getElementById('cloud-account')`,
       toggle = `${account}.querySelector('[role="switch"][aria-label="Créer des images, des vidéos et des sons"]')`,
-      agree = `[...${account}.querySelectorAll('button')].find(button => button.textContent === 'Activer les créations cloud')`;
+      agree = `[...${account}.querySelectorAll('button')].find(button => button.textContent === 'Activer les créations en ligne')`;
     await run('Cloud : un compte qui crée, sa page, son interrupteur éteint', async () => {
       await js(`document.getElementById('settings-tab-cloud').click()`);
       await until(() => js(`Boolean(document.querySelector('#cloud-home [aria-label="Réglages de Runware"]'))`), 4000);
@@ -12600,7 +12632,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await takeIn();
     await run('Cloud : une vidéo perdue de vue à l’arrêt, « Retrouver » et « J’ai vu »', again, () =>
       js(`(${seenButton('perdue')}) !== undefined && (${seenButton('perdue', 'Retrouver')}) !== undefined &&
-        /Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée\\./
+        /Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée\\./
           .test(${seenLine('perdue')}.innerText) && ${inRoom(seenLine('perdue'))}`), { within: 3000 });
     await run('Cloud : « J’ai vu » retire la vidéo perdue, sa dépense reste comptée', press('perdue'), () =>
       js(`(async () => { const cloud = await ${serverCloud}; return !${seenLine('perdue')} && !cloud.lost &&
@@ -12754,12 +12786,12 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       return /^Prise \d+$/.test(erasedTake) && listed.length === 2 && !listed.some(item => 'Prise ' + item.takes.join(', ') === erasedTake) &&
         (await js(`document.querySelectorAll('#history-trash-list .history-trash-item[data-kind="take"]').length === 2 && !document.querySelector('dialog:modal')`));
     }, { within: 3000 });
-    // (22/12) Une bobine supprimée y attend aussi, du même dessin ; « Restaurer » la rend à son projet.
+    // (22/12) Une bobine supprimée y attend aussi, du même dessin ; « Restaurer » la rend.
     const reel = { schemaVersion: 1, id: crypto.randomUUID(), name: 'Bobine de vérification', format: '16:9', width: 1344, height: 768, fps: 24, plans: [], sounds: [] },
       itsRow = `[...document.querySelectorAll('#history-trash-list .history-trash-item[data-kind="reel"]')].find(row => row.querySelector('.history-trash-title').textContent === 'Bobine de vérification')`;
     await run('Corbeille : une bobine supprimée y est, « Restaurer » la rend', async () => {
-      await post('montages/save', { project: 'inbox', montage: reel });
-      await post('montages/remove', { project: 'inbox', id: reel.id });
+      await post('montages/save', { montage: reel });
+      await post('montages/remove', { id: reel.id });
       await js(`(async () => {
         document.getElementById('settings').close();
         await new Promise(requestAnimationFrame);
@@ -12771,11 +12803,11 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       if ((await until(() => js(`${itsRow}?.querySelector('.history-trash-why').textContent.startsWith('Bobine supprimée par vous · ') ?? false`), 2500)) === false) return false;
       return js(`(${itsRow}.querySelector('.history-trash-restore').click(), true)`);
     }, async () => {
-      const kept = (await (await fetch(app.url + '/api/montages/inbox', { headers: { Authorization: 'Bearer ' + token } })).json()).montages ?? [];
+      const kept = (await (await fetch(app.url + '/api/montages', { headers: { Authorization: 'Bearer ' + token } })).json()).montages ?? [];
       return kept.some(item => item.id === reel.id) && js(`!${itsRow} && document.getElementById('notice').hidden !== false`);
     }, { within: 3000 });
-    await post('montages/remove', { project: 'inbox', id: reel.id });
-    await post('montages/erase', { project: 'inbox', id: reel.id, confirm: true });
+    await post('montages/remove', { id: reel.id });
+    await post('montages/erase', { id: reel.id, confirm: true });
     for (const id of seeded) await post('history/erase', { id, confirm: true });
     for (const item of (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).takes ?? [])
       await post('takes/erase', { conversationId: item.conversationId, id: item.id, confirm: true });
@@ -13616,6 +13648,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       const labels = corner.map(part => part.getAttribute('aria-label') || part.className);
       if (labels.slice(0, 2).join('|') !== 'Annuler (Ctrl+Z)|Rétablir (Ctrl+Maj+Z)' || corner.some(part => box(part).right > timeline.right || box(part).bottom > rule.top + 1)) wrong.push('à droite ' + labels.join('|'));
       if (Math.round(menu.width) !== 372 || menu.bottom > title.top + 1 || menu.left < 0 || menu.top < 0) wrong.push('le menu ' + [menu.left, menu.top, menu.bottom, menu.width].join(','));
+      const rows = document.querySelector('.bobine-menu .bobine-menu-list'), over = box(document.getElementById('window-bar')).bottom;
+      if (rows.scrollHeight > rows.clientHeight + 1 && menu.top > over + 12) wrong.push('le menu coupe ses lignes : ' + [rows.scrollHeight, rows.clientHeight, menu.top, over].join(','));
       if (!document.querySelector('.bobine-menu .bobine-menu-row.is-open') || !document.querySelector('.bobine-menu .bobine-menu-new')) wrong.push('ses lignes');
       return wrong.join(' ; ');
     })()`);
@@ -14375,7 +14409,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       && document.querySelector('#window-bar .onglet.ouvert .coupe').textContent === 'Nouvelle conversation'
       && document.getElementById('thread-project-name').textContent === 'Default project'`), { soon: true });
   // (22/12, maquette « toute l'interface » : r-film-ecrit, c-film) Un film demandé au Chat se fait dans le Chat : le serveur
-  // l'écrit plan par plan dans une bobine du projet, chaque plan paraît dès qu'il est écrit, puis sa demande vient au bout du
+  // l'écrit plan par plan dans une bobine, chaque plan paraît dès qu'il est écrit, puis sa demande vient au bout du
   // fil. Dans le Studio, c'est la même bobine. Le modèle et ses plans sont imités (imitateTour) ; la page, le serveur et la
   // bobine sont les vrais.
   const filmAsked = 'Fais un film de 30 secondes en trois plans sur un astronaute.',
@@ -14830,10 +14864,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
     js(`${aiPage('')} && Boolean(document.activeElement?.matches('#llm-list button.llm-settings'))`), { within: 2000 });
   // La page d'un LLM jamais ouverte s'ouvre écrite depuis la recherche (elle venait sans titre ni modèle).
-  await run('Moodix AI : « Ouvrir » un réglage de mémoire ouvre la page du LLM, écrite', () =>
+  await run('Moodix AI : « mémoire » trouve le contexte, « Ouvrir » mène à la page du LLM, écrite', () =>
     js(`(() => { document.getElementById('llm-page-title').textContent = '';
       const input = document.getElementById('settings-search'); input.value = 'memoire'; input.dispatchEvent(new Event('input'));
-      const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Où il tourne');
+      const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Contexte total et sortie maximale');
       row?.querySelector('button').click(); return Boolean(row); })()`), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0`), { within: 2500 });
   await run('Moodix AI : revenu de la page trouvée, à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
@@ -14979,21 +15013,21 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   { within: 3000 });
   await run('Moodix AI : le serveur retiré, « Vos LLM » comme avant lui', async () => (await click('#api-remove')) && accepter('Retirer'), () =>
     js(`${aiPage('')} && !document.querySelector('#llm-list > .llm-row[data-line^="service:"]')`), { within: 3000 });
-  // « Avancé » : deviner les mots suivants et la mémoire de la conversation, gardés pour ce LLM (ici aucune
-  // création ne tourne : pendant une création, toute sa page est verrouillée).
+  // « Avancé » : deviner les mots suivants, gardé pour ce LLM (ici aucune création ne tourne : pendant une création,
+  // toute sa page est verrouillée).
   const advancedKept = () => js(`(async () => {
     const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
     const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
-    return Object.values(library.settings || {}).filter(kept => kept.mtp === 'never' && kept.kvCache === 'q8').length;
+    return Object.values(library.settings || {}).filter(kept => kept.mtp === 'never').length;
   })()`);
-  const advancedPick = (mtp, kv) => js(`(() => { if (document.getElementById('config-fields').disabled) return false;
+  const advancedPick = mtp => js(`(() => { if (document.getElementById('config-fields').disabled) return false;
     document.querySelector('.llm-advanced').open = true;
-    document.querySelector('#llm-mtp [data-value="${mtp}"]').click(); document.querySelector('#llm-kv [data-value="${kv}"]').click(); return true; })()`);
-  await run('Moodix AI : « Avancé », les deux réglages sont gardés', async () => {
+    document.querySelector('#llm-mtp [data-value="${mtp}"]').click(); return true; })()`);
+  await run('Moodix AI : « Avancé », le réglage est gardé', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
-    return advancedPick('never', 'q8');
+    return advancedPick('never');
   }, async () => (await advancedKept()) === 1, { within: 4000 });
-  await run('Moodix AI : « Avancé », « Automatique » revient', () => advancedPick('auto', 'auto'), async () => (await advancedKept()) === 0, { within: 4000 });
+  await run('Moodix AI : « Avancé », « Automatique » revient', () => advancedPick('auto'), async () => (await advancedKept()) === 0, { within: 4000 });
   // La température : gardée pour ce LLM dès qu'on la lâche ; « Rétablir » rend celle que Moodix prend.
   const temperatureKept = () => js(`(async () => {
     const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
@@ -15123,7 +15157,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer d’angle (LTX 2.5)') &&
         // (0.6.784, retour du 05/12) No account that creates: « Modèles cloud » greyed, in sight, with why; no word
         // of the cloud in the table itself, and a chip to download says its size in gigabytes, in dashes.
-        (cloud => cloud?.textContent.trim() === 'Modèles cloud' && cloud.dataset.off === 'true' && !cloud.dataset.settingsOpen &&
+        (cloud => cloud?.textContent.trim() === 'Modèles en ligne' && cloud.dataset.off === 'true' && !cloud.dataset.settingsOpen &&
           /Aucun compte qui crée/.test(cloud.dataset.tip || cloud.title) && parseFloat(getComputedStyle(cloud).opacity) < 0.6)(document.getElementById('models-cloud-open')) &&
         !panel.querySelector('[data-settings-open="ajouter"]') && !/Ajouter un modèle|Hugging Face|jeton/i.test(panel.innerText) &&
         !/cloud|en ligne/i.test(document.getElementById('workflow-list').innerText) &&
@@ -15302,7 +15336,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         /^LTX 2\\.5 se télécharge avec votre jeton Hugging Face\\.$/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') && ${fits};
     })()`), { within: 3000 });
   // « Modèles cloud », greyed without an account that creates: its click leads to the list of Cloud too, why said.
-  await run('Modèles : « Modèles cloud », sans compte qui crée, mène à Cloud', async () => {
+  await run('Modèles : « Modèles en ligne », sans compte qui crée, mène à Cloud', async () => {
     await js(`document.getElementById('settings-tab-workflows').click(); true`);
     await wait(250);
     if (await js(`!${modelPage}.hidden`)) {
@@ -15314,7 +15348,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     js(`(() => {
       const home = document.getElementById('cloud-home');
       return document.getElementById('settings-tab-cloud').getAttribute('aria-selected') === 'true' && !home.hidden &&
-        /^Les modèles cloud demandent un compte qui crée/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') &&
+        /^Les modèles en ligne demandent un compte qui crée/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') &&
         /Aucun compte connecté/.test(home.textContent) && ${fits};
     })()`), { within: 3000 });
   // (0.6.785, retour du 05/12 : le modèle de clonage de voix n'était pas dans « Modèles ») ZONOS3 Mini has its row,

@@ -477,6 +477,16 @@ pub fn effacer(donnees: &Path) {
     let _ = fs::remove_file(donnees.join(FICHIER));
 }
 
+/// La conversation `id` s'efface pour de bon : une session gardée qui la tient encore part, la copie illisible aussi. Faux : à
+/// reprendre plus tard.
+pub fn oublier(donnees: &Path, id: &str) -> bool {
+    [FICHIER, REFUSEE].iter().all(|nom| {
+        let chemin = donnees.join(nom);
+        let tient = |octets: Vec<u8>| octets.windows(id.len()).any(|bout| bout == id.as_bytes());
+        !fs::read(&chemin).is_ok_and(tient) || fs::remove_file(&chemin).is_ok()
+    })
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

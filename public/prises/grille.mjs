@@ -3,6 +3,7 @@ import { stripRatio } from '../reel-pictures.mjs';
 import { put, sizeTile } from '../take-tile.mjs';
 import { ROW, GAP, ROW_MIN, ROW_MAX, ROW_STEP, ZOOM_KEY, WHEEL_STEP, WHEEL_HOLD, rowOf, PILE_FOOT, FOLD_ROOM, WHEN_MS, AROUND, STEP, KEPT, WIDTH, HEIGHT, WAITING, monthOf, justify, layoutSheet } from './rangees.mjs';
 
+export const setVar = (element, name, value) => element.style?.setProperty?.(name, value);
 export function setupGrille(a) {
   // The creations shown, in their order (a pile folded: all its tries). (0.6.624) What the arrows of a take opened go
   // through: the takes the sheet shows, in its order (a pile folded: the one in sight).
@@ -41,7 +42,6 @@ export function setupGrille(a) {
     const box = scroller();
     return { top: Math.max(0, (box?.scrollTop || 0) - (grid.offsetTop || 0)), height: box?.clientHeight || HEIGHT };
   }
-  const setVar = (element, name, value) => element.style?.setProperty?.(name, value);
   const px = value => Math.round(value * 100) / 100 + 'px';
   // Where a tile is in its row, and its size (prises/tuile.css, `#library-grid .library-tile`).
   const TILE = ['--tile-x', '--tile-y', '--tile-w', '--tile-h'];

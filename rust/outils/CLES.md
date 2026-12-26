@@ -32,6 +32,9 @@ seule à `rust/crates/moodix-setup/cle-publique.txt`. Une clé qui existe n'est 
    (`notes-de-version.md`) : elle devient la principale. Une étape rate : rien n'est publié.
 4. `node rust/outils/publier.mjs signer <version>` : relit les fichiers publiés, signe leur description, l'envoie sur la
    branche `canal`. Les copies installées la lisent à leur prochain lancement. Sans cette commande, aucune ne bouge.
+   Puis la branche `main`, la page d'accueil de GitHub, avance jusqu'à la balise `v<version>`, par une avance simple,
+   jamais forcée. Déjà là ou plus loin : rien ne change. Si l'avance est impossible, la commande dit pourquoi ; la
+   signature reste faite. Avec `--sans-envoi`, rien n'est envoyé.
 
 La branche `canal` ne tient que `stable/canal.json` et sa signature. Son numéro avance d'un à chaque fois : une copie refuse
 un manifeste plus ancien que le dernier qu'elle a vu, même bien signé.
@@ -49,5 +52,6 @@ l'ancienne, attendre que les copies l'aient prise, puis signer avec la nouvelle 
 
 ## Les essais
 
-Aucune vraie clé n'y sert : ils en fabriquent une à la volée (toute la chaîne : `node rust/outils/essai-publication.mjs`). Un programme compilé sans optimisation (jamais
+Aucune vraie clé n'y sert : ils en fabriquent une à la volée (toute la chaîne : `node rust/outils/essai-publication.mjs` ;
+la branche `main` seule, sur un dépôt fabriqué : `node --test tests/publier.mjs`). Un programme compilé sans optimisation (jamais
 distribué) prend aussi la clé publique de `MOODIX_CLE_PUBLIQUE_ESSAI` ; un programme de publication l'ignore.

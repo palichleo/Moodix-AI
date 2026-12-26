@@ -3,9 +3,11 @@
 
 use std::collections::HashSet;
 
-use crate::document::Refus;
+use super::pages::{Bord, Pages};
+use crate::document::bords::Bords;
 use crate::document::redaction::{Bloc, Page, Redaction, suivi};
-use crate::document::xml::{Evenement, Lecteur};
+use crate::document::xml::{Balise, Evenement, Lecteur};
+use crate::document::{Genre, Refus};
 
 /// Une liste ouverte.
 struct Liste {
@@ -32,6 +34,13 @@ pub(super) struct Recit {
     page: Page,
     supprimes: usize,
     ajoutes: usize,
+    pub(super) pages: Pages,
+    /// Combien de petits documents (une note, une cellule) sont ouverts l'un dans l'autre.
+    dedans: usize,
+    /// Les endroits du texte où un style de page commence.
+    changements: Vec<(usize, String)>,
+    /// Chaque diapositive : où elle commence et finit dans le texte, et ses en-têtes et pieds de page.
+    bords_des_diapositives: Vec<(usize, usize, Vec<Bord>)>,
 }
 
 impl Recit {
@@ -42,8 +51,54 @@ impl Recit {
     /// Ce que contient la balise ouverte, rédigé à part.
     pub(super) fn a_part(&mut self, lecteur: &mut Lecteur<'_>) -> Result<String, Refus> {
         let mut redaction = Redaction::default();
-        self.lire(lecteur, &mut redaction)?;
+        self.dedans += 1;
+        let lu = self.lire(lecteur, &mut redaction);
+        self.dedans -= 1;
+        lu?;
         Ok(redaction.finir(&[]))
+    }
+
+    /// Un paragraphe ou un tableau du texte lui-même s'ouvre : son style fait-il commencer une page d'un autre style ?
+    /// Rend les octets gardés.
+    fn noter_la_page(&mut self, famille: &str, balise: &Balise<'_>, redaction: &Redaction) -> usize {
+        if self.dedans > 0 || redaction.dans_un_tableau() {
+            return 0;
+        }
+        let style = balise.attribut("style-name").unwrap_or_default();
+        let Some(page) = self.pages.commence(famille, &style) else {
+            return 0;
+        };
+        let poids = 64 + page.len();
+        self.changements.push((redaction.place(), page.to_owned()));
+        poids
+    }
+
+    /// Les en-têtes et les pieds de page à leur place : autour du texte de chaque style de page, ou de la diapositive qui
+    /// les montre la première.
+    pub(super) fn mettre_les_bords(&self, genre: Genre, redaction: &mut Redaction) -> Result<(), Refus> {
+        let mut bords = Bords::default();
+        let mut entourer = |debut: usize, fin: usize, siens: &[Bord]| {
+            for (place, pieds) in [(debut, false), (fin, true)] {
+                for (pied, texte) in siens.iter().filter(|(pied, _)| *pied == pieds) {
+                    bords.mettre(place, *pied, texte);
+                }
+            }
+        };
+        if genre == Genre::Presentation {
+            for (debut, fin, siens) in &self.bords_des_diapositives {
+                entourer(*debut, *fin, siens);
+            }
+        } else {
+            let (mut debut, mut page) = (0, None);
+            for (place, suivante) in &self.changements {
+                if *place > debut {
+                    entourer(debut, *place, &self.pages.bords(page));
+                }
+                (debut, page) = (*place, Some(suivante.as_str()));
+            }
+            entourer(debut, redaction.place(), &self.pages.bords(page));
+        }
+        bords.poser(redaction)
     }
 
     /// Lit la suite du texte jusqu'à la fin de la balise ouverte (ou de la partie, quand rien n'est ouvert).
@@ -65,11 +120,23 @@ impl Recit {
                     }
                 }
                 Evenement::Debut(balise) => match balise.nom() {
-                    "p" => ouverts.push(Paragraphe::default()),
-                    "h" => ouverts.push(Paragraphe {
-                        titre: Some(balise.nombre("outline-level").unwrap_or(1)),
-                        ..Paragraphe::default()
-                    }),
+                    nom @ ("p" | "h") => {
+                        if ouverts.is_empty() {
+                            garde = self.noter_la_page("paragraph", &balise, redaction);
+                        }
+                        ouverts.push(Paragraphe {
+                            titre: (nom == "h").then(|| balise.nombre("outline-level").unwrap_or(1)),
+                            ..Paragraphe::default()
+                        });
+                    }
+                    "style" | "drawing-page-properties" => garde = self.pages.noter(&balise),
+                    nom @ ("header-decl" | "footer-decl") => {
+                        let pied = nom == "footer-decl";
+                        let nom = balise.attribut("name").unwrap_or_default();
+                        let texte = lecteur.texte()?;
+                        garde = 64 + nom.len() + texte.len();
+                        self.pages.declarer(pied, nom, texte.trim().to_owned());
+                    }
                     "s" => ajout = Some(" ".repeat(balise.nombre("c").unwrap_or(1).min(100))),
                     "tab" => ajout = Some("\t".into()),
                     "line-break" => ajout = Some("\n".into()),
@@ -101,7 +168,10 @@ impl Recit {
                             liste.attend = true;
                         }
                     }
-                    "table" => redaction.ouvrir_tableau(),
+                    "table" => {
+                        garde = self.noter_la_page("table", &balise, redaction);
+                        redaction.ouvrir_tableau();
+                    }
                     "table-row" => redaction.ouvrir_ligne()?,
                     "table-cell" | "covered-table-cell" => redaction.ouvrir_cellule(),
                     "note" => {
@@ -134,11 +204,15 @@ impl Recit {
                         self.ajoutes += ajoutes;
                     }
                     "page" => {
+                        let siens = self.pages.de_la_diapositive(&balise);
                         let avant = std::mem::take(&mut self.page);
                         let corps = self.a_part(lecteur)?;
                         let page = std::mem::replace(&mut self.page, avant);
                         self.diapositives += 1;
+                        let debut = redaction.place();
                         redaction.diapositive(self.diapositives, false, &Page { corps, ..page })?;
+                        garde = 64 + siens.iter().map(|(_, texte)| 32 + texte.len()).sum::<usize>();
+                        self.bords_des_diapositives.push((debut, redaction.place(), siens));
                     }
                     "notes" => self.page.notes = self.a_part(lecteur)?,
                     "frame" => {

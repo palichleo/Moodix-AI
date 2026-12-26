@@ -189,12 +189,16 @@ const surUneLigne = texte => {
   return reste.length ? `${premiere.trimEnd()} …` : premiere;
 };
 
+/** Une ancienne conversation supprimée définitivement depuis : son étape garde sa place, sans rien d'elle. */
+export const EFFACEE = 'conversation effacée';
+export const effacee = etape => Boolean(etape.conversation?.effacee);
+
 /** Ce que l'étape vise, sur une ligne. */
 export function objetDit(etape) {
   if (etape.genre === 'retient') return etape.souvenir.texte;
   if (etape.genre === 'rappelle') return compte(etape.souvenirs.length);
   if (etape.conversations) return ['vos conversations', etape.resume.split(/\s+/).filter(Boolean).join(', ')].filter(Boolean).join(' : ');
-  if (etape.conversation) return etape.conversation.titre || etape.resume;
+  if (etape.conversation) return effacee(etape) ? EFFACEE : etape.conversation.titre || etape.resume;
   if (etape.genre === 'attend') return [etape.accord ? 'votre accord' : etape.reponse ? 'votre réponse' : '', surUneLigne(etape.resume)].filter(Boolean).join(' · ');
   if (etape.genre === 'allege') return 'la conversation';
   if (etape.genre === 'inconnu') return 'un outil qui n’existe pas';
@@ -235,7 +239,7 @@ function boutDit(etape) {
     const nombre = etape.conversations.length;
     return nombre ? `${nombre} ${nombre > 1 ? 'conversations' : 'conversation'}` : 'Aucune conversation';
   }
-  if (etape.conversation) return jourDit(etape.conversation.le);
+  if (etape.conversation) return effacee(etape) ? '' : jourDit(etape.conversation.le);
   if (estUneRecherche(etape)) return avec(trouves(etape.recherche));
   if (etape.genre === 'montre' && etape.apercu) return avec(montree(etape.apercu));
   if (etape.genre === 'ecrit' && etape.plus + etape.moins > 0) return [etape.plus && `+${etape.plus}`, etape.moins && `−${etape.moins}`].filter(Boolean).join(' ');
@@ -244,8 +248,8 @@ function boutDit(etape) {
 
 /**
  * Une étape sur sa ligne : `icone` ou `signe` (comment elle a fini, qui est attendu), `verbe`, `objet`, `entier` (son
- * chemin, quand `objet` ne le dit pas en entier), `bout`, `fort` (son bout se lit d'abord) et `barre` (ce qui n'a pas eu
- * lieu).
+ * chemin, quand `objet` ne le dit pas en entier), `bout`, `fort` (son bout se lit d'abord), `barre` (ce qui n'a pas eu
+ * lieu) et `parti` (ce qu'elle visait n'existe plus).
  */
 export function ligneDite(etape) {
   const [icone, fais, fait, faire] = GENRES[etape.genre],
@@ -262,6 +266,7 @@ export function ligneDite(etape) {
     bout: boutDit(etape),
     fort: Boolean(signe) && signe !== 'a-venir',
     barre: etape.issue === 'refuse' || perdu,
+    parti: effacee(etape),
   };
 }
 

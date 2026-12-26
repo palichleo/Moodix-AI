@@ -1,6 +1,6 @@
 /**
  * Un film dans le Chat, le même élément du début à la fin : ses plans arrivent, attendent votre accord, se créent un à un, puis
- * il se lit là. C'est la bobine du projet, pas une copie : la vue du serveur dit tout, relue quand la bobine change.
+ * il se lit là. C'est la bobine du Studio, pas une copie : la vue du serveur dit tout, relue quand la bobine change.
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { pause } from '../creations/suivi.mjs';
@@ -24,7 +24,7 @@ const ATTENTE = 400;
  * `cle`, `talkId`, `appel` : le film que cet appel a demandé dans cette conversation. `page` (films.mjs) : `api` ; `demandes` ;
  * `ouvrir(prise)`, `vignette(prise)` ; `ecriture` (ecriture.mjs) ; `garder(talkId, appel, contenu)` ; `versStudio(bobine)` ;
  * `auStudio(bobine)` : elle y est déjà à l'écran ; `pourquoiAttendre(talkId)` ; `quandAttend(talkId, oui)` ; `quandBouge()` ;
- * `notice(texte)`.
+ * `projet(talkId)` : celui de la conversation, où va ce qui se crée ; `notice(texte)`.
  */
 export function filmDuChat({ cle, talkId, appel, page }) {
   const { api, ecriture, ouvrir, vignette, notice } = page,
@@ -144,7 +144,7 @@ export function filmDuChat({ cle, talkId, appel, page }) {
     bobine = ou;
     suivi = suiviDuFilm({
       api,
-      projet: ou.projet,
+      projet: () => page.projet(talkId),
       id: ou.id,
       recue(neuve) {
         vue = neuve;
@@ -158,7 +158,7 @@ export function filmDuChat({ cle, talkId, appel, page }) {
         peindre();
       },
     });
-    gestes = gestesDuFilm({ api, bobine, talkId, suivi, plans, notice });
+    gestes = gestesDuFilm({ api, bobine, talkId, projet: () => page.projet(talkId), suivi, plans, notice });
   }
   /** Hors de vue et sans rien demander, il ne se relit pas : il le sera quand on le reverra. */
   function relire() {

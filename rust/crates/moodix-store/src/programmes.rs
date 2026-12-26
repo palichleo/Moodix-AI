@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::Sql;
 use crate::arrivees;
+use crate::effacement::{Quoi, Reste};
 
 /// Le dossier des sorties, dans celui de la conversation.
 pub const DOSSIER: &str = "programmes";
@@ -179,9 +180,20 @@ pub fn commencer(connexion: &mut Connection, neuf: &Programme) -> Result<u32, Pr
 }
 
 /// Un programme est fini ; `avis` : ce que sa conversation en apprend, dans la même écriture. Faux : sa ligne n'est plus là
-/// (sa conversation effacée) ou disait déjà sa fin ; rien n'est alors écrit.
+/// (sa conversation effacée) ou disait déjà sa fin ; rien n'est alors écrit. Orphelin (`suivre_la_conversation`), il ne laisse rien.
 pub fn finir(connexion: &mut Connection, fini: &Programme, avis: Option<&str>) -> Result<bool, Probleme> {
     let transaction = connexion.transaction().sql()?;
+    let orphelins = transaction
+        .execute(
+            "DELETE FROM programmes WHERE conversation = ?1 AND numero = ?2 AND orphelin = 1",
+            params![fini.conversation, fini.numero],
+        )
+        .sql()?;
+    if orphelins > 0 {
+        crate::effacement::messages_partis(&transaction, vec![sa_sortie(&fini.conversation, fini.numero)], false)?;
+        transaction.commit().sql()?;
+        return Ok(false);
+    }
     let changees = transaction
         .execute(
             "UPDATE programmes SET etat = ?3, cause = ?4, code = ?5, derniere = ?6, adresse = ?7, fini_le = ?8 \
@@ -237,6 +249,45 @@ pub fn un(connexion: &Connection, conversation: &str, numero: u32) -> Result<Opt
         )
         .optional()
         .sql()
+}
+
+fn sa_sortie(conversation: &str, numero: u32) -> Reste {
+    Reste {
+        conversation: conversation.to_owned(),
+        quoi: Quoi::Fichier(format!("{DOSSIER}/{numero}.log")),
+    }
+}
+
+/// La réponse que `conversation` donnait depuis `depuis` n'y est plus : ce qu'elle a lancé et qui a fini part, son avis aussi ;
+/// ce qui tourne encore se voit toujours, et ne laissera rien en finissant (`finir`). Leurs sorties, à effacer.
+pub(crate) fn suivre_la_conversation(
+    connexion: &Connection,
+    conversation: &str,
+    depuis: &str,
+) -> Result<Vec<Reste>, Probleme> {
+    let siens = "conversation = ?1 AND lance_le >= ?2";
+    connexion
+        .execute(
+            &format!("UPDATE programmes SET orphelin = 1 WHERE {siens} AND etat = 'en-cours'"),
+            params![conversation, depuis],
+        )
+        .sql()?;
+    let finis: Vec<u32> = connexion
+        .prepare(&format!(
+            "DELETE FROM programmes WHERE {siens} AND etat <> 'en-cours' RETURNING numero"
+        ))
+        .and_then(|mut requete| {
+            let lignes = requete.query_map(params![conversation, depuis], |ligne| ligne.get(0))?;
+            lignes.collect()
+        })
+        .sql()?;
+    for numero in &finis {
+        arrivees::oublier_l_avis(connexion, conversation, &numero.to_string(), "<moodix_program>")?;
+    }
+    Ok(finis
+        .into_iter()
+        .map(|numero| sa_sortie(conversation, numero))
+        .collect())
 }
 
 /// Oublie ceux de `conversation` (effacée pour de bon) ; leurs fichiers partent avec son dossier.
@@ -296,6 +347,47 @@ mod essais {
             lance_le: "2026-12-24T09:00:00.000Z".into(),
             fini_le: None,
         }
+    }
+
+    /// La réponse qui les avait lancés n'y est plus : le fini part avec son avis et sa sortie, celui qui tourne se voit encore, et ne
+    /// laisse rien en finissant. Un d'avant reste.
+    #[test]
+    fn les_programmes_d_une_reponse_partie_ne_laissent_rien() {
+        let (dossier, mut connexion) = base();
+        let lance = |heure: &str| Programme {
+            lance_le: format!("2026-12-24T{heure}:00:00.000Z"),
+            ..neuf(UNE)
+        };
+        let sorties = dossier.path().join("history").join(UNE).join(DOSSIER);
+        std::fs::create_dir_all(&sorties).unwrap();
+        for heure in ["08", "09", "10"] {
+            let numero = commencer(&mut connexion, &lance(heure)).unwrap();
+            std::fs::write(sorties.join(format!("{numero}.log")), "sortie").unwrap();
+        }
+        let finie = |numero: u32| Programme {
+            numero,
+            etat: Etat::Fini(Some(0)),
+            ..neuf(UNE)
+        };
+        let avis = |numero: u32| format!("<moodix_program>\nProgram {numero} (npm run dev) ended.");
+        for numero in [1, 2] {
+            assert!(finir(&mut connexion, &finie(numero), Some(&avis(numero))).unwrap());
+        }
+        let restes = suivre_la_conversation(&connexion, UNE, "2026-12-24T08:30:00.000Z").unwrap();
+        assert_eq!(restes, [sa_sortie(UNE, 2)]);
+        let numeros =
+            |connexion: &Connection| -> Vec<u32> { de(connexion, UNE).unwrap().iter().map(|un| un.numero).collect() };
+        assert_eq!(numeros(&connexion), [1, 3]);
+        assert!(
+            !finir(&mut connexion, &finie(3), Some(&avis(3))).unwrap(),
+            "rien ne s'annonce"
+        );
+        assert_eq!(numeros(&connexion), [1]);
+        crate::effacement::finir(&connexion);
+        assert!(sorties.join("1.log").exists() && !sorties.join("3.log").exists());
+        let dits = arrivees::prendre(&connexion, UNE, usize::MAX).unwrap();
+        assert_eq!(dits.len(), 1);
+        assert_eq!(dits[0].nouveau["message"]["content"], avis(1));
     }
 
     #[test]

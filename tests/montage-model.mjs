@@ -14,6 +14,7 @@ import {
   montageSizeIn,
   montageSizes,
   placed,
+  sourcesOf,
   planAt,
   planStarts,
   shownSeconds,
@@ -679,4 +680,16 @@ test('a sound brought from the computer is laid as a sound of its length, named 
   // Shortened then lengthened again: never beyond its file.
   const shorter = withItemChanged(montage, id(13), { to: 3 }, { longest: 6.25 });
   assert.equal(withItemChanged(shorter, id(13), { to: 9 }, { longest: 6.25 }).sounds[0].to, 6.25);
+});
+
+test('les prises qu’une bobine montre : ses plans, leurs photos, ce qu’ils remplacent, leurs sujets, ses sons', () => {
+  const prise = n => ({ conversationId: C, runId: id(n), output: 0 });
+  assert.deepEqual(
+    sourcesOf({
+      plans: [{ source: prise(1) }, { todo: { prompt: 'x', subjects: [prise(2)] }, photos: { start: prise(3), end: prise(4) }, replaces: { source: prise(5) } }, { todo: { prompt: 'y' } }],
+      sounds: [{ source: { file: 'pluie.wav' } }, { todo: { prompt: 'z' } }],
+    }),
+    [prise(1), prise(3), prise(4), prise(5), prise(2), { file: 'pluie.wav' }],
+  );
+  assert.deepEqual(sourcesOf({}), []);
 });

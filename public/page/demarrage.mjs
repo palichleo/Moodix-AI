@@ -20,7 +20,7 @@ export function demarrage(moodix) {
   function ecouterLesConversations() {
     state.fil.ecouter('projets', ({ projects }) => moodix.projectUI.recevoir(projects));
     state.fil.ecouter('memoire', evenement => moodix.memoireUI.recevoir(evenement));
-    state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace, retire, toutes, projet }) => {
+    state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace, retire, toutes, projet, aRelire }) => {
       // Tout l'historique mis à la corbeille d'une autre fenêtre : les onglets qui ne sont pas à l'écran partent avec lui.
       if (toutes) {
         const parties = (state.historyItems ?? []).map(item => item.id).filter(une => une !== state.conversationId);
@@ -32,6 +32,8 @@ export function demarrage(moodix) {
       if (title) nameHere(id, title);
       if (projet) moodix.projectUI.devenue({ id, title, projectId: projet });
       // (Ce qu'une réponse y écrit se lit à sa fin : d'ici là, cette page garde la révision qu'elle a lue.)
+      // Une conversation qu’elle citait s’est effacée.
+      if (aRelire && state.revisions?.get(id) !== revision) void readAgain(id, { dit: false });
       if (ajoutes?.length || remplace || retire) void ecriteAuServeur(id, { revision, ajoutes: ajoutes ?? [], remplace, retire });
       // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab). (22/12) Partie
       // avec la seule création qu'elle avait : elle quitte la liste, et son onglet si elle n'est pas à l'écran.

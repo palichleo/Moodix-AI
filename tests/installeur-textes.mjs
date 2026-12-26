@@ -30,6 +30,8 @@ test('une raison longue se dit en peu de mots, les autres telles quelles', () =>
     ['installation-programme-disparu', 'Un de ses fichiers a disparu, sans doute retiré par un antivirus.\nAutorisez Moodix dans l’antivirus, puis réparez-le.'],
     ['moteur-pas-llama-server-repond', 'Ce fichier n’est pas un llama-server.'],
     ['moteur-pas-llama-server-muet', 'Ce fichier n’est pas un llama-server.'],
+    ['visual-cpp-non-telecharge', 'Visual C++ n’a pas pu être téléchargé. Vérifiez votre connexion.'],
+    ['visual-cpp-non-signe', 'Le fichier reçu n’est pas signé par Microsoft.'],
   ])
     assert.equal(T.raison(phrases.match(new RegExp(`^"${cle}" = "(.*)"`, 'm'))[1]), courte);
 });

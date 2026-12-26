@@ -10,7 +10,7 @@
 //! Chaque bobine faite tient sa place dans la file de travail (`ExportBobine` : `Encodage` seul, annulable) : la
 //! page la voit, l'arrêt de l'application l'annule.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -33,10 +33,10 @@ pub trait Monde: Send + Sync + 'static {
     type Descriptions: Descriptions;
     type Fichiers: Fichiers;
     type Ecriture: Ecriture;
-    /// La bobine `id` de `projet` ; rien quand elle n'y est plus (dans la corbeille).
-    fn bobine(&self, projet: &str, id: &str) -> impl Future<Output = Result<Option<Bobine>, Probleme>> + Send;
-    fn descriptions(&self, projet: &str) -> Self::Descriptions;
-    fn fichiers(&self, projet: &str) -> Self::Fichiers;
+    /// La bobine `id` ; rien quand elle n'y est plus (dans la corbeille).
+    fn bobine(&self, id: &str) -> impl Future<Output = Result<Option<Bobine>, Probleme>> + Send;
+    fn descriptions(&self) -> Self::Descriptions;
+    fn fichiers(&self) -> Self::Fichiers;
     fn ecriture(&self) -> &Self::Ecriture;
     /// Le filigrane de Paramètres › Interface (rien : « aucun »).
     fn filigrane(&self) -> Option<Filigrane>;
@@ -84,7 +84,6 @@ impl EtatBobine {
 
 #[derive(Debug)]
 struct Suivie {
-    projet: String,
     etat: EtatBobine,
     erreur: String,
     /// Le numéro de la dernière demande : un délai plus ancien ne fait rien.
@@ -102,7 +101,7 @@ struct Etat {
     dossiers: HashMap<String, String>,
     manifestes: HashMap<String, Manifeste>,
     lu: bool,
-    en_attente: HashMap<String, String>,
+    en_attente: BTreeSet<String>,
     fermee: bool,
     demandes: u64,
     tourne: bool,
@@ -126,15 +125,15 @@ impl<M: Monde> Bobines<M> {
         if let Some(chemin) = &attente
             && let Ok(texte) = fs::read(chemin)
             && let Ok(valeur) = serde_json::from_slice::<Value>(&texte)
-            && let Some(Value::Object(gardees)) = valeur.get("pending")
         {
-            for (id, projet) in gardees {
-                if crate::sons::identifiant(id)
-                    && let Some(projet) = projet.as_str()
-                {
-                    etat.en_attente.insert(id.clone(), projet.to_owned());
-                }
-            }
+            // Celles d'avant y étaient dites avec leur projet : `{ id: projet }`.
+            let gardees: Vec<&str> = match valeur.get("pending") {
+                Some(Value::Object(d_avant)) => d_avant.keys().map(String::as_str).collect(),
+                Some(Value::Array(ids)) => ids.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            let ids = gardees.into_iter().filter(|id| crate::sons::identifiant(id));
+            etat.en_attente.extend(ids.map(str::to_owned));
         }
         Arc::new(Bobines {
             monde,
@@ -155,9 +154,9 @@ impl<M: Monde> Bobines<M> {
         &self.monde
     }
 
-    /// Un changement de la bobine `id` de `projet` a été gardé : ses fichiers suivent, une fois les changements
+    /// Un changement de la bobine `id` a été gardé : ses fichiers suivent, une fois les changements
     /// arrêtés. Rend son état.
-    pub fn demander(self: &Arc<Self>, projet: &str, id: &str) -> EtatBobine {
+    pub fn demander(self: &Arc<Self>, id: &str) -> EtatBobine {
         let numero = {
             let mut etat = self.verrou();
             if etat.fermee {
@@ -166,13 +165,11 @@ impl<M: Monde> Bobines<M> {
             etat.demandes += 1;
             let numero = etat.demandes;
             let suivie = etat.bobines.entry(id.to_owned()).or_insert_with(|| Suivie {
-                projet: projet.to_owned(),
                 etat: EtatBobine::Repos,
                 erreur: String::new(),
                 demande: 0,
                 attend_son_delai: false,
             });
-            suivie.projet = projet.to_owned();
             suivie.demande = numero;
             suivie.attend_son_delai = true;
             suivie.etat = EtatBobine::Attente;
@@ -183,7 +180,7 @@ impl<M: Monde> Bobines<M> {
             {
                 annulation.annuler();
             }
-            Self::marquer(&mut etat, id, projet);
+            etat.en_attente.insert(id.to_owned());
             numero
         };
         self.garder_attente();
@@ -209,19 +206,9 @@ impl<M: Monde> Bobines<M> {
         EtatBobine::Attente
     }
 
-    fn marquer(etat: &mut Etat, id: &str, projet: &str) {
-        etat.en_attente.insert(id.to_owned(), projet.to_owned());
-    }
-
     fn garder_attente(&self) {
         let Some(chemin) = &self.attente else { return };
-        let gardees: serde_json::Map<String, Value> = self
-            .verrou()
-            .en_attente
-            .iter()
-            .map(|(id, projet)| (id.clone(), json!(projet)))
-            .collect();
-        let texte = json!({ "version": 1, "pending": gardees }).to_string();
+        let texte = json!({ "version": 1, "pending": self.verrou().en_attente }).to_string();
         if let Err(erreur) = moodix_core::fichiers::ecrire_entier(chemin, texte.as_bytes()) {
             tracing::warn!("bobines en attente non gardées : {erreur}");
         }
@@ -325,16 +312,10 @@ impl<M: Monde> Bobines<M> {
             if etat.fermee {
                 return;
             }
-            let mut a_voir: Vec<(String, String)> = etat
-                .manifestes
-                .iter()
-                .map(|(id, manifeste)| (id.clone(), manifeste.project.clone()))
-                .collect();
-            a_voir.extend(etat.en_attente.iter().map(|(id, projet)| (id.clone(), projet.clone())));
-            for (id, projet) in a_voir {
+            let a_voir: Vec<String> = etat.manifestes.keys().chain(&etat.en_attente).cloned().collect();
+            for id in a_voir {
                 let courante = etat.courante.as_ref().is_some_and(|(courante, _)| *courante == id);
                 let suivie = etat.bobines.entry(id.clone()).or_insert_with(|| Suivie {
-                    projet: projet.clone(),
                     etat: EtatBobine::Repos,
                     erreur: String::new(),
                     demande: 0,
@@ -467,7 +448,7 @@ impl<M: Monde> Bobines<M> {
                         };
                         suivie.erreur.clear();
                     }
-                    !reprise && etat.en_attente.remove(&id).is_some()
+                    !reprise && etat.en_attente.remove(&id)
                 }
                 Err(_) if annulation.est_annulee() => {
                     if !fermee {
@@ -500,26 +481,9 @@ impl<M: Monde> Bobines<M> {
     }
 
     async fn exporter_une(&self, id: &str, annulation: &Annulation) -> Result<(), Probleme> {
-        let mut projet = self
-            .verrou()
-            .bobines
-            .get(id)
-            .map_or_else(|| "inbox".to_owned(), |suivie| suivie.projet.clone());
-        let bobine = match self.monde.bobine(&projet, id).await? {
-            Some(bobine) => bobine,
-            // Plus là (dans la corbeille) : ses fichiers restent tels quels. Un projet qui part donne ses bobines à
-            // « Sans projet ».
-            None if projet == "inbox" => return Ok(()),
-            None => match self.monde.bobine("inbox", id).await? {
-                Some(bobine) => {
-                    projet = "inbox".to_owned();
-                    if let Some(suivie) = self.verrou().bobines.get_mut(id) {
-                        suivie.projet = projet.clone();
-                    }
-                    bobine
-                }
-                None => return Ok(()),
-            },
+        // Plus là (dans la corbeille) : ses fichiers restent tels quels.
+        let Some(bobine) = self.monde.bobine(id).await? else {
+            return Ok(());
         };
         self.lire_dossiers();
         if annulation.est_annulee() {
@@ -533,12 +497,11 @@ impl<M: Monde> Bobines<M> {
         };
         let erreurs = exporter_bobine(
             &bobine,
-            &projet,
             avant,
             &self.sorties,
             &mut place,
-            &self.monde.descriptions(&projet),
-            &self.monde.fichiers(&projet),
+            &self.monde.descriptions(),
+            &self.monde.fichiers(),
             self.monde.ecriture(),
             self.monde.filigrane(),
             annulation,

@@ -9,6 +9,7 @@
 use std::sync::LazyLock;
 
 use dom_query::Document;
+use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252, X_USER_DEFINED};
 use regex::Regex;
 use url::Url;
 
@@ -154,12 +155,6 @@ fn adresses_des_liens(markdown: &str) -> String {
     }
 }
 
-/// Les caractères de 0x80 à 0x9F de windows-1252 (ceux d'ISO-8859-1 au-delà).
-const WINDOWS_1252: [char; 32] = [
-    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’',
-    '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
-];
-
 /// Le jeu de caractères qu'une page HTML annonce dans son début (`<meta charset>`).
 fn jeu_annonce(octets: &[u8]) -> Option<String> {
     let debut = String::from_utf8_lossy(&octets[..octets.len().min(2048)]).to_ascii_lowercase();
@@ -172,72 +167,52 @@ fn jeu_annonce(octets: &[u8]) -> Option<String> {
     (!jeu.is_empty()).then_some(jeu)
 }
 
-fn windows_1252(octets: &[u8]) -> String {
-    let lire = |&o: &u8| match o {
-        0x80..=0x9f => WINDOWS_1252[usize::from(o - 0x80)],
-        _ => char::from(o),
-    };
-    octets.iter().map(lire).collect()
+/// L'écriture que désigne ce nom, parmi celles que connaissent les navigateurs (la norme « Encoding » du WHATWG).
+fn ecriture(nom: &str) -> Option<&'static Encoding> {
+    Encoding::for_label_no_replacement(nom.as_bytes())
 }
 
-/// ISO-8859-15 : ISO-8859-1, huit signes changés (l'euro, « œ »).
-fn iso_8859_15(octets: &[u8]) -> String {
-    let lire = |&o: &u8| match o {
-        0xa4 => '€',
-        0xa6 => 'Š',
-        0xa8 => 'š',
-        0xb4 => 'Ž',
-        0xb8 => 'ž',
-        0xbc => 'Œ',
-        0xbd => 'œ',
-        0xbe => 'Ÿ',
-        _ => char::from(o),
-    };
-    octets.iter().map(lire).collect()
+/// Celle qu'annonce la page. Une page qui se dit en UTF-16 dans des octets lisibles un à un ne l'est pas : comme un
+/// navigateur, UTF-8 ; « x-user-defined », windows-1252.
+fn de_la_page(nom: &str) -> Option<&'static Encoding> {
+    let dite = ecriture(nom)?;
+    Some(if dite == UTF_16LE || dite == UTF_16BE {
+        UTF_8
+    } else if dite == X_USER_DEFINED {
+        WINDOWS_1252
+    } else {
+        dite
+    })
 }
 
-fn utf_16(octets: &[u8], lire: fn([u8; 2]) -> u16) -> String {
-    let unites = octets.as_chunks().0.iter().map(|deux| lire(*deux));
-    char::decode_utf16(unites)
-        .map(|lu| lu.unwrap_or(char::REPLACEMENT_CHARACTER))
-        .collect()
+fn lire(octets: &[u8], ecriture: &'static Encoding) -> String {
+    ecriture.decode_without_bom_handling(octets).0.into_owned()
 }
 
-/// Les octets d'une page en texte : le jeu dit par ses premiers octets, sinon par l'en-tête, sinon par la page, sinon UTF-8.
-/// Rend aussi le jeu inconnu qui a été lu comme de l'UTF-8 (rien quand il a été compris).
+/// Les octets d'une page en texte, comme un navigateur : l'écriture dite par ses premiers octets, sinon par l'en-tête,
+/// sinon par la page, sinon UTF-8. Un octet faux est remplacé, jamais refusé.
+/// Rend aussi le nom inconnu qui a été lu comme de l'UTF-8 (rien quand il a été compris).
 pub fn decoder(octets: &[u8], jeu_entete: Option<&str>, html: bool) -> (String, Option<String>) {
-    match octets {
-        [0xff, 0xfe, reste @ ..] => return (utf_16(reste, u16::from_le_bytes), None),
-        [0xfe, 0xff, reste @ ..] => return (utf_16(reste, u16::from_be_bytes), None),
-        _ => {}
+    if let Some((dite, marque)) = Encoding::for_bom(octets) {
+        return (lire(&octets[marque..], dite), None);
     }
-    let jeu = jeu_entete
-        .map(str::to_ascii_lowercase)
-        .or_else(|| if html { jeu_annonce(octets) } else { None });
-    match jeu.as_deref() {
-        None if html => {
-            let texte = String::from_utf8_lossy(octets);
-            let perdus = texte.matches(char::REPLACEMENT_CHARACTER).count();
-            // Une vieille page qui n'annonce rien : comme un navigateur.
-            let vieille = perdus > 0 && texte.chars().filter(|c| !c.is_ascii()).count() == perdus;
-            (
-                if vieille {
-                    windows_1252(octets)
-                } else {
-                    texte.into_owned()
-                },
-                None,
-            )
-        }
-        None | Some("utf-8" | "utf8" | "unicode-1-1-utf-8") => (String::from_utf8_lossy(octets).into_owned(), None),
-        Some("iso-8859-1" | "latin1" | "l1" | "windows-1252" | "cp1252" | "us-ascii" | "ascii") => {
-            (windows_1252(octets), None)
-        }
-        Some("iso-8859-15" | "latin9" | "l9") => (iso_8859_15(octets), None),
-        Some("utf-16" | "utf-16le") => (utf_16(octets, u16::from_le_bytes), None),
-        Some("utf-16be") => (utf_16(octets, u16::from_be_bytes), None),
-        Some(autre) => (String::from_utf8_lossy(octets).into_owned(), Some(autre.to_string())),
+    let annonce = if html { jeu_annonce(octets) } else { None };
+    let dite = jeu_entete
+        .and_then(ecriture)
+        .or_else(|| annonce.as_deref().and_then(de_la_page));
+    if let Some(dite) = dite {
+        return (lire(octets, dite), None);
     }
+    let texte = String::from_utf8_lossy(octets);
+    let inconnu = jeu_entete.map(str::to_ascii_lowercase).or(annonce);
+    if inconnu.is_none() && html {
+        let perdus = texte.matches(char::REPLACEMENT_CHARACTER).count();
+        // Une vieille page qui n'annonce rien : comme un navigateur.
+        if perdus > 0 && texte.chars().filter(|c| !c.is_ascii()).count() == perdus {
+            return (lire(octets, WINDOWS_1252), None);
+        }
+    }
+    (texte.into_owned(), inconnu)
 }
 
 #[cfg(test)]

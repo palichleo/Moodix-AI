@@ -2,8 +2,8 @@
 //! le modèle et son moteur savent faire. Tout ce qui empêche d'ouvrir est dit ici.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use moodix_core::{Annulation, Code, Probleme};
@@ -11,13 +11,13 @@ use moodix_machine::affectation::{Peripheriques, build_cuda};
 use moodix_models::effort;
 use moodix_models::gguf::Disposition;
 use moodix_models::leger;
-use moodix_models::moe::TypeContexte;
 use moodix_models::placement::Savoir;
 use moodix_models::profils::{self, Dense};
 use moodix_models::reglages::Mtp;
+use moodix_models::visual_cpp::Pas;
 use tokio::sync::watch;
 
-use super::choix::{self, AMesurer};
+use super::choix;
 use super::comptes::Comptes;
 use super::devineur::{avec_dflash, sait_dflash, tete_mtp};
 use super::environnement::Variables;
@@ -91,8 +91,41 @@ impl Moteur {
         }
     }
 
+    /// Ouvrir un modèle ferait demander Visual C++ à Windows : aucun départ sans geste de l'utilisateur ne le fait.
+    pub fn demanderait_windows(&self) -> bool {
+        self.options.visual_cpp.manque()
+    }
+
+    /// Posé s'il manque, en le disant sous le modèle et dans son journal.
+    async fn assurer_visual_cpp(&self, arret: &Annulation) -> Result<(), Probleme> {
+        let dit = Mutex::new(String::new());
+        let dire = |pas: Pas| {
+            let texte = pas.texte();
+            let mut dernier = dit.lock().unwrap_or_else(PoisonError::into_inner);
+            if *dernier != texte {
+                self.ecrire(&texte);
+                self.verrou().avis.clone_from(&texte);
+                self.avertir();
+                *dernier = texte;
+            }
+        };
+        self.options
+            .visual_cpp
+            .assurer(arret, &dire)
+            .await
+            .map_err(|probleme| {
+                if arret.est_annulee() {
+                    Probleme::new(Code::MoteurDemarrageInterrompu)
+                } else {
+                    probleme
+                }
+            })?;
+        self.verrou().avis.clear();
+        Ok(())
+    }
+
     async fn preparer(self: &Arc<Self>, mut lancement: Lancement, arret: Annulation, fin: Fin) -> Result<(), Probleme> {
-        let mut peripheriques = self.ses_cartes().await;
+        let peripheriques = self.ses_cartes().await;
         let reglage = suffisance::reglage(&lancement);
         // « Processeur » choisi dans le bloc des cartes : aucune couche sur une carte.
         if peripheriques.as_ref().is_some_and(|p| p.cpu) && lancement.couches_gpu != 0 {
@@ -119,6 +152,8 @@ impl Moteur {
             };
             verifier::fichier(&morceau.to_string_lossy(), &etiquette, true)?;
         }
+        // Avant d'interroger le moteur : sans Visual C++, Windows ne l'ouvre pas.
+        self.assurer_visual_cpp(&arret).await?;
         let fichiers: f64 = morceaux
             .iter()
             .map(PathBuf::as_path)
@@ -333,66 +368,12 @@ impl Moteur {
                 allege,
             }
         });
-        // Ce que le modèle demande à ses cartes, compté par son moteur ; sinon, nos formules.
-        let genres = lancement
-            .options
-            .kv_cache
-            .genre()
-            .map_or_else(|| vec![TypeContexte::F16, TypeContexte::Q8_0], |voulu| vec![voulu]);
-        let sur = |cartes: usize| AMesurer {
-            moteur: Path::new(&lancement.moteur),
-            modele: &modele,
-            contexte: lancement.contexte,
-            places: 1,
-            genre: TypeContexte::F16,
-            remplacement: &remplacement,
-            table: compte
-                .as_ref()
-                .is_some_and(|compte| compte.tenseurs.contains_key("per_layer_token_embd.weight")),
-            cartes,
-        };
-        let compter = async |variables: &Variables, cartes: usize| {
-            let mut variables = variables.clone();
-            environnement::poser(&mut variables, "LLAMA_ARG_FIT", "on");
-            tokio::select! {
-                comptes = Comptes::demander(&*self.options.sondes, sur(cartes), &genres, plusieurs_places, &variables) => Ok(comptes),
-                () = arret.annulee() => Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
-            }
-        };
-        let cartes = peripheriques.as_ref().filter(|p| !p.cpu).map_or(1, |p| p.cards.len());
-        let mut comptes = Comptes::default();
-        if lancement.chat && lancement.couches_gpu > 0 && cartes > 0 {
-            let connue = |genre: &TypeContexte| {
-                self.options.sondes.mesure_connue(&AMesurer {
-                    genre: *genre,
-                    ..sur(cartes)
-                })
-            };
-            let deja = genres.iter().all(|genre| connue(genre).is_some());
-            comptes = compter(&variables, cartes).await?;
-            // Ses cartes ont été choisies d'après une estimation, trop large ou trop juste : elles le sont de nouveau, d'après
-            // ce compte.
-            if !deja && genres.iter().any(|genre| comptes.a(1).de(*genre).is_some()) {
-                let revues = self.ses_cartes().await.filter(|p| !p.cpu && !p.cards.is_empty());
-                if let Some(revues) = revues.filter(|p| Some(p) != peripheriques.as_ref()) {
-                    variables = sans_ses_cartes;
-                    donner(&mut variables, &revues);
-                    comptes = compter(&variables, revues.cards.len()).await?;
-                    peripheriques = Some(revues);
-                }
-            }
-        }
-        if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.cpu) {
-            self.ouvrir_l_essai(&reglage, peripheriques.cards.len());
-        }
-        let cle = hex::encode(rand::random::<[u8; 24]>());
-        {
-            let mut interieur = self.verrou();
-            interieur.architecture = profil.as_ref().map(|p| p.architecture);
-            interieur.du_chat = lancement.chat.then(|| (lancement.modele.clone(), tirage));
-            interieur.adresse = Some((0, cle));
-        }
-        let contexte = Contexte {
+        let seize = lancement.seize
+            || self
+                .options
+                .sondes
+                .refuse_les_8_bits(Path::new(&lancement.moteur), Path::new(&modele));
+        let mut contexte = Contexte {
             lancement,
             reglage,
             modele,
@@ -405,7 +386,9 @@ impl Moteur {
             dense,
             savoir,
             blocs,
-            comptes,
+            seize,
+            plusieurs_places,
+            comptes: Comptes::default(),
             devineur,
             avis_moteur,
             projecteur,
@@ -415,6 +398,33 @@ impl Moteur {
             peripheriques,
             _fin: fin,
         };
+        // Ce que le modèle demande à ses cartes, compté par son moteur ; sinon, nos formules.
+        let deja = self.options.sondes.mesure_connue(&contexte.a_mesurer()).is_some();
+        contexte.comptes = self.faire_compter(&contexte).await?;
+        // Ses cartes ont été choisies d'après une estimation, trop large ou trop juste : elles le sont de nouveau, d'après
+        // ce compte.
+        if !deja && contexte.comptes.a(1).is_some() {
+            let revues = self.ses_cartes().await.filter(|p| !p.cpu && !p.cards.is_empty());
+            if let Some(revues) = revues.filter(|p| Some(p) != contexte.peripheriques.as_ref()) {
+                contexte.variables = sans_ses_cartes;
+                donner(&mut contexte.variables, &revues);
+                contexte.peripheriques = Some(revues);
+                contexte.comptes = self.faire_compter(&contexte).await?;
+            }
+        }
+        if let Some(peripheriques) = contexte.peripheriques.as_ref().filter(|p| !p.cpu) {
+            self.ouvrir_l_essai(&contexte.reglage, peripheriques.cards.len());
+        }
+        let cle = hex::encode(rand::random::<[u8; 24]>());
+        {
+            let mut interieur = self.verrou();
+            interieur.architecture = contexte.profil.as_ref().map(|p| p.architecture);
+            interieur.du_chat = contexte
+                .lancement
+                .chat
+                .then(|| (contexte.lancement.modele.clone(), tirage));
+            interieur.adresse = Some((0, cle));
+        }
         let lance = self.lancer(&contexte, 0, true).await?;
         let moteur = self.clone();
         tokio::spawn(async move { moteur.suivre(contexte, lance).await });

@@ -138,17 +138,14 @@ export function setupChoix(a) {
     banded = records.length > 0;
     sayBand();
     if (!records.length) return choice.paint(0);
-    const places = new Set(records.map(record => record.projectId || 'inbox'));
     choice.paint(records.length, {
       why: {
         download: records.some(record => outputOf(record).originalUrl) ? '' : 'Ces prises n’ont pas leur fichier ici.',
         bobine: !a.toBobine
           ? 'Les bobines ne sont pas disponibles ici.'
-          : places.size > 1
-            ? 'Choisissez des prises d’un seul projet.'
-            : records.every(record => mediaOf(record) === 'object')
-              ? 'Un objet 3D ne va pas sur une bobine.'
-              : '',
+          : records.every(record => mediaOf(record) === 'object')
+            ? 'Un objet 3D ne va pas sur une bobine.'
+            : '',
         remove: a.busy() || '',
       },
       pressed: choicePressed(records.map(outputOf)),

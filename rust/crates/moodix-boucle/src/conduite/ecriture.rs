@@ -9,6 +9,7 @@ use crate::tour::{Effet, EtatTour};
 use moodix_agent::transcription;
 use moodix_core::evenements::Genre as GenreEvenement;
 use moodix_core::{Code, Probleme};
+use moodix_store::recherche::citations;
 use moodix_store::souvenirs::a_retenir;
 use moodix_store::{Sql, conversations, tours};
 
@@ -29,7 +30,7 @@ impl Conduite {
             // Le plan du tour aussi, sur son dernier message de Moodix.
             crate::taches::poser(&donnees.taches, &mut self.messages[debut..]);
         }
-        let ligne = tours::Ligne {
+        let mut ligne = tours::Ligne {
             id: self.vivant.id.clone(),
             conversation: self.vivant.conversation.clone(),
             etat: etat.nom().into(),
@@ -41,6 +42,7 @@ impl Conduite {
                 .map_err(Probleme::interne)?,
             json: serde_json::to_value(&donnees).map_err(Probleme::interne)?,
         };
+        let deja = self.revision.is_some();
         let gardee = conversation.then(|| {
             let mut entree = Map::new();
             entree.insert("id".into(), json!(self.vivant.conversation));
@@ -89,15 +91,22 @@ impl Conduite {
         let a_retenir = if etat.fini() { donnees.a_retenir } else { 0 };
         let dehors = donnees.dehors.clone();
         let rendu = self.rendu;
-        // Aucun message ne l'a lancée : une suite ne fait jamais revenir une conversation effacée.
+        // Aucun message ne l'a lancée : une suite ne fait jamais revenir une conversation supprimée.
         let de_suite = !donnees.suites.is_empty();
         let ecrite = self
             .services
             .base
             .faire(move |connexion| {
                 let transaction = connexion.transaction().sql()?;
+                if let Some(etapes) = ligne.json.get_mut("etapes") {
+                    citations::dans_un_tour(&transaction, etapes)?;
+                }
                 let resume = match a_ecrire {
                     Some(_) if de_suite && conversations::resume_de(&transaction, &ligne.conversation)?.is_none() => {
+                        return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
+                    }
+                    // Effacée pour de bon depuis : elle ne revient pas.
+                    Some(_) if deja && !conversations::existe(&transaction, &ligne.conversation)? => {
                         return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
                     }
                     Some(mut entree) => {
@@ -106,11 +115,12 @@ impl Conduite {
                             exiger_projet: true,
                         };
                         match conversations::enregistrer_dans(&transaction, &dossier, &entree, &options) {
-                            // Enregistrée ailleurs pendant le tour (un autre onglet) : le tour, qui la conduit, l'écrit
-                            // quand même. Ce qu'il remplace reste dans les versions gardées si des messages en partent.
+                            // Changée ailleurs pendant le tour (ce qu'elle citait s'est effacé) : le tour, qui la conduit,
+                            // l'écrit quand même. Aucune page n'y met de message d'ici là (`corbeille::enregistrer`).
                             Err(probleme) if probleme.code == Code::ConversationPerimee => {
-                                tracing::warn!("Conversation écrite ailleurs pendant un tour : le tour la récrit.");
-                                entree.remove("revision");
+                                tracing::info!("Conversation changée pendant un tour : le tour la récrit.");
+                                let lue = conversations::resume_de(&transaction, &ligne.conversation)?;
+                                entree.insert("revision".into(), lue.unwrap_or_default()["revision"].clone());
                                 Some(conversations::enregistrer_dans(
                                     &transaction,
                                     &dossier,
@@ -142,9 +152,18 @@ impl Conduite {
                     )?;
                 }
                 transaction.commit().sql()?;
+                moodix_store::effacement::finir(connexion);
                 Ok(resume)
             })
             .await;
+        // Un sous-agent dont la conversation est partie avec la réponse qui l'avait lancé : ce qu'il écrivait encore aussi.
+        if sous_agent && matches!(&ecrite, Err(probleme) if probleme.code == Code::ConversationOuImageIntrouvable) {
+            let (dossier, id) = (
+                self.services.historique_dossier.clone(),
+                self.vivant.conversation.clone(),
+            );
+            let _ = tokio::task::spawn_blocking(move || conversations::effacer_dossier(&dossier, &id)).await;
+        }
         // L'état ne se dit qu'une fois écrit : « fini » annoncé avant, le message suivant repartait d'une conversation
         // sans la dernière réponse. Un tour qui finit finit quand même si la base refuse.
         if ecrite.is_ok() || etat.fini() {

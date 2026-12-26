@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::a_reprendre::{self, Reprise};
 use crate::refaire::Resultat;
 use crate::texte::{NOTE_BOBINE, NOTE_STUDIO, debut};
-use crate::{Sql, conversations, projets, tours};
+use crate::{Sql, conversations, effacement, projets, tours};
 
 /// D'où la création a été lancée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,6 +286,7 @@ pub fn ranger(
             "instructions".into(),
             lue.get("instructions").cloned().unwrap_or_else(|| json!("")),
         );
+        entree.insert("revision".into(), lue["revision"].clone());
     } else {
         let projet = if projets::exiger(&transaction, &trace.projet).is_ok() {
             trace.projet.as_str()
@@ -348,6 +349,7 @@ pub fn ranger(
     };
     let resume = conversations::enregistrer_dans(&transaction, historique, &entree, &options)?;
     transaction.commit().sql()?;
+    effacement::finir(connexion);
     Ok(Rangement::Ecrite { resume, ajoutee })
 }
 

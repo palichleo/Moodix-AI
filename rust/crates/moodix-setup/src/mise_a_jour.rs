@@ -4,10 +4,10 @@
 //!    plus récente que celle en place, jamais plus ancienne qu'un manifeste déjà vu (`canal`).
 //! 2. Préparer (le serveur, sur « Installer », jamais pendant une création) : le paquet téléchargé, vérifié,
 //!    extrait dans `versions/<nouvelle>`, à côté de la version en place, qui ne bouge pas.
-//! 3. Appliquer (le lanceur de la racine, `--appliquer-maj <plan>`, détaché, une fois le serveur arrêté) : la base
-//!    sauvegardée, la bascule (`actuelle.json`), la nouvelle version lancée sur le même port ; si elle ne répond pas
-//!    avec sa version et le jeton donné dans la minute, elle est arrêtée, la base remise, la version d'avant
-//!    rebasculée et relancée. Ce que la page lit : `update-status.json` des données, comme avant.
+//! 3. Appliquer (le lanceur de la racine, `--appliquer-maj <plan>`, détaché, une fois le serveur arrêté, ou arrêté de
+//!    force s'il reste bloqué) : la base sauvegardée, la bascule (`actuelle.json`), la nouvelle version lancée sur le même
+//!    port ; si elle ne répond pas avec sa version et le jeton donné dans la minute, elle est arrêtée, la base remise, la
+//!    version d'avant rebasculée et relancée. Ce que la page lit : `update-status.json` des données, comme avant.
 //! 4. Coupée entre la bascule et la réponse de la nouvelle version (le courant) : le double clic suivant la finit
 //!    (`finir_la_coupee`), par le même chemin. Une version posée par l'installeur (`a_confirmer`) s'essaie de même.
 
@@ -31,14 +31,14 @@ use crate::sur;
 use crate::verrou;
 use crate::version::Version;
 
-pub const STATUT: &str = "update-status.json";
+pub use moodix_store::effacement::STATUT;
 /// La dernière version qui n'a pas démarré : elle n'est plus proposée (une plus récente, si).
 const REFUSEE: &str = "version-refusee.json";
 const DOSSIER: &str = "mises-a-jour";
 const PLAN: &str = "plan.json";
 /// La version d'avant est en train de revenir : coupé là, ce retour se finit, la nouvelle version n'est plus essayée.
 const REVIENT: &str = "rolling-back";
-/// Un serveur finit ce qu'il a commencé avant de s'arrêter, en deux minutes au plus : attendu plus que cela.
+/// Un serveur finit ce qu'il a commencé avant de s'arrêter, en deux minutes au plus : attendu plus que cela, il est bloqué.
 const ARRET: Duration = Duration::from_secs(5 * 60);
 /// La base, et le journal que laisse un serveur qui a planté.
 const BASE: [&str; 2] = ["moodix.sqlite", "moodix.sqlite-wal"];
@@ -228,25 +228,55 @@ pub fn detacher(commande: &mut Command) {
     }
 }
 
-/// Attend que le serveur d'avant soit arrêté : plus rien sur le port, plus de `moodix.instance`.
-fn attendre_l_arret(plan: &Plan) -> bool {
-    let fin = Instant::now() + ARRET;
-    // Un serveur qui plante en s'arrêtant laisse son fichier : son processus fini suffit alors.
+/// Attend que le serveur d'avant soit parti : personne ne tient les données, plus rien sur le port, et `moodix.instance`
+/// ne nomme plus un processus vivant. Passé `arret`, il est bloqué : arrêté de force, lui seul (le numéro qu'il avait écrit,
+/// et un programme de cette installation), et seules les données comptent ensuite. L'arrêt refusé, il est attendu.
+/// Faux : il est parti et un autre Moodix tient déjà les données, jamais un second à côté de lui.
+fn attendre_l_arret(plan: &Plan, disposition: &Disposition, arret: Duration) -> bool {
+    let fin = Instant::now() + arret;
     let instance = plan.donnees.join("moodix.instance");
+    let numero = |dite: &serde_json::Value| dite["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
+    // Celui qui s'arrête, lu tout de suite : un Moodix ouvert ensuite n'est jamais visé.
+    let mut ancien = disposition::lire_json(&instance).as_ref().and_then(numero);
+    // Un serveur qui plante en s'arrêtant laisse son fichier : son processus fini suffit alors.
     let parti = || match disposition::lire_json::<serde_json::Value>(&instance) {
-        Some(dite) => dite["pid"]
-            .as_u64()
-            .and_then(|pid| u32::try_from(pid).ok())
-            .is_some_and(|pid| !moodix_machine::processus::vivant(pid)),
+        Some(dite) => numero(&dite).is_some_and(|pid| !moodix_machine::processus::vivant(pid)),
         None => !instance.exists(),
     };
-    while Instant::now() < fin {
-        if !repond(plan.port) && parti() {
+    loop {
+        let tard = Instant::now() >= fin;
+        // Le serveur tient ce verrou tant qu'il vit.
+        let tenues = verrou::prendre(&plan.donnees.join("moodix.verrou")).is_none();
+        if !tenues && (tard || (!repond(plan.port) && parti())) {
             return true;
+        }
+        if tard
+            && tenues
+            && let Some(pid) = ancien
+        {
+            if !moodix_machine::processus::vivant(pid) {
+                return false;
+            }
+            if moodix_machine::processus::arreter_de_force(pid, &disposition.versions()) {
+                tracing::warn!("Moodix d’avant bloqué : arrêté (processus {pid})");
+                ancien = None;
+                continue;
+            }
         }
         thread::sleep(Duration::from_millis(200));
     }
-    false
+}
+
+/// Le port `prefere` s'il est libre, sinon un de ceux de Moodix, sinon n'importe lequel : pris par un autre programme, ce
+/// n'est pas la faute de la nouvelle version.
+fn port_libre(prefere: u16) -> u16 {
+    [prefere]
+        .into_iter()
+        .chain(moodix_core::PORTS)
+        .chain([0])
+        .filter(|port| *port == 0 || !repond(*port))
+        .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?.local_addr().ok())
+        .map_or(prefere, |libre| libre.port())
 }
 
 /// La base copiée avant la bascule : la nouvelle version peut changer son format (moodix-store garde aussi sa copie
@@ -255,8 +285,8 @@ pub fn sauvegarder_la_base(donnees: &Path, version: &str) -> Result<Option<PathB
     if !donnees.join(BASE[0]).is_file() {
         return Ok(None);
     }
-    let sauvegardes = donnees.join("sauvegardes");
-    let dossier = sauvegardes.join(format!("avant-{version}"));
+    let sauvegardes = moodix_store::effacement::sauvegardes(donnees);
+    let dossier = moodix_store::effacement::avant(donnees, version);
     // Refaite de rien : le journal d'une tentative d'avant se rejouerait sur la base de maintenant.
     sur::effacer_dossier(&dossier).map_err(paquet::ecriture)?;
     fs::create_dir_all(&dossier).map_err(paquet::ecriture)?;
@@ -371,18 +401,24 @@ fn finir(plan: &Plan, state: &str, error: String, pid: Option<u32>) -> Statut {
 
 /// Applique un plan (le lanceur, détaché). Rend l'état final écrit dans `update-status.json`.
 pub fn appliquer(plan: &Plan) -> Statut {
+    appliquer_apres(plan, ARRET)
+}
+
+/// Le même, le serveur d'avant tenu pour bloqué après `arret` (les essais n'attendent pas cinq minutes).
+#[doc(hidden)]
+pub fn appliquer_apres(plan: &Plan, arret: Duration) -> Statut {
     let disposition = Disposition {
         racine: plan.racine.clone(),
     };
     ecrire_statut(&plan.donnees, "installing", &plan.version, "", None);
-    if !attendre_l_arret(plan) {
-        return finir(
-            plan,
-            "error",
-            "Moodix ne s’est pas arrêté : la mise à jour attend le prochain lancement.".into(),
-            None,
-        );
+    if !attendre_l_arret(plan, &disposition, arret) {
+        let raison = "Moodix était déjà rouvert : la mise à jour n’a pas été faite.";
+        return finir(plan, "rolled-back", raison.into(), None);
     }
+    let mut plan = plan.clone();
+    // Le même port, sauf pris entre-temps par un autre programme.
+    plan.port = port_libre(plan.port);
+    let plan = &plan;
     // Jamais en même temps que l'installeur, qui écrirait dans la même installation.
     let _verrou = match verrou::ecrire_dans(&disposition.racine, Duration::from_secs(plan.delai.max(5))) {
         Ok(verrou) => verrou,
@@ -445,16 +481,8 @@ pub fn finir_la_coupee(disposition: &Disposition) -> Option<Statut> {
     plan.donnees.clone_from(&donnees);
     // La fenêtre que ce double clic ouvrira conduit le serveur.
     plan.controle = true;
-    // Le port d'alors a pu être pris depuis : ce n'est pas la faute de cette version.
-    let libre = [plan.port]
-        .into_iter()
-        .chain(moodix_core::PORTS)
-        .chain([0])
-        .filter(|port| *port == 0 || !repond(*port))
-        .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?.local_addr().ok());
-    if let Some(libre) = libre {
-        plan.port = libre.port();
-    }
+    // Le port d'alors a pu être pris depuis.
+    plan.port = port_libre(plan.port);
     let sauvegarde = donnees.join("sauvegardes").join(format!("avant-{}", plan.version));
     let sauvegarde = sauvegarde.is_dir().then_some(sauvegarde);
     let sauvegarde = sauvegarde.as_deref();
@@ -677,7 +705,23 @@ mod essais {
             thread::sleep(Duration::from_secs(6));
             fs::remove_file(instance).unwrap();
         });
-        assert!(attendre_l_arret(&plan));
+        let disposition = Disposition {
+            racine: plan.racine.clone(),
+        };
+        let debut = Instant::now();
+        assert!(attendre_l_arret(&plan, &disposition, ARRET));
+        assert!(debut.elapsed() >= Duration::from_secs(6));
+    }
+
+    /// Le port d'alors pris entre-temps par un autre programme : un autre ; libre, le même.
+    #[test]
+    fn un_port_pris_par_un_autre_en_donne_un_autre() {
+        let autre = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let pris = autre.local_addr().unwrap().port();
+        let libre = port_libre(pris);
+        assert!(libre != pris && libre != 0, "{libre}");
+        drop(autre);
+        assert_eq!(port_libre(pris), pris);
     }
 
     /// Une préparation ratée ne garde pas des centaines de Mo sur le disque.

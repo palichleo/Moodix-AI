@@ -39,7 +39,7 @@ export function enregistrement(moodix) {
    * made without a prompt, was never named, whatever was written next.
    */
   async function nameConversation(messages, conversationId) {
-    if (!state.saveHistory || !conversationId || state.named?.has(conversationId)) return;
+    if (!state.saveHistory || !conversationId) return;
     // What the user wrote and what they made in the Studio (its prompt): not what the application
     // writes for the model (the copies of a creation it looks at).
     const said = messages.filter(
@@ -50,6 +50,9 @@ export function enregistrement(moodix) {
         (!message.internal || (typeof message.content === 'string' && STUDIO_LINE.test(message.content))),
     );
     if (!said.length || said.filter(message => !message.internal).length > 3) return;
+    // Son premier message modifié, le nom qu'il avait donné est parti avec lui : elle en reçoit un autre.
+    const premier = JSON.stringify(said[0].content);
+    if (state.named?.get(conversationId) === premier) return;
     // The first as it is (a picture it opens on names it); of the next two, the words alone.
     const words = message =>
       typeof message.content === 'string' ? message.content : (message.content ?? []).filter(part => part?.type === 'text');
@@ -58,7 +61,7 @@ export function enregistrement(moodix) {
         await api('history/title', { id: conversationId, contents: [said[0].content, ...said.slice(1, 3).map(words)] })
       ).json();
       if (answer.later) return;
-      (state.named ??= new Set()).add(conversationId);
+      (state.named ??= new Map()).set(conversationId, premier);
       const named = answer.conversation;
       if (!named?.title) return;
       state.historyItems = (state.historyItems || []).map(item => (item.id === named.id ? { ...item, title: named.title } : item));

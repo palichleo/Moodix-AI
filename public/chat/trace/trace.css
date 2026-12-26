@@ -225,6 +225,11 @@
 .etape.barree .ligne-objet {
   text-decoration: line-through 1px;
 }
+/* Ce qu'elle visait n'existe plus. */
+.etape.partie .ligne-objet {
+  color: var(--gris-2);
+  font-style: italic;
+}
 .ligne-fleche {
   display: flex;
   justify-content: flex-end;

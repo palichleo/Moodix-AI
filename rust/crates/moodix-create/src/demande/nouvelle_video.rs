@@ -55,6 +55,8 @@ impl Createur {
             (Some(l), Some(h)) => Some((l as f64, h as f64)),
             _ => None,
         };
+        // Un format que l'appel disait l'emporte sur celui de la prise : la note ne dit pas l'avoir gardé.
+        let garde_son_format = taille.is_some() && nouvelle.arguments.get("format").is_none();
         let mut nouvel_appel = appel.clone();
         nouvel_appel["function"]["name"] = json!("create_video");
         nouvel_appel["function"]["arguments"] = json!(moodix_core::json::ecrire(&nouvelle.arguments));
@@ -66,7 +68,7 @@ impl Createur {
                 sortie.as_ref().and_then(|s| s.get("take")),
                 nouvelle.images,
                 nouvelle.longueur_gardee,
-                taille.is_some(),
+                garde_son_format,
             ),
         })
     }

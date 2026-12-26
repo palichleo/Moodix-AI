@@ -410,13 +410,73 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
     pick('w');
     shown().choose({ id: '480p' });
     assert.equal(shown().size, '848 × 480');
+    // (Lot 286) Each model is found as it was left: MiniMax H3 keeps the 1080p set on it, whatever Wan 2.2 was asked.
     pick('m');
+    assert.equal(shown().size, '1920 × 1088');
+    shown().choose({ id: '480p' });
     assert.equal(shown().size, '768 × 448');
     // A size of « ··· » that is none of the three: « ··· » lit; another format keeps its points.
     shown().choose({ size: '1024 × 576' });
     assert.deepEqual([shown().size, shown().named], ['1024 × 576', '···']);
     format('1:1');
     assert.deepEqual([shown().size, shown().named], ['768 × 768', '720p']);
+  } finally {
+    restore();
+  }
+});
+
+test('revenir à un modèle retrouve ce qu’on y avait réglé : format, taille, graine (lot 286)', async () => {
+  const model = (id, name, family) => ({
+    id,
+    name,
+    family,
+    media: 'video',
+    direct: true,
+    seeded: true,
+    roles: {},
+    limits: sizes,
+    size: { width: 768, height: 448 },
+    settings: [],
+  });
+  const page = await studioPage({
+    create_image: [still],
+    create_video: [model('a', 'LTX 2.5', 'ltx25'), model('b', 'MiniMax H3', 'minimax_h3'), model('c', 'Autre', 'autre')],
+  });
+  const { body, restore } = page;
+  const shown = () => resolutionShown(body),
+    format = () => body.find('studio-bar-format')[0].value,
+    seed = () => body.find('studio-seed')[0].children[1],
+    type = value => {
+      seed().value = value;
+      seed().oninput();
+    },
+    pick = id => {
+      const list = body.find('studio-model-pick')[0];
+      list.value = id;
+      list.onchange();
+    };
+  try {
+    page.mode('video');
+    body.find('studio-more-pill')[0].onclick();
+    // Sur le premier : une taille de la liste et une graine tapées.
+    shown().choose({ size: '1024 × 576' });
+    type('42');
+    // Sur le second : un autre format, une résolution nommée, une autre graine.
+    pick('b');
+    chooseFormat(body, '9:16');
+    shown().choose({ id: '480p' });
+    const [second, sien] = [shown().size, format()];
+    type('7');
+    // Chacun retrouve les siens, autant de fois qu'on y revient.
+    for (let tour = 0; tour < 2; tour++) {
+      pick('a');
+      assert.deepEqual([shown().size, format(), seed().value], ['1024 × 576', '16:9', '42']);
+      pick('b');
+      assert.deepEqual([shown().size, format(), seed().value], [second, sien, '7']);
+    }
+    // Un modèle jamais pris en main garde ce qui suit d'un modèle à l'autre : le format, la résolution nommée.
+    pick('c');
+    assert.deepEqual([format(), shown().named], [sien, '480p']);
   } finally {
     restore();
   }
@@ -2649,7 +2709,7 @@ test('the screen: its format and length at the top left, no « i » (a click in 
   }
 });
 
-test('the floppy disk keeps the settings of the model, given back each time it is chosen; nothing « Fixe » is kept', async () => {
+test('the floppy disk keeps the settings of the model; chosen again, it is as it was left; nothing « Fixe » is kept', async () => {
   const lengths = { seconds: [121 / 24, 193 / 24, 241 / 24], standard: 121 / 24 },
     free = {
       id: 'h',
@@ -2733,13 +2793,14 @@ test('the floppy disk keeps the settings of the model, given back each time it i
     await disk().onclick();
     await settle();
     assert.deepEqual(Object.keys(posted[1].preset), ['styles'], 'length, size and seed fixed: none of them kept');
-    // Back to H3: its saved settings come back. (0.6.861) The length of the pill, its raw value.
+    // Back to H3: as it was left (lot 286), the length moved after the saving too, and the disk says it is not kept;
+    // the rest as saved. (0.6.861) The length of the pill, its raw value.
     model('h');
-    assert.equal(duration().attributes['aria-valuenow'], String(193 / 24));
-    assert.equal(duration().attributes['aria-valuetext'], '08.04 S');
+    assert.equal(duration().attributes['aria-valuenow'], String(241 / 24));
+    assert.equal(duration().attributes['aria-valuetext'], '10.04 S');
     assert.equal(body.find('studio-seed')[0].children[1].value, '42');
     assert.equal(body.find('studio-lora-switch')[0].checked, true);
-    assert.equal(disk().dataset.state, 'still');
+    assert.equal(disk().dataset.state, 'changed');
   } finally {
     restore();
   }
@@ -9760,9 +9821,9 @@ test('what is being written in another mode stays when a take is made in the con
           ? body => (body.estimate ? { workflowName: 'LTX 2.5', seconds: 5.042 } : proposalOf({ prompt: body.arguments.prompt }).request)
           : route === 'montages/save'
             ? body => (kept.push(body.montage), { ...body.montage, createdAt: 'a', updatedAt: 'b' })
-            : /^montages\/[^/]+\/m1$/.test(route)
+            : /^montages\/m1$/.test(route)
               ? () => stored
-              : /^montages\/[^/]+$/.test(route)
+              : /^montages$/.test(route)
                 ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                 : undefined,
   });
@@ -9966,9 +10027,9 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
               ? () => outcome.job
             : route === 'montages/save'
               ? body => (kept.push(body.montage), { ...body.montage, createdAt: 'a', updatedAt: 'b' })
-              : /^montages\/[^/]+\/m1$/.test(route)
+              : /^montages\/m1$/.test(route)
                 ? () => stored
-                : /^montages\/[^/]+$/.test(route)
+                : /^montages$/.test(route)
                   ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                   : undefined,
     });
@@ -10277,9 +10338,9 @@ test('the bobine asks each take to its own model by its name, LTX 2.5 unless ano
           ? undefined
           : route === 'tools/action'
             ? () => ({ workflowName: 'LTX 2.5' })
-            : /^montages\/[^/]+\/m1$/.test(route)
+            : /^montages\/m1$/.test(route)
               ? () => stored(model, bare)
-              : /^montages\/[^/]+$/.test(route)
+              : /^montages$/.test(route)
                 ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                 : undefined,
     });
@@ -10318,9 +10379,9 @@ test('regarder une prise à créer de la bobine ne l’écrit pas ; son image de
             ? () => ({ id: 'j', state: 'error', error: 'La mémoire a manqué.' })
             : route === 'montages/save'
               ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-              : /^montages\/[^/]+\/m1$/.test(route)
+              : /^montages\/m1$/.test(route)
                 ? () => stored
-                : /^montages\/[^/]+$/.test(route)
+                : /^montages$/.test(route)
                   ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                   : undefined,
   });
@@ -10375,9 +10436,9 @@ test('the wand of the bobine: the chat model brought back, with what can stop th
             ? () => ({ workflowName: 'LTX 2.5' })
             : route === 'montages/save'
               ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-              : /^montages\/[^/]+\/m1$/.test(route)
+              : /^montages\/m1$/.test(route)
                 ? () => stored
-                : /^montages\/[^/]+$/.test(route)
+                : /^montages$/.test(route)
                   ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                   : undefined,
   });
@@ -10426,7 +10487,7 @@ test('a request of the conversation (0.6.710; written in the bobine before): the
             ? () => ({ workflowName: 'LTX 2.5', seconds: 5.042 })
             : route === 'montages/save'
               ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-              : /^montages\/[^/]+$/.test(route)
+              : /^montages$/.test(route)
                 ? () => ({ montages: [] })
                 : undefined,
   });
@@ -10473,9 +10534,9 @@ test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the ch
             ? () => ({ workflowName: 'LTX 2.5', seconds: 5.042 })
             : route === 'montages/save'
               ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-              : /^montages\/[^/]+\/m1$/.test(route)
+              : /^montages\/m1$/.test(route)
                 ? () => stored
-                : /^montages\/[^/]+$/.test(route)
+                : /^montages$/.test(route)
                   ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                   : undefined,
   });
@@ -12506,9 +12567,9 @@ test('(0.6.600) a take of the bobine set in the panel waits for the take of the 
     montages = route =>
       route === 'montages/save'
         ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-        : /^montages\/[^/]+\/m1$/.test(route)
+        : /^montages\/m1$/.test(route)
           ? () => stored
-          : /^montages\/[^/]+$/.test(route)
+          : /^montages$/.test(route)
             ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
             : undefined,
     video = ltxBobine();
@@ -12844,9 +12905,9 @@ test('(0.6.742, relecture) the case « Réplique » of a take of the bobine is g
           ? () => ({ workflowName: 'LTX 2.5', seconds: 5.042 })
           : route === 'montages/save'
             ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-            : /^montages\/[^/]+\/m1$/.test(route)
+            : /^montages\/m1$/.test(route)
               ? () => stored
-              : /^montages\/[^/]+$/.test(route)
+              : /^montages$/.test(route)
                 ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                 : undefined,
   });
@@ -12916,9 +12977,9 @@ const reelRoutes = (stored = emptyReel) =>
         ? undefined
         : route === 'montages/save'
           ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
-          : /^montages\/[^/]+\/m1$/.test(route)
+          : /^montages\/m1$/.test(route)
             ? () => stored
-            : /^montages\/[^/]+$/.test(route)
+            : /^montages$/.test(route)
               ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
               : undefined,
   });
@@ -13325,9 +13386,9 @@ test('les gestes sur le lecteur de la bobine portent leur dessin, ceux du jeu «
     get: (_, route) =>
       route === 'tools/actions'
         ? () => ({ upscale: ['video'], extend_video: ['video'], refilm_video: ['video'], interpolate: ['video'] })
-        : /^montages\/[^/]+\/m1$/.test(String(route))
+        : /^montages\/m1$/.test(String(route))
           ? () => stored
-          : /^montages\/[^/]+$/.test(String(route))
+          : /^montages$/.test(String(route))
             ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
             : undefined,
   });
@@ -13513,9 +13574,9 @@ test('une image importée pendant qu’une prise de la bobine se met dans le pan
             ? () => ({ workflowName: 'LTX 2.5', seconds: 5.042 })
             : route === 'montages/save'
               ? body => (enregistres.push(body.montage), { ...body.montage, createdAt: 'a', updatedAt: 'b' })
-              : /^montages\/[^/]+\/m1$/.test(route)
+              : /^montages\/m1$/.test(route)
                 ? () => stocke
-                : /^montages\/[^/]+$/.test(route)
+                : /^montages$/.test(route)
                   ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
                   : undefined,
     }),
@@ -14210,9 +14271,9 @@ async function plaqueDeLaBobine({ plans, ...options } = {}) {
   const page = await queueStudio({ tools: outilsDeSuite(), video: ltxBobine(), runs: prisesDeSuite(), ...options }, route =>
     route === 'montages/save'
       ? body => (garde.push(body.montage), { ...body.montage, createdAt: 'a', updatedAt: 'b' })
-      : /^montages\/[^/]+\/m1$/.test(route)
+      : /^montages\/m1$/.test(route)
         ? () => stored
-        : /^montages\/[^/]+$/.test(route)
+        : /^montages$/.test(route)
           ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
           : undefined,
   );

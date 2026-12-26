@@ -31,10 +31,10 @@ const GIVEN = {
   reference: 'les références',
   source: 'l’image à modifier',
 };
-export const FRAME = 'Une image tirée d’une vidéo ne part pas encore vers un service CLOUD.';
+export const FRAME = 'Une image tirée d’une vidéo ne part pas encore vers un service en ligne.';
 /** Le mot du serveur (moodix-create/distant/studio.rs) : une vidéo ou un son de cet ordinateur ne part jamais. */
-export const FROM_COMPUTER = 'Aucune vidéo ni aucun son de cet ordinateur ne part vers un service CLOUD.';
-export const ONE_AT_A_TIME = 'En CLOUD, une création à la fois : un prix et un accord pour chacune.';
+export const FROM_COMPUTER = 'Aucune vidéo ni aucun son de cet ordinateur ne part vers un service en ligne.';
+export const ONE_AT_A_TIME = 'En ligne, une création à la fois : un prix et un accord pour chacune.';
 
 const given = (inputs, role) => (inputs?.[role] ?? []).filter(item => item?.source);
 
@@ -238,7 +238,7 @@ export function cloudMismatch(wanted, proposed) {
       (proposed?.notes ?? []).find(Boolean) ??
       `${wanted.model.name} n’a pas été proposé : rien n’est parti. Choisissez un autre modèle.`
     );
-  return 'Le serveur a proposé une création CLOUD à la place du modèle choisi : rien n’est parti.';
+  return 'Le serveur a proposé une création en ligne à la place du modèle choisi : rien n’est parti.';
 }
 
 /**
@@ -261,7 +261,7 @@ export function cloudTake(record) {
     // « OpenRouter · 0,37 $ » ; sa bulle : par quel compte, et le prix accordé quand le coût réel est connu.
     value: [account, amount].filter(Boolean).join(' · '),
     title:
-      `Créée chez ${account || 'un service CLOUD'}` +
+      `Créée chez ${account || 'un service en ligne'}` +
       (Number.isFinite(cloud.price) ? ` · prix accordé ${dollars(cloud.price)}` : '') +
       (Number.isFinite(cloud.cost) ? ` · coût ${dollars(cloud.cost)}` : '') +
       (over ? ' · facturée plus que le prix accordé : la dépense réelle est comptée' : ''),

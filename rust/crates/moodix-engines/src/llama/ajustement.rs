@@ -1,12 +1,9 @@
 //! Les cartes d'un lancement : leur ordre, la marge que llama.cpp doit laisser sur chacune, ce qu'il mettra sur le
 //! processeur, et si le modèle tient entier sur la sienne.
 
-use std::path::Path;
-
 use moodix_core::{Code, Probleme};
 use moodix_machine::affectation::{Peripheriques, est_un_uuid};
-use moodix_models::besoin::Mesure;
-use moodix_models::moe::{TypeContexte, octets_projecteur};
+use moodix_models::moe::octets_projecteur;
 use moodix_models::placement::{MIO, Memoire, Placement, marge_de_carte};
 
 use super::carte::{self, EtatCarte};
@@ -64,7 +61,6 @@ impl Moteur {
         crans: f64,
         tete: Option<f64>,
     ) -> Result<Ajustement, Probleme> {
-        let lancement = &contexte.lancement;
         let ajustable = contexte.dense.is_some_and(|dense| dense.ajuste);
         let (devine, prise) = (tete.is_some(), tete.unwrap_or(0.0));
         let mut variables = contexte.variables.clone();
@@ -110,13 +106,8 @@ impl Moteur {
                     *premiere += octets_projecteur(contexte.projecteur);
                     environnement::poser(&mut prevues, "LLAMA_ARG_FIT_TARGET", &en_mio(&marges));
                 }
-                let demande = self.options.sondes.couches_sur_la_carte(
-                    Path::new(&lancement.moteur),
-                    &contexte.modele,
-                    lancement.contexte,
-                    &contexte.remplacement,
-                    &prevues,
-                );
+                let modele = contexte.a_mesurer();
+                let demande = self.options.sondes.couches_sur_la_carte(&modele, &prevues);
                 let mises = tokio::select! {
                     mises = demande => mises,
                     () = contexte.arret.annulee() => return Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
@@ -148,12 +139,6 @@ impl Moteur {
     }
 }
 
-/// Ce que son moteur a compté du modèle sur une seule carte, avec le genre de conversation réglé.
-pub(super) fn compte_sur_une_carte(contexte: &Contexte) -> Option<Mesure> {
-    let genre = contexte.lancement.options.kv_cache.genre();
-    contexte.comptes.a(1).de(genre.unwrap_or(TypeContexte::Q8_0))
-}
-
 /// Le modèle tient-il entier sur sa carte ? D'après ce que son moteur a compté ; sinon, la ligne de son journal le dira
 /// (le second).
 pub(super) fn entier_sur_sa_carte(
@@ -164,7 +149,7 @@ pub(super) fn entier_sur_sa_carte(
     a_verifier: bool,
     ajustable: bool,
 ) -> (bool, bool) {
-    let mesure = compte_sur_une_carte(contexte);
+    let mesure = contexte.comptes.a(1);
     let entier_a_la_main = a_verifier
         && !ajustable
         && contexte.blocs.is_some_and(|blocs| couches > i64::from(blocs))

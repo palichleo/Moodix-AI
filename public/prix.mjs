@@ -7,7 +7,7 @@ import { layoutCaption } from './layout-boxes.mjs';
 /** Rend vrai quand le prix est accepté ; arrêtée avant (`signal`), elle n'est plus demandée. */
 export function accepterLePrix({ cloud, args = {}, notes = [], workflowName }, signal, { $ = id => document.getElementById(id) } = {}) {
   const fenetre = $('tool-dialog');
-  $('tool-title').textContent = 'Création CLOUD · Confirmer ?';
+  $('tool-title').textContent = 'Création en ligne · Confirmer ?';
   $('tool-name').textContent = `${workflowName} · CLOUD · ${cloud.accountName} · ${cloud.priceLabel}`;
   $('tool-arguments').textContent = [
     layoutCaption(args.prompt ?? ''),

@@ -1,6 +1,6 @@
 /**
- * La Bobine : les prises d'un projet posées les unes après les autres, avec des sons dessous, lues comme un seul film. Elle
- * est dessinée sous le Studio (studio.mjs) : les Prises, l'aperçu, la bobine avec sa ligne de titre et ses pistes (Images le
+ * La Bobine : des prises posées les unes après les autres, avec des sons dessous, lues comme un seul film. Elle n'est à aucun
+ * projet : on y pose n'importe quelle création (bobine/ailleurs.mjs), et ce qui s'y crée va où l'on travaille. Elle est dessinée sous le Studio (studio.mjs) : les Prises, l'aperçu, la bobine avec sa ligne de titre et ses pistes (Images le
  * temps qu'on en porte une, Vidéo, Audio). Pas de panneau de réglages : une petite barre s'ouvre au-dessus de ce qu'on
  * choisit ; une prise à créer se règle dans le panneau de création du Studio (elementOf, editElement, createElement).
  *
@@ -28,6 +28,9 @@ import { memeBobine, reunir } from './studio/reunir.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
+import { projectLabel } from './project-navigation.mjs';
+import { projetsDesPrises } from './prises/projets.mjs';
+import { setupAilleurs } from './bobine/ailleurs.mjs';
 import { NEAR_PIXELS, setupBande } from './bobine/bande.mjs';
 import { GAP, setupFilms } from './bobine/films.mjs';
 import { setupImages } from './bobine/images.mjs';
@@ -37,7 +40,7 @@ import { DEFAULT_MODEL, setupModeles } from './bobine/modeles.mjs';
 import { setupPlan } from './bobine/plan.mjs';
 import { setupTaille } from './bobine/taille.mjs';
 import { setupZoom } from './bobine/zoom.mjs';
-import { castOf, castSentence, castWith, castWord, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
+import { castDe, castOf, castSentence, castWith, castWord, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
@@ -124,8 +127,11 @@ export function setupMontage({
   node,
   icon,
   notice = () => {},
-  // The project the Bobine works in, and its creations (those the Studio reads for it).
+  // Le projet où l'on est, et ses créations (celles que le Studio lit) : ce qui se crée depuis la bobine y va. Tous les projets,
+  // et le nom d'une conversation, pour montrer leurs prises.
   project,
+  projects = () => [],
+  titleOf = () => '',
   runs,
   partialRuns = () => [],
   // Reads the creations of the project again: a film exported is one of them.
@@ -143,7 +149,7 @@ export function setupMontage({
   takeMenu = null,
   // Le bloc de la file, en tête des prises (studio/file.mjs) ; rouvrir la bobine repliée (studio/bords.mjs).
   queueBlock = null,
-  // Le film laissé à la file du serveur : `partir(projet, id)` y met tous les plans à créer, `attend(plan)` dit si celui-ci y
+  // Le film laissé à la file du serveur : `partir({ projet, conversationId }, id)` y met tous les plans à créer, `attend(plan)` dit si celui-ci y
   // attend, `rate(plan)` pourquoi il n'a pas pu se faire.
   film = null,
   // Ce qui dessine une prise qui se fait (studio/encours.mjs).
@@ -258,7 +264,8 @@ export function setupMontage({
   focusText = () => {},
 }) {
   let root = null,
-    readFor = null,
+    // Les bobines ont été lues.
+    lues = false,
     list = [],
     montage = null,
     stored = false,
@@ -284,8 +291,6 @@ export function setupMontage({
     // Pourquoi le dernier enregistrement a été refusé (null : il ne l'a pas été) ; ce que la page a dit pour rester sur la bobine.
     refus = null,
     resteDit = '',
-    // Les bobines quittées avec leur projet sans avoir pu être gardées, par leur identifiant : { place, sent, base, connue, held }.
-    laissees = new Map(),
     entendue = '', // la dernière révision que le serveur a dite de cette bobine
     retiree = '', // celle que cette page est en train de supprimer
     exporting = false,
@@ -442,11 +447,23 @@ export function setupMontage({
   const recordOf = source => {
     if (source?.file !== undefined) return imported.get(source.file) ?? null;
     if (!source) return null;
-    const record = runOf(source);
+    const record = runOf(source) ?? ailleurs.prise(source);
     const index = source.output ?? 0, output = record?.outputs?.[index];
     if (!record || output?.gone || output?.removed) return null;
     return index ? { ...record, outputIndex: index } : record;
   };
+  const ailleurs = setupAilleurs({ api, project, runOf, projectName: id => projectLabel(projects().find(projet => projet.id === id)) });
+  // Le projet où l'on était quand les prises ont été lues, et celui dont la Distribution a été lue en dernier.
+  let ici = null,
+    distribuee = null;
+  /** Les prises d'autres projets que la bobine montre, relues ; dessinées quand elles ont changé. */
+  async function lireAilleurs() {
+    try {
+      if ((await ailleurs.lire(montage)) && root && montage) draw();
+    } catch {
+      // Pas relues : la bobine garde celles qu'elle a.
+    }
+  }
   const outputOf = source => recordOf(source)?.outputs?.[source.output ?? 0] ?? null;
   const lengthOf = source => {
     const record = recordOf(source);
@@ -506,9 +523,14 @@ export function setupMontage({
       Math.ceil(Math.max(total() + Math.max(ROOM_AFTER, total() / 4), ...montage.sounds.map(sound => sound.at + (sound.to - sound.from))) / 10 - 1e-9) * 10,
     );
   const percent = seconds => (100 * seconds) / span() + '%';
+  /** « Prise 12 » ; « Prise 12 (Le renard) » quand elle est d'un autre projet. */
+  const labelOf = (record, take) => {
+    const projet = ailleurs.projetDe(record);
+    return 'Prise ' + take + (projet ? ' (' + projet + ')' : '');
+  };
   const takeLabel = (source, before = '') => {
     const take = outputOf(source)?.take;
-    return Number.isInteger(take) ? before + 'Prise ' + take : '';
+    return Number.isInteger(take) ? before + labelOf(recordOf(source), take) : '';
   };
   const pictureOf = record => {
     const output = record?.outputs?.[record.outputIndex ?? 0] ?? {};
@@ -618,8 +640,8 @@ export function setupMontage({
   // What is kept ---------------------------------------------------------------------------------
   /** `attendre` : l'enregistrement en route d'abord ; faux quand c'est lui qui relit (quitter). */
   async function read(attendre = true) {
-    const place = project();
-    readFor = place;
+    lues = true;
+    ici = distribuee = project();
     // (0.6.154) Read now: the bobine asked from the Archives waits for it (opened).
     const mine = (reading = {});
     list = [];
@@ -630,25 +652,17 @@ export function setupMontage({
     head = 0;
     status = '';
     failed.clear();
-    // (0.6.517) Those of another project are said there by other addresses.
-    imported.clear();
     forget();
     unkept();
     try {
-      // Un enregistrement en route finit d'abord : refusé, la bobine qu'on a laissée ici est à reprendre.
       if (attendre && envois) await envoi;
-      const found = (await (await api('montages/' + encodeURIComponent(place))).json()).montages ?? [];
-      if (project() !== place) return void (reading === mine && (reading = null));
-      list = found;
+      list = (await (await api('montages')).json()).montages ?? [];
       // (0.6.154) The one opened from the Archives, else the last changed.
       // (0.6.352) Never one whose file cannot be read (listed as such by the server): it is in the menu alone.
-      const openable = found.filter(item => !item.unreadable),
-        // Celle qui n'a pas pu être gardée revient d'abord ; celle qu'on demande s'ouvre ensuite, si elle peut l'être (opened).
-        laissee = aReprendre(place, found),
-        wanted = laissee?.sent.id ?? (openable.some(item => item.id === wantedId) ? wantedId : openable[0]?.id);
-      if (!laissee) wantedId = null;
-      if (laissee && !openable.some(item => item.id === wanted)) await reprendreNeuve(laissee);
-      else if (wanted) await open(wanted, laissee);
+      const openable = list.filter(item => !item.unreadable),
+        wanted = openable.some(item => item.id === wantedId) ? wantedId : openable[0]?.id;
+      wantedId = null;
+      if (wanted) await open(wanted);
     } catch (error) {
       status = 'Bobines illisibles : ' + error.message;
     }
@@ -658,40 +672,17 @@ export function setupMontage({
     for (const record of mine.posees ?? []) lay(record);
     opened();
   }
-  /** La bobine laissée dans ce projet sans avoir pu être gardée. Supprimée depuis, elle ne revient pas : c'est dit. */
-  function aReprendre(place, found) {
-    for (const laissee of [...laissees.values()]) {
-      const { id, name } = laissee.sent,
-        la = found.find(item => item.id === id);
-      // (Un projet supprimé donne ses bobines à un autre : elle est celle du projet où elle se trouve.)
-      if (!la && laissee.place !== place) continue;
-      if (la?.unreadable) continue;
-      if (la || !laissee.connue) return laissee;
-      laissees.delete(id);
-      notice(`« ${name} » a été supprimée dans une autre fenêtre.`);
-    }
-    return null;
-  }
-  /** Une bobine que le serveur n'a jamais eue, remise telle qu'on l'a laissée. */
-  async function reprendreNeuve({ sent, place }) {
-    laissees.delete(sent.id);
-    montage = recast(placed(sent));
-    pending = true;
-    saving = timers.set(() => void keep(), saveDelay);
-    await soundsOf(place);
-  }
-  /** D'où part une bobine laissée. Jamais gardée ici, mais là quand même : tout ce que le serveur a vient en plus. */
-  const depart = ({ sent, base }) => base ?? { ...sent, plans: [], sounds: [] };
   /**
    * (0.6.623) The takes chosen in the Archives for a bobine (« Mettre dans une bobine »): laid at the end of the bobine
-   * of their project once it is read, as a double click on a take of « Prises » lays one, all in one step of
-   * « Annuler »; an object in 3D never goes. A bobine that is full keeps those it can take. The project without a
+   * once it is read, as a double click on a take of « Prises » lays one, all in one step of
+   * « Annuler »; an object in 3D never goes. A bobine that is full keeps those it can take. Without a
    * bobine: this new one, kept with its first takes.
    */
   function layBrought() {
-    if (!brought || reading || !montage || readFor !== project()) return;
+    if (!brought || reading || !montage || !lues) return;
     const records = brought;
     brought = null;
+    records.forEach(ailleurs.connaitre);
     let next = montage,
       last = null;
     for (const record of records) {
@@ -705,9 +696,9 @@ export function setupMontage({
     // (Objects alone: nothing to lay; the Archives grey their button.)
     else if (records.some(record => record.mediaType !== 'object')) refused('Cette bobine est pleine.');
   }
-  /** (0.6.154) The bobine asked from the Archives, opened once those of its project are read. */
+  /** (0.6.154) The bobine asked from the Archives, opened once they are read. */
   function opened() {
-    if (!wantedId || reading || readFor !== project()) return;
+    if (!wantedId || reading || !lues) return;
     const id = wantedId;
     wantedId = null;
     if (montage?.id === id) return;
@@ -721,12 +712,12 @@ export function setupMontage({
       return void notice('Moodix AI écrit dans cette bobine : attendez la fin pour en ouvrir une autre.');
     void choose(id);
   }
-  /** `laissee` : ce qu'on y avait changé sans pouvoir le garder, réuni à ce que le serveur a maintenant. */
-  async function open(id, laissee = null) {
-    const place = project();
-    const found = await (await api(`montages/${encodeURIComponent(place)}/${id}`)).json();
+  async function open(id) {
+    const found = await (await api('montages/' + id)).json();
     if (!reading && pending && !(await gardee())) return resterIci();
-    if (project() !== place) return;
+    // Ses prises d'autres projets d'abord : elle s'ouvre avec ses images, et la Distribution d'ici ne prend pas les leurs.
+    ailleurs.retenir(found);
+    await ailleurs.lire(found).catch(() => {});
     stop();
     // (0.6.149) Each take at its instant (the server says them; a bobine of before, end to end).
     // (0.6.154) Its version in the Archives is never sent back.
@@ -744,17 +735,13 @@ export function setupMontage({
     layMissed();
     // (0.6.690) Ses prises à créer suivent la Distribution du projet telle qu'elle est maintenant.
     const lue = montage;
-    if (laissee) {
-      laissees.delete(id);
-      montage = reunir(depart(laissee), laissee.sent, lue);
-    }
     montage = recast(montage);
-    if (laissee ? !memeBobine(montage, lue) : montage !== lue) {
+    if (montage !== lue) {
       pending = true;
       saving = timers.set(() => void keep(), saveDelay);
     }
     // (0.6.517) Its sounds brought from the computer, when one is not known here yet.
-    await soundsOf(place);
+    await soundsOf();
   }
   /** Une bobine telle que le serveur la rend, chaque plan à son instant ; sa copie des Archives ne lui revient jamais. */
   const telleQuelle = ({ archived: _archives, ...lue }) => placed(lue);
@@ -764,26 +751,23 @@ export function setupMontage({
     saving = null;
     if (!pending) return envoi;
     pending = false;
-    // (0.6.296) Where it was read from, not the project shown when this is sent: another project chosen on
-    // the page is said at once, its bobines read a moment later (refreshed), and a bobine kept in between
-    // was written in the other project, under its own identifier, its change missing where it belongs.
-    const [sent, base, place, connue] = [montage, commune, readFor ?? project(), stored],
+    const [sent, base, connue] = [montage, commune, stored],
       // (0.6.517) With the sounds brought from the computer that « Annuler » could lay again: kept on the disk for them.
       held = heldSounds();
     envois++;
-    envoi = envoi.then(() => garder({ sent, base, place, connue, held })).finally(() => envois--);
+    envoi = envoi.then(() => garder({ sent, base, connue, held })).finally(() => envois--);
     return envoi;
   }
   /**
    * Un enregistrement, à son tour. La bobine encore à l'écran part telle qu'elle y est ; quittée, telle qu'on l'a laissée. Le
    * serveur l'a changée depuis (un plan fait, le Chat, une autre fenêtre) : les deux sont réunies, puis gardées.
    */
-  async function garder({ sent, base, place, connue, held }) {
+  async function garder({ sent, base, connue, held }) {
     const id = sent.id,
-      ici = () => readFor === place && montage.id === id;
+      ouverte = () => montage.id === id;
     try {
       for (let essais = 1; ; essais++) {
-        if (ici()) [sent, base, connue] = [montage, commune, stored];
+        if (ouverte()) [sent, base, connue] = [montage, commune, stored];
         // (0.6.604, l'atelier, étape 4) Put in the Archives at once, as « Enregistrer » did: always the same
         // bobine there, never a new one; an empty bobine is kept, not put there.
         const shown = sent.plans.length > 0 || sent.sounds.length > 0,
@@ -791,7 +775,6 @@ export function setupMontage({
         try {
           const kept = await (
             await api('montages/save', {
-              project: place,
               montage: sent,
               ...(revision ? { revision } : {}),
               ...(held.length ? { held } : {}),
@@ -800,12 +783,9 @@ export function setupMontage({
           ).json();
           // (0.6.604) Its files made again by the server, in the background: each video or sound alone, and the whole
           // bobine from two takes on (moodix-media/bobine/export.rs). Never waited for; never said unless it fails there.
-          void api('montages/autoexport', { project: place, id }).catch(() => {});
-          if (!ici()) laissees.delete(id);
-          // Another project on the page since: kept where it belongs, and nothing here is its own any more.
-          if (readFor !== place) return;
+          void api('montages/autoexport', { id }).catch(() => {});
           listed(kept);
-          if (!ici()) return;
+          if (!ouverte()) return;
           stored = true;
           retried = false;
           refus = null;
@@ -816,8 +796,8 @@ export function setupMontage({
           break;
         } catch (error) {
           if (error.code !== 'bobine-changee-depuis' || essais > 4) throw error;
-          const la = telleQuelle(await (await api(`montages/${encodeURIComponent(place)}/${id}`)).json());
-          if (!ici()) [sent, base] = [reunir(base, sent, la), la];
+          const la = telleQuelle(await (await api('montages/' + id)).json());
+          if (!ouverte()) [sent, base] = [reunir(base, sent, la), la];
           else {
             const change = unir(la);
             if (change && root) draw();
@@ -829,14 +809,8 @@ export function setupMontage({
       // the bobine in the Archives now, its point says what changed since.
       if (status.startsWith('Non gardée')) status = '';
     } catch (error) {
-      if (error.code === 'bobine-n-existe-plus' && ici()) return quitter();
-      // (0.6.296) Son projet quitté entre-temps : c'est dit, et la bobine attend de côté qu'on y revienne (read), ou un
-      // dernier essai (garder). Supprimée depuis, elle ne se refait pas.
-      if (!ici()) {
-        if (error.code === 'bobine-n-existe-plus') laissees.delete(id);
-        else laissees.set(id, { place: error.code === 'projet-introuvable' ? 'inbox' : place, sent, base, connue, held });
-        return void notice(`« ${sent.name} » n’a pas pu être gardée dans son projet : ${error.message}`);
-      }
+      if (error.code === 'bobine-n-existe-plus') return ouverte() ? quitter() : undefined;
+      if (!ouverte()) return void notice(`« ${sent.name} » n’a pas pu être gardée : ${error.message}`);
       refus = error.message;
       status = 'Non gardée : ' + error.message;
       // (0.6.160) What could not be kept is still to keep. It was held for kept: leaving the page, which
@@ -851,7 +825,7 @@ export function setupMontage({
     }
     say();
     // Une autre l'a écrite pendant ce temps : la page ne l'a pas encore.
-    if (ici() && !pending && entendue > (commune?.updatedAt ?? '')) await relire();
+    if (ouverte() && !pending && entendue > (commune?.updatedAt ?? '')) await relire();
   }
   /**
    * Ce que le serveur a de la bobine ouverte (`la`) entre dans la page, et dans les états d'« Annuler » et de « Rétablir » ; ce que
@@ -870,16 +844,16 @@ export function setupMontage({
   }
   /** La bobine ouverte, relue au serveur : ce qui y a changé ailleurs (le Chat, une prise faite, une autre fenêtre). */
   async function relire() {
-    const [place, id] = [readFor, montage?.id];
+    const id = montage?.id;
     if (!commune || commune.id !== id) return;
     let la;
     try {
-      la = telleQuelle(await (await api(`montages/${encodeURIComponent(place)}/${id}`)).json());
+      la = telleQuelle(await (await api('montages/' + id)).json());
     } catch (error) {
-      if (error.code === 'bobine-n-existe-plus' && readFor === place && montage?.id === id) await quitter();
+      if (error.code === 'bobine-n-existe-plus' && montage?.id === id) await quitter();
       return;
     }
-    if (readFor !== place || montage?.id !== id || !(la.updatedAt > commune.updatedAt)) return;
+    if (montage?.id !== id || !(la.updatedAt > commune.updatedAt)) return;
     const change = unir(la);
     // (Ce que la page change en ce moment se garde à son tour.)
     if (!pending && !memeBobine(montage, la)) {
@@ -887,6 +861,7 @@ export function setupMontage({
       saving = timers.set(() => void keep(), saveDelay);
     }
     if (change && root) draw();
+    void lireAilleurs();
   }
   /** La bobine ouverte a été supprimée ailleurs : la page la quitte, elle ne la refait pas. */
   async function quitter() {
@@ -895,7 +870,10 @@ export function setupMontage({
     stop();
     await read(false);
   }
-  /** La bobine quitte la page : ce que Moodix AI y écrivait s'arrête, une prise en route va à son bout. */
+  /**
+   * La bobine quitte la page, ou l'on va dans un autre projet : ce que Moodix AI y écrivait s'arrête (c'était demandé avec les
+   * prises de celui d'avant), une prise en route va à son bout.
+   */
   function lacher() {
     writing?.controller.abort();
     writing = null;
@@ -935,19 +913,6 @@ export function setupMontage({
   /** Une bobine qui n'a pas pu être gardée ne laisse sa place à aucune autre : dit à chaque fois qu'on le demande. */
   function resterIci() {
     notice((resteDit = `Moodix reste sur cette bobine : elle n’est pas enregistrée. ${refus}`));
-  }
-  /** Une bobine laissée, essayée encore ; gardée, elle n'est plus de côté (garder). */
-  async function renvoyer(laissee) {
-    const { place, sent } = laissee;
-    let { base, connue } = laissee;
-    if (!connue) {
-      // (Peut-être gardée sans que la réponse soit arrivée : ce que le serveur en a compte.)
-      const la = await api(`montages/${encodeURIComponent(place)}/${sent.id}`).then(reponse => reponse.json()).catch(() => null);
-      if (la) [base, connue] = [{ ...depart(laissee), updatedAt: '0' }, true];
-    }
-    envois++;
-    envoi = envoi.then(() => garder({ ...laissee, base, connue })).finally(() => envois--);
-    return envoi;
   }
   /** The bobine kept is the first of the menu of the bobines; a new one, or a new name, is said there. */
   function listed(kept) {
@@ -1022,6 +987,7 @@ export function setupMontage({
   function settle(next, { select, still = false } = {}) {
     // (0.6.690) Chaque prise à créer suit sa Distribution : les images de ceux que son texte nomme dans ses sujets.
     next = recast(next);
+    ailleurs.retenir(next);
     // Another shape of film: the preview takes it. Anything else leaves the preview and the takes as they are.
     const reshaped = next.format !== montage.format || next.width !== montage.width || next.height !== montage.height,
       // (0.6.154) Another name (« Annuler » after « Renommer »): the fil says it.
@@ -1041,9 +1007,10 @@ export function setupMontage({
     else if (!still) update();
   }
   function lay(record, where = {}) {
-    // Les bobines du projet se lisent encore : elle ira au bout de celle qui s'ouvre (read). Posée sur la bobine vide montrée en
+    // Les bobines se lisent encore : elle ira au bout de celle qui s'ouvre (read). Posée sur la bobine vide montrée en
     // attendant, elle partait avec elle.
     if (reading) return void (reading.posees ??= []).push(record);
+    ailleurs.connaitre(record);
     const id = newId(),
       next = withTake(montage, record, { id, ...where });
     if (next === montage) return refused('Cette bobine est pleine.');
@@ -1065,12 +1032,12 @@ export function setupMontage({
   });
   const knowSound = sound => imported.set(sound.file, importedRecord(sound));
   /** (0.6.517) The sounds brought from the computer the bobine open names, read once when one is not known here. */
-  async function soundsOf(place) {
+  async function soundsOf() {
     const named = montage.sounds.map(sound => sound.source?.file).filter(Boolean);
     if (!named.some(file => !imported.has(file))) return;
     try {
-      const { sounds = [] } = await (await api('montage-sounds/' + encodeURIComponent(place))).json();
-      if ((readFor ?? project()) === place) sounds.forEach(knowSound);
+      const { sounds = [] } = await (await api('montage-sounds')).json();
+      sounds.forEach(knowSound);
     } catch {
       // Unread: its pieces say their sound is not there (`missing`), the rest of the bobine as it is.
     }
@@ -1080,7 +1047,7 @@ export function setupMontage({
   const SOUND_FILE_NAME = /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac|mp4|webm|mov|mkv)$/i;
   /**
    * (0.6.517) A file of the computer dropped on the track « Audio » at `at` seconds (« Règle le souci mais intègre-le
-   * quand même, c'est obligatoire », 30/11): its sound copied beside the bobines of the project by the server, then
+   * quand même, c'est obligatoire », 30/11): its sound copied beside the bobines by the server, then
    * laid there, one step of « Annuler ». While it is sent and read, a line of the fil says it; a refusal, a sentence.
    */
   async function importSound(files, at) {
@@ -1088,7 +1055,6 @@ export function setupMontage({
     if (why) return void notice(why);
     if (files.length !== 1) return void notice('Déposez un seul fichier à la fois sur la piste Audio.');
     const file = files[0],
-      place = readFor ?? project(),
       into = montage.id;
     if (!SOUND_FILE_NAME.test(file.name ?? ''))
       return void notice('Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.');
@@ -1103,14 +1069,13 @@ export function setupMontage({
           headers: {
             'Content-Type': file.type || 'application/octet-stream',
             'X-Sound-Name': encodeURIComponent(file.name),
-            'X-Sound-Project': encodeURIComponent(place),
           },
         })
       ).json();
       knowSound(sound);
       if (status === said) status = '';
       // (Another bobine opened meanwhile: laid in none, said.)
-      if ((readFor ?? project()) !== place || montage.id !== into)
+      if (montage.id !== into)
         return void notice(`« ${sound.name} » n’est posé dans aucune bobine : une autre a été ouverte entre-temps.`);
       lay(imported.get(sound.file), { at: Math.round(at * 10) / 10 });
     } catch (error) {
@@ -1138,16 +1103,16 @@ export function setupMontage({
   async function exportFilm() {
     if (exporting || !montage.plans.length || todoPlans(montage).length || busy()) return;
     exporting = true;
-    // (Un autre projet peut s'ouvrir pendant que l'export se prépare.)
+    // (Le film va où l'on est maintenant : un autre projet peut s'ouvrir pendant que l'export se prépare.)
     const { id } = montage,
-      place = readFor;
+      place = project();
     stop();
     side();
     try {
+      const conversation = await ensureConversation();
       pending = pending || !stored;
       await keep();
       if (status.startsWith('Non gardée')) throw new Error(status);
-      const conversation = await ensureConversation();
       const film = await (await api('montages/export', { project: place, id, conversation })).json();
       const take = film.outputs?.[0]?.take;
       status = Number.isInteger(take) ? `Film exporté · Prise ${take}` : 'Film exporté';
@@ -1167,15 +1132,14 @@ export function setupMontage({
   async function exportTakes() {
     if (exporting || busy() || !montage.plans.some(plan => !isTodo(plan))) return;
     exporting = true;
-    const { id } = montage,
-      place = readFor;
+    const { id } = montage;
     stop();
     side();
     try {
       pending = pending || !stored;
       await keep();
       if (status.startsWith('Non gardée')) throw new Error(status);
-      const done = await (await api('montages/export-takes', { project: place, id })).json();
+      const done = await (await api('montages/export-takes', { id })).json();
       status = `${plural(done.files.length, 'prise exportée', 'prises exportées')} · ${done.folder.replace('/', ' / ')}`;
       fades();
     } catch (error) {
@@ -1190,8 +1154,7 @@ export function setupMontage({
     if (making || inSeries()) return void notice('Une prise est en cours de création : attendez sa fin, ou arrêtez-la.');
     stop();
     const { id } = montage,
-      place = readFor,
-      ici = () => readFor === place && montage.id === id,
+      ouverte = () => montage.id === id,
       attendait = pending,
       connue = stored || envois > 0;
     // (Le serveur le dit à toutes les pages, celle-ci comprise.)
@@ -1200,18 +1163,18 @@ export function setupMontage({
     unkept();
     await envoi;
     try {
-      if (ici() ? stored : connue) await api('montages/remove', { project: place, id });
+      if (ouverte() ? stored : connue) await api('montages/remove', { id });
       notice('Bobine mise à la corbeille.');
     } catch (error) {
       retiree = '';
-      if (attendait && ici()) {
+      if (attendait && ouverte()) {
         pending = true;
         saving = timers.set(() => void keep(), saveDelay);
       }
       status = 'Suppression impossible : ' + error.message;
       return draw();
     }
-    if (ici()) await read();
+    if (ouverte()) await read();
   }
   /**
    * (0.6.352) A bobine whose file cannot be read, put in the corbeille as the user asks it from the menu: it opens
@@ -1219,17 +1182,16 @@ export function setupMontage({
    * nothing read again. Out of the menu at once (a second press finds nothing), back in it if it could not go.
    */
   async function discard(id) {
-    const known = list.find(item => item.id === id),
-      place = readFor ?? project();
+    const known = list.find(item => item.id === id);
     list = list.filter(item => item !== known);
     side();
     if (!known) return;
     try {
-      await api('montages/remove', { project: place, id });
+      await api('montages/remove', { id });
       if (status.startsWith('Bobine illisible')) status = '';
       notice('Bobine mise à la corbeille.');
     } catch (error) {
-      if (readFor === place && !list.some(item => item.id === id)) list = [...list, known];
+      if (!list.some(item => item.id === id)) list = [...list, known];
       status = 'Suppression impossible : ' + error.message;
     }
     side();
@@ -1301,7 +1263,7 @@ export function setupMontage({
       vide = node('span', 'bobine-vide'),
       out = (exporter ??= exportButton());
     band.type = mini.type = 'button';
-    band.title = 'Les bobines du projet';
+    band.title = 'Les bobines';
     band.setAttribute('aria-haspopup', 'dialog');
     band.append(icone('film'), name, icone('chev', 'petite'));
     band.onclick = () => (menuOuvert() ? closeMenu({ refocus: true }) : openMenu(band));
@@ -1374,14 +1336,13 @@ export function setupMontage({
     // (Un nom qu'on tape reste sous la main : le menu redessiné l'effaçait, ou le gardait à moitié écrit.)
     if (!nomEnMain()) paintMenu();
   }
-  /** Les bobines du projet, relues quand leur menu s'ouvre : un film du Chat, une autre fenêtre en ont fait depuis. */
+  /** Les bobines, relues quand leur menu s'ouvre : un film du Chat, une autre fenêtre en ont fait depuis. */
   async function relister() {
-    const place = readFor;
     try {
-      const { montages = [] } = await (await api('montages/' + encodeURIComponent(place))).json();
-      if (readFor !== place) return;
+      const { montages = [] } = await (await api('montages')).json();
       list = montages;
       side();
+      if (await ailleurs.completer(montages.flatMap(une => une.pictures ?? []))) side();
     } catch {
       // Pas relues : le menu garde celles qu'il a.
     }
@@ -1392,10 +1353,9 @@ export function setupMontage({
       change({ ...montage, name });
       return paintMenu();
     }
-    const place = readFor ?? project();
     try {
-      await api('montages/rename', { project: place, id: item.id, name });
-      if (readFor === place) list = list.map(known => (known.id === item.id ? { ...known, name } : known));
+      await api('montages/rename', { id: item.id, name });
+      list = list.map(known => (known.id === item.id ? { ...known, name } : known));
     } catch (error) {
       notice('Renommage impossible : ' + error.message);
     }
@@ -1448,10 +1408,32 @@ export function setupMontage({
   }
 
   // The blocks -------------------------------------------------------------------------------------
+  // Les projets dont « Prises » montre les prises : celui où l'on est d'abord (prises/projets.mjs).
+  let prises = null;
+  const lesPrises = () =>
+      (prises ??= projetsDesPrises({
+        api,
+        node,
+        project,
+        projects,
+        titleOf,
+        notice,
+        runs: () => runs() ?? [],
+        passe: record => cherchee(record),
+        change() {
+          if (!live.grid) return;
+          live.grid.scrollTop = 0;
+          fillTakes(montrees());
+        },
+      })),
+    montrees = () => prises?.montrees() ?? runs() ?? [],
+    /** Une prise que la sorte et la recherche laissent. */
+    cherchee = record => (filter === 'all' || (record.mediaType || 'image') === filter) && takeFound(record, sought ?? '');
   function takes() {
     const { section, body } = block('is-settings', 'montage-takes'),
-      all = runs() ?? [],
-      // La loupe et son champ, puis les Archives de ce projet seul, toutes ses conversations.
+      all = montrees(),
+      // Les projets dont on voit les prises, la loupe et son champ, puis les Archives de ce projet seul.
+      projetsMontres = lesPrises().bouton(),
       seek = seekField(),
       archives = button('bouton-icone montage-archives', '', () => openArchives(project())),
       kinds = menuChoix({
@@ -1473,12 +1455,12 @@ export function setupMontage({
     archives.title = 'Archives du projet';
     archives.setAttribute('aria-label', 'Archives du projet');
     kinds.classList.add('prises-sorte');
-    head.append(kinds, seek, archives);
+    head.append(kinds, projetsMontres, seek, archives);
     // (0.6.906) Only its rows on the screen are in the page (pageTakes): the others are drawn as it scrolls to them.
     // A new grid is not measured yet.
     live.room = null;
     grid.addEventListener?.('scroll', pageTakes, { passive: true });
-    section.setAttribute('aria-label', 'Prises du projet');
+    section.setAttribute('aria-label', 'Prises');
     Object.assign(live, { grid, panel: section });
     // (0.6.928) Échap while the Prises have the focus lets go of the takes chosen, as in the Archives.
     grid.addEventListener?.('keydown', event => {
@@ -1528,10 +1510,12 @@ export function setupMontage({
     return tile;
   }
   /** (0.6.690) La bobine dont les prises à créer suivent la Distribution (rien tant qu'elle n'est pas lue). */
-  const recast = next => recastMontage(next, castMembers());
+  const recast = next => recastMontage(next, castMembers(), ailleurs.dAilleurs);
+  /** Ceux de la Distribution qu'une prise à créer contient. */
+  const castIn = plan => castDe(plan.todo, castMembers() ?? [], ailleurs.dAilleurs);
   /** (0.6.690) Ceux de la Distribution qu'une prise à créer contient, comme le panneau de création les montre. */
   function castView(plan) {
-    return castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? []).map(member => ({
+    return castIn(plan).map(member => ({
       id: member.id,
       kind: member.kind,
       name: member.name,
@@ -1542,7 +1526,7 @@ export function setupMontage({
   /** (0.6.690) Ce qu'une prise à créer envoie de sa Distribution : [{ name, always }] de ceux qui ont une ligne « Toujours ». */
   function castArgs(plan) {
     if (!plan || !isTodo(plan)) return null;
-    const said = castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? [])
+    const said = castIn(plan)
       .filter(member => member.always)
       .map(member => ({ name: member.name, always: member.always }));
     return said.length ? said : null;
@@ -1553,7 +1537,7 @@ export function setupMontage({
       counts = new Map();
     if (!montage || !members.length) return counts;
     for (const plan of montage.plans) {
-      const found = isTodo(plan) ? castOf(plan.todo.prompt, plan.todo.cast, members) : castOf(recordOf(plan.source)?.prompt ?? '', null, members);
+      const found = isTodo(plan) ? castIn(plan) : castOf(recordOf(plan.source)?.prompt ?? '', null, members);
       for (const member of found) counts.set(member.id, (counts.get(member.id) ?? 0) + 1);
     }
     return counts;
@@ -1575,7 +1559,7 @@ export function setupMontage({
     const plan = itemOf(id);
     if (!plan || !isTodo(plan) || !montage.plans.includes(plan)) return { reason: 'Ce n’est pas une prise à créer de la bobine.' };
     if (plan.todo.suite) return { reason: 'Une suite part de la fin de sa vidéo : elle n’a pas d’image de début.' };
-    const cast = castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? []).filter(member => recordOf(castPictureOf(member))),
+    const cast = castIn(plan).filter(member => recordOf(castPictureOf(member))),
       place = cast.find(member => member.kind === 'place'),
       people = cast.filter(member => member.kind !== 'place').slice(0, 2);
     if (!place) return { reason: 'Aucun lieu de la distribution, avec son image, dans cette prise.' };
@@ -1661,7 +1645,7 @@ export function setupMontage({
   }
   /** (0.6.458) What « Prises » shows: the takes of its filter that the search finds, in a grid or in a list. */
   function fillTakes(all) {
-    const shown = all.filter(record => (filter === 'all' || (record.mediaType || 'image') === filter) && takeFound(record, sought ?? '')),
+    const shown = all.filter(cherchee),
       words = (sought ?? '').trim(),
       shownIds = new Set(shown.map(record => record.id));
     // (0.6.928) The takes chosen no longer shown (another kind, a search, a take gone) are let go: never acted on unseen.
@@ -1689,7 +1673,7 @@ export function setupMontage({
       none:
         shown.length || coming
           ? null
-          : node('p', 'montage-none', !all.length ? 'Aucune prise dans ce projet.' : words ? `Aucune prise ne correspond à « ${words} ».` : 'Aucune prise de ce type.'),
+          : node('p', 'montage-none', !all.length ? (!prises || prises.seul() ? 'Aucune prise dans ce projet.' : 'Aucune prise dans ce que montre le filtre.') : words ? `Aucune prise ne correspond à « ${words} ».` : 'Aucune prise de ce type.'),
       // La feuille : aussi haute que toutes les prises, celles de l'écran posées dessus.
       feuille: node('div', 'library-sheet'),
     };
@@ -1800,7 +1784,7 @@ export function setupMontage({
       loupe = button('bouton-icone montage-seek', '', toggleSeek, null, open ? 'Fermer la recherche' : 'Chercher une prise'),
       field = node('input', 'montage-search-words'),
       // (Reprises de leur haut : descendue, la recherche laissait voir les plus anciennes de ce qu'elle trouve.)
-      again = () => live.grid && ((live.grid.scrollTop = 0), fillTakes(runs() ?? []));
+      again = () => live.grid && ((live.grid.scrollTop = 0), fillTakes(montrees()));
     box.dataset.open = String(open);
     loupe.setAttribute('aria-expanded', String(open));
     field.type = 'search';
@@ -1841,7 +1825,7 @@ export function setupMontage({
     field.tabIndex = open ? 0 : -1;
     if (!open && field.value) {
       field.value = '';
-      if (live.grid) fillTakes(runs() ?? []);
+      if (live.grid) fillTakes(montrees());
     }
     (open ? field : loupe).focus?.({ preventScroll: true });
   }
@@ -1870,7 +1854,8 @@ export function setupMontage({
       marks = () => record.outputs?.[index] ?? {},
       track = trackOf(record),
       sounds = track === 'music' || track === 'effects',
-      name = Number.isInteger(output.take) ? 'Prise ' + output.take : 'Création',
+      projet = ailleurs.projetDe(record),
+      name = Number.isInteger(output.take) ? labelOf(record, output.take) : 'Création' + (projet ? ' (' + projet + ')' : ''),
       // (0.6.528) An object in 3D: there, greyed for the bobine with its reason (« griser, pas cacher »); it is
       // opened, it is never laid.
       refused = track === 'object' ? OBJECT_REFUSED.bobine : '',
@@ -1884,6 +1869,7 @@ export function setupMontage({
         named: 'montage-take' + (refused ? ' is-refused' : ''),
       }),
       { card: tile, pick } = kept;
+    ailleurs.connaitre(record);
     tile.dataset.kind = track;
     tile.dataset.id = record.id;
     kept.record = record;
@@ -1901,9 +1887,9 @@ export function setupMontage({
     const kindName = { video: 'vidéo', image: 'image', object: 'objet 3D' }[track] ?? 'son';
     pick.setAttribute('aria-label', name + ', ' + kindName);
     // Comme dans les Archives, le numéro tronqué sur une vignette étroite reste lisible dans sa bulle.
-    kept.numberText.textContent = Number.isInteger(output.take) ? String(output.take) : '';
+    kept.numberText.textContent = Number.isInteger(output.take) ? output.take + (projet ? ' (' + projet + ')' : '') : '';
     kept.number.hidden = !Number.isInteger(output.take);
-    kept.number.dataset.tip = 'Choisir la ' + name.toLowerCase();
+    kept.number.dataset.tip = 'Choisir la ' + name.replace(/^./, lettre => lettre.toLowerCase());
     kept.number.setAttribute('aria-label', kept.number.dataset.tip);
     if (refused) pick.title = `${name}. ${refused}`;
     const small = pictureOf(record);
@@ -2132,7 +2118,7 @@ export function setupMontage({
    * project that is the same one says it, its tile drawn again at once.
    */
   watchMarks(told => {
-    for (const record of runs() ?? []) {
+    for (const record of new Set([...(runs() ?? []), ...(live.shown ?? []), ...ailleurs.toutes()])) {
       if (!sameTake(record, told)) continue;
       const output = record.outputs?.[told.index];
       if (output && output !== told.output) marked(output, told.change);
@@ -2329,7 +2315,7 @@ export function setupMontage({
   function argsOf(wanted, family = DEFAULT_MODEL) {
     const named = (item, what) => {
       const record = recordOf(item.source);
-      if (!record) throw new Error(`${what} n’est plus dans le projet.`);
+      if (!record) throw new Error(`${what} n’est plus dans les prises.`);
       return { ...inputOf(record), ...(item.frame ? { frame: item.frame } : {}) };
     };
     const args = { prompt: wanted.prompt, intention: 'Prise d’une bobine, demandée dans la Bobine.', duration: wanted.duration },
@@ -2510,11 +2496,13 @@ export function setupMontage({
   }
   /** Le film laissé à la file : la bobine gardée d'abord, le serveur la lit. */
   async function sendFilm() {
+    // (Ses prises vont où l'on est maintenant.)
+    const ou = { projet: project(), conversationId: await ensureConversation() };
     pending = true;
     await keep();
     if (pending) return;
     try {
-      await film.partir(readFor, montage.id);
+      await film.partir(ou, montage.id);
     } catch (error) {
       notice(error.message);
     }
@@ -2819,7 +2807,7 @@ export function setupMontage({
       return { problem: problem || 'Moodix AI n’a rien répondu.' };
     }
     const before = montage,
-      result = withArrangement(before, plan, { takes: runs(), newId, lengthOf });
+      result = withArrangement(before, plan, { takes: runs(), newId, lengthOf, priseDe: recordOf, nomDe: source => takeLabel(source).replace(/^Prise /, '') });
     asks = [...asks, { request: asked, say: plan.say ?? '' }].slice(-ASKS);
     if (result.montage !== before) {
       remember(before);
@@ -2877,7 +2865,7 @@ export function setupMontage({
    */
   function startFilm() {
     const asked = filmAsked;
-    if (!asked || asked.opening || !root || !montage || reading || readFor !== project()) return;
+    if (!asked || asked.opening || !root || !montage || reading || !lues) return;
     if (asked.place !== project()) return void (filmAsked = null);
     if (making || inSeries() || writing || arranging) return;
     if (montage.id !== asked.id) {
@@ -3148,7 +3136,7 @@ export function setupMontage({
       shadow.dataset.track = track;
       shadow.setAttribute('aria-hidden', 'true');
       if (picture && !sound) shadow.style.backgroundImage = `url("${picture}")`;
-      shadow.append(node('span', 'montage-piece-name', Number.isInteger(take) ? 'Prise ' + take : ''));
+      shadow.append(node('span', 'montage-piece-name', Number.isInteger(take) ? labelOf(carried, take) : ''));
       lane.append(shadow);
     }
     shadow.style.left = percent(laid.at);
@@ -3770,14 +3758,8 @@ export function setupMontage({
           update();
         }
       };
-      if (readFor !== project() || !montage) {
-        // (Le projet a changé pendant qu'une autre vue était là : ce qui n'a pas pu être gardé l'est dans le sien.)
-        void keep();
-        montage = fresh();
-        commune = null;
-        stored = false;
-        void read();
-      } else {
+      if (!lues || !montage) void read();
+      else {
         opened();
         // (0.6.181) A take made for it while another page was shown: at its place.
         layMissed();
@@ -3801,38 +3783,37 @@ export function setupMontage({
       relisted();
     },
     /**
-     * (0.6.154) The bobine a card of the Archives opens: at once when those of its project are read,
-     * else once they are (it is the project of the page then).
+     * (0.6.154) The bobine a card of the Archives opens: at once when they are read, else once they are.
      */
     wanted(id) {
       wantedId = id;
-      if (root && montage && readFor === project()) opened();
+      if (root && montage && lues) opened();
     },
     /**
      * (0.6.623) Takes chosen in the Archives, laid at the end of the bobine of the page: at once when it is read, else
-     * once it is (the page is in their project then: app.js, bobineFromArchives).
+     * once it is.
      */
     bring(records) {
       brought = records;
-      if (root && montage && readFor === project()) layBrought();
+      if (root && montage && lues) layBrought();
     },
     /**
-     * (0.6.510) A film handed over by the Chat (chat/film/film.mjs): a new bobine of the project, named `name`
+     * (0.6.510) A film handed over by the Chat (chat/film/film.mjs): a new bobine, named `name`
      * (« name 2 » when a bobine has that name), kept at once, empty; then opened and asked to Moodix AI as soon as
-     * the Bobine can (startFilm). Gives { project, id, name } for the receipt of the Chat; throws why it could not
+     * the Bobine can (startFilm). Gives { project (where it was asked), id, name } for the receipt of the Chat; throws why it could not
      * be kept.
      */
     async film({ request, name }) {
       const place = project(),
-        known = (await (await api('montages/' + encodeURIComponent(place))).json()).montages ?? [],
+        known = (await (await api('montages')).json()).montages ?? [],
         taken = new Set(known.map(item => item.name)),
         base = (String(name ?? '').replace(/\s+/g, ' ').trim() || 'Film').slice(0, MONTAGE_LIMITS.name - 4).trim();
       let named = base;
       for (let n = 2; taken.has(named); n++) named = `${base} ${n}`;
       const made = { ...fresh(), name: named },
-        kept = await (await api('montages/save', { project: place, montage: made })).json();
-      // (In the menu of the bobines, when the bobines of that project are those the page has read.)
-      if (readFor === place)
+        kept = await (await api('montages/save', { montage: made })).json();
+      // (In the menu of the bobines, when the page has read them.)
+      if (lues)
         list = [{ id: made.id, name: named, updatedAt: kept.updatedAt }, ...list.filter(item => item.id !== made.id)];
       filmAsked = { id: made.id, request: String(request ?? '').trim().slice(0, 2000), place };
       if (root && montage) side();
@@ -3854,7 +3835,7 @@ export function setupMontage({
           request: typeof request === 'string' ? request.trim().slice(0, 2000) : '',
           place: project(),
         };
-      if (root && montage && readFor === project()) startFilm();
+      if (root && montage && lues) startFilm();
     },
     filmWait,
     /**
@@ -3882,31 +3863,39 @@ export function setupMontage({
       startFilm();
       askWhenFree();
     },
-    /** The creations of the project were read again (one made, one removed): shown as they are now. Another project: its bobines. */
+    /**
+     * Les prises du projet ont été relues (une faite, une retirée) : montrées telles qu'elles sont. Un autre projet ouvert : la
+     * bobine reste comme elle est, ses prises d'avant avec elle.
+     */
     refreshed() {
-      if (root && readFor !== project()) {
-        // (0.6.160) Another project chosen on the page while Moodix AI writes a take of a series, or
-        // between two of its takes: nothing keeps the bobine in its project then (a take being made
-        // does, 0.6.81). The series ends with it: its text was written in the bobine of the other
-        // project, kept there, and its take asked there.
-        lacher();
-        // (0.6.296) What is not kept yet is kept first, in the project it was read from: a change made less
-        // than half a second before another project was chosen went with it, without a word.
-        void keep();
-        montage = fresh();
-        commune = null;
-        stored = false;
-        void read();
-        // (0.6.181) A take made for this bobine that this page did not lay (followed after a reload): at its place.
-      } else if (root && montage) layMissed();
+      prises?.relire();
+      if (montage) {
+        // (0.6.160) Ce que Moodix AI y écrivait était demandé dans le projet d'avant.
+        if (ici !== project()) {
+          lacher();
+          void keep();
+        }
+        ailleurs.retenir(montage);
+        void lireAilleurs();
+      }
+      ici = project();
+      // (0.6.181) A take made for this bobine that this page did not lay (followed after a reload): at its place.
+      if (root && montage) layMissed();
       draw();
     },
+    /** Une prise que la bobine ou « Prises » montre, par sa création, d'où qu'elle soit ; null quand on n'en sait rien. */
+    prise: id => (runs() ?? []).find(record => record.id === id) ?? ailleurs.parId(id),
+    /** Le nom du projet d'une prise quand ce n'est pas celui où l'on est, '' sinon. */
+    projetDe: record => ailleurs.projetDe(record),
     /** (0.6.600, lot 4) The take to create set in the panel of creation, and what the panel does with it. */
     element: id => elementOf(id),
     /** (0.6.690) La Distribution du projet a changé (lue, un membre ajouté, changé, retiré) : les prises à créer la suivent. */
     castChanged() {
       if (!root || !montage) return;
-      const next = recast(montage);
+      // Lue parce qu'on a changé de projet : la bobine reste comme elle est.
+      const arrivee = distribuee !== project();
+      if (castMembers()) distribuee = project();
+      const next = arrivee ? montage : recast(montage);
       if (next !== montage && !refusal()) settle(next);
       // (0.6.750) Les Prises ne sont pas refaites entières à la lecture de la Distribution (1 350 prises : 11 300 nœuds
       // remplacés à l'identique ; mesuré le 05/12, le Studio ouvert après les Paramètres : 2,99 s → 2,37 s). (0.6.897)
@@ -3927,7 +3916,7 @@ export function setupMontage({
       if (!montage) return [];
       const members = castMembers() ?? [];
       return placed(montage).plans.flatMap((plan, index) => {
-        const found = isTodo(plan) ? castOf(plan.todo.prompt, plan.todo.cast, members) : castOf(recordOf(plan.source)?.prompt ?? '', null, members);
+        const found = isTodo(plan) ? castIn(plan) : castOf(recordOf(plan.source)?.prompt ?? '', null, members);
         if (!found.some(item => item.id === member)) return [];
         return [{ id: plan.id, todo: isTodo(plan), label: isTodo(plan) ? `Plan ${index + 1}, à créer` : takeLabel(plan.source, '') || `Plan ${index + 1}` }];
       });
@@ -4035,29 +4024,20 @@ export function setupMontage({
       stop();
     },
     /** Quelque chose attend encore d'être gardé, refusé une fois. */
-    refusee: () => refus !== null || laissees.size > 0,
-    /**
-     * (22/12) Moodix va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter, les bobines laissées
-     * dans un autre projet comprises. Faux : quelque chose n'a pas pu l'être.
-     */
-    async garder() {
-      const ouverte = await gardee();
-      for (const laissee of [...laissees.values()]) await renvoyer(laissee);
-      return ouverte && !laissees.size;
-    },
+    refusee: () => refus !== null,
+    /** (22/12) Moodix va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter. Faux : refusé. */
+    garder: () => gardee(),
     /** (0.6.600) The take being made by the page began, went on (its picture), or ended: the Prises say it. */
     comingChanged() {
       if (!root || !live.grid?.isConnected || !live.sheet || (sought ?? '').trim()) return;
       const previous = live.sheet.coming, next = comingTake();
       if (Boolean(previous) !== Boolean(next) || previous?.take !== next?.take ||
           previous?.kind !== next?.kind || previous?.start !== next?.start)
-        return fillTakes(runs() ?? []);
+        return fillTakes(montrees());
       if (next) live.player?.dire(next);
     },
     /** Une bobine a été écrite, renommée ou supprimée (`retiree`), d'où que ce soit : celle qui est ouverte la suit. */
-    async changedThere({ projet, id, revision = '', name = '', retiree: supprimee = false }) {
-      if (supprimee && laissees.delete(id) && readFor !== projet) notice(`« ${name || 'La bobine'} » a été supprimée dans une autre fenêtre.`);
-      if (readFor !== projet) return;
+    async changedThere({ id, revision = '', name = '', retiree: supprimee = false }) {
       if (supprimee) list = list.filter(item => item.id !== id);
       if (montage?.id !== id) return;
       if (supprimee) return void (retiree !== id && quitter());

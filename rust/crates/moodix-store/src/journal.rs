@@ -1,7 +1,7 @@
 //! Ce que devient chaque conversation (lib/history-journal.mjs) : une ligne par conversation mise à la corbeille,
-//! rendue, effacée, purgée après ses 30 jours, déplacée, gardée avant un enregistrement qui retire des messages, et
-//! chaque suppression refusée. Sa date, son identifiant, son nom, ses nombres de messages et de prises, pourquoi,
-//! l'onglet qui l'a demandé et la version : jamais ce qu'elle disait.
+//! rendue, effacée, purgée après ses 30 jours, déplacée, enregistrée avec des messages en moins, et chaque suppression
+//! refusée. Sa date, son identifiant, son nom, ses nombres de messages et de prises, pourquoi, l'onglet qui l'a demandé et
+//! la version : jamais ce qu'elle disait.
 
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
@@ -47,6 +47,15 @@ pub fn noter(connexion: &Connection, evenement: &str, entree: Map<String, Value>
 /// Toutes les lignes d'une conversation effacée pour de bon : son nom était dans chacune.
 pub fn oublier(connexion: &Connection, conversation: &str) -> rusqlite::Result<()> {
     connexion.execute("DELETE FROM journal WHERE conversation = ?1", params![conversation])?;
+    Ok(())
+}
+
+/// Son nom a quitté la conversation avec le message d'où il venait : ses lignes ne le disent plus.
+pub fn oublier_le_nom(connexion: &Connection, conversation: &str) -> rusqlite::Result<()> {
+    connexion.execute(
+        "UPDATE journal SET json = json_remove(json, '$.title') WHERE conversation = ?1",
+        params![conversation],
+    )?;
     Ok(())
 }
 

@@ -6,6 +6,92 @@ use serde_json::json;
 use super::*;
 use crate::essais_communs::{choix, faux_paquet};
 use crate::source::SourcePaquet;
+use std::future::Future;
+use std::pin::Pin;
+
+type Rendu<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// Un faux Windows pour Visual C++ : il manque ; son installation est refusée (rien n'est posé).
+struct SansVisualCpp;
+
+impl moodix_models::visual_cpp::Poste for SansVisualCpp {
+    fn manque(&self) -> bool {
+        true
+    }
+
+    fn signataire(&self, _fichier: &std::path::Path) -> Rendu<Option<String>> {
+        Box::pin(async { None })
+    }
+
+    fn poser(&self, _fichier: &std::path::Path) -> Rendu<Option<i32>> {
+        Box::pin(async { None })
+    }
+}
+
+/// Un Windows neuf, hors ligne : Visual C++ a sa ligne, la première ; raté, il le dit, et « Réessayer » sur un moteur
+/// le redemande avant lui. Les moteurs, eux, ne demandent rien.
+#[tokio::test]
+async fn visual_c_manquant_a_sa_ligne_et_passe_avant_les_moteurs() {
+    let ici = tempfile::tempdir().unwrap();
+    let mut choix = choix(&ici.path().join("racine"));
+    let paquet = faux_paquet(ici.path(), "0.7.0");
+    let source = || Provenance::Locale(SourcePaquet::Fichier(paquet.clone()));
+    let visual_cpp = VisualCpp::new(
+        "http://127.0.0.1:9/aucun".into(),
+        ici.path().join("attente"),
+        Arc::new(SansVisualCpp),
+    );
+    let avec = |choix: &Choix| {
+        Parcours::avec_visual_cpp(
+            choix.clone(),
+            source(),
+            Box::new(|| {}),
+            ChoixCoffre::Memoire,
+            visual_cpp.clone(),
+        )
+    };
+    let lignes = |parcours: &Parcours| -> Vec<Travail> { parcours.vue().elements.iter().map(|l| l.element).collect() };
+    // Sans moteurs à installer, rien n'en a besoin.
+    assert_eq!(lignes(&avec(&choix)), [Travail::Programme]);
+    choix.moteurs = true;
+    let parcours = avec(&choix);
+    assert_eq!(
+        lignes(&parcours)[..3],
+        [Travail::Programme, Travail::VisualCpp, Travail::Ffmpeg]
+    );
+    assert!(!parcours.executer(Travail::VisualCpp).await);
+    assert_eq!(
+        parcours.vue().elements[1].etat,
+        Etat::Echec {
+            raison: "Visual C++, dont le moteur a besoin, n’a pas pu être téléchargé. Vérifiez votre connexion, puis \
+                     réessayez."
+                .into()
+        }
+    );
+    parcours.poser(Travail::MoteurChat, Etat::Echec { raison: "x".into() });
+    parcours.poser(Travail::Ffmpeg, Etat::Echec { raison: "x".into() });
+    assert_eq!(
+        parcours.a_refaire(Travail::MoteurChat),
+        [Travail::VisualCpp, Travail::MoteurChat]
+    );
+    assert_eq!(
+        parcours.a_refaire(Travail::VisualCpp),
+        [Travail::VisualCpp, Travail::MoteurChat]
+    );
+    assert_eq!(parcours.a_refaire(Travail::Ffmpeg), [Travail::Ffmpeg]);
+    // Eux ne posent rien : le refus est dit sans rien télécharger.
+    let avant = parcours.vue().journal.len();
+    let refus = parcours
+        .visual_cpp_des_moteurs()
+        .assurer(&Annulation::new(), &|_| panic!("rien n'est demandé"))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, Code::VisualCppNonTelecharge);
+    assert_eq!(parcours.vue().journal.len(), avant);
+    // Posé, plus rien de tout cela : le moteur seul se refait.
+    parcours.poser(Travail::VisualCpp, Etat::Pret);
+    assert_eq!(parcours.a_refaire(Travail::MoteurChat), [Travail::MoteurChat]);
+}
 
 async fn jusqu_a_la_fin(parcours: &Parcours) -> Vue {
     attendre_que("l'installation finie", async || {

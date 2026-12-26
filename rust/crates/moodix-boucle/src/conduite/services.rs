@@ -81,6 +81,11 @@ pub trait Modeles: Send + Sync {
     fn repond_a_la_fin_d_un_programme(&self) -> bool {
         false
     }
+    /// L'ouvrir ferait demander quelque chose à Windows (Visual C++ manque) : aucune réponse ne part toute seule, ce
+    /// qui l'aurait lancée attend le prochain message.
+    fn ouvrir_demanderait_windows(&self) -> bool {
+        false
+    }
     /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul en devinant les mots suivants, ou en écrivant plusieurs
     /// réponses à la fois ? Il se rouvrira sans : la réponse coupée se refait.
     fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {

@@ -203,8 +203,8 @@ async fn passer_les_corbeilles(etat: &Etat) {
         })
         .await;
     match fait {
-        Ok((purgees, origines)) => {
-            retirer_references(etat, &origines).await;
+        Ok((purgees, suites)) => {
+            apres_un_effacement(etat, &suites).await;
             if purgees > 0 {
                 tracing::info!("corbeilles : {purgees} fiche(s) effacée(s) après 30 jours");
             }
@@ -227,11 +227,30 @@ async fn passer_les_corbeilles(etat: &Etat) {
     }
 }
 
+/// Une version à l'essai garde la copie de la base qui la ferait revenir : ce qui s'est effacé d'ici là en part dès qu'elle est
+/// confirmée.
+async fn finir_apres_l_essai(etat: &Etat) {
+    const TOUTES_LES: std::time::Duration = std::time::Duration::from_secs(1);
+    let mut essayee = false;
+    while moodix_store::effacement::a_l_essai(&etat.dossiers.donnees) {
+        essayee = true;
+        tokio::select! {
+            () = tokio::time::sleep(TOUTES_LES) => {}
+            () = etat.arret.annulee() => return,
+        }
+    }
+    let finir = |connexion: &mut _| Ok(moodix_store::effacement::finir(connexion));
+    if essayee && let Err(erreur) = etat.base.faire(finir).await {
+        tracing::warn!("effacements d'avant la confirmation : {erreur}");
+    }
+}
+
 /// Les corbeilles regardées toutes les six heures tant que Moodix reste ouvert, pas seulement à son lancement ;
 /// jamais sous une création, une réponse ou un modèle qui change : dix minutes plus tard alors. Finit à l'arrêt.
 pub async fn corbeilles_en_continu(etat: Etat) {
     const TOUTES_LES: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
     const REMIS_DE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    finir_apres_l_essai(&etat).await;
     let mut attente = TOUTES_LES;
     loop {
         tokio::select! {
@@ -442,33 +461,45 @@ async fn retirer_references(etat: &Etat, origines: &[String]) {
     }
 }
 
-/// Les créations avec les noms des bobines de leur projet qui les emploient (`withMontages`) : la question
-/// « Supprimer la prise 12 ? » les dit avant qu'une prise parte. `par_sortie` : chaque sortie d'une création qui en a
-/// plusieurs. Un projet dont les bobines ne se lisent pas n'en dit aucune.
-async fn avec_bobines<F>(
-    etat: &Etat,
-    creations: Vec<Map<String, Value>>,
-    par_sortie: bool,
-    projet_de: F,
-) -> Vec<Map<String, Value>>
-where
-    F: Fn(&Map<String, Value>) -> String,
-{
-    let mut usages: HashMap<String, HashMap<String, Vec<String>>> = HashMap::new();
-    for creation in &creations {
-        let projet = projet_de(creation);
-        if let std::collections::hash_map::Entry::Vacant(place) = usages.entry(projet) {
-            let lus = bobines::utilisations(&etat.base, place.key(), par_sortie)
-                .await
-                .unwrap_or_default();
-            place.insert(lus.into_iter().collect());
-        }
+/// Des conversations sont effacées pour de bon : le moteur ne les garde plus en tête, les références tirées de leurs prises
+/// partent, et les fenêtres relisent celles qui les citaient.
+async fn apres_un_effacement(etat: &Etat, suites: &corbeille::Suites) {
+    if !suites.effacees.is_empty() {
+        etat.moteurs.chat.oublier_la_conversation();
+        super::memoire::dire_la_liste(etat);
     }
-    let vide = HashMap::new();
+    retirer_references(etat, &suites.origines).await;
+    let touchees = suites.touchees.clone();
+    let resumes = etat.base.faire(move |connexion| {
+        let resumes = touchees.iter().map(|id| conversations::resume_de(connexion, id));
+        resumes.collect::<Result<Vec<_>, _>>()
+    });
+    match resumes.await {
+        Ok(resumes) => {
+            for resume in resumes.iter().flatten() {
+                let dite = json!({
+                    "id": resume["id"], "revision": resume["revision"], "title": resume["title"],
+                    "echec": resume["echec"], "aRelire": true,
+                });
+                etat.fil.publier(Evenement::Conversation, dite);
+            }
+        }
+        Err(erreur) => tracing::warn!("conversations qui en citaient une effacée : {erreur}"),
+    }
+}
+
+/// Les créations avec les noms des bobines qui les emploient, d'où qu'elles soient (`withMontages`) : la question
+/// « Supprimer la prise 12 ? » les dit avant qu'une prise parte. `par_sortie` : chaque sortie d'une création qui en a
+/// plusieurs. Des bobines qui ne se lisent pas n'en disent aucune.
+async fn avec_bobines(etat: &Etat, creations: Vec<Map<String, Value>>, par_sortie: bool) -> Vec<Map<String, Value>> {
+    if creations.is_empty() {
+        return creations;
+    }
+    let lus = bobines::utilisations(&etat.base, par_sortie).await.unwrap_or_default();
+    let index: HashMap<String, Vec<String>> = lus.into_iter().collect();
     creations
         .into_iter()
         .map(|mut creation| {
-            let index = usages.get(&projet_de(&creation)).unwrap_or(&vide);
             let texte = |cle: &str| {
                 creation
                     .get(cle)
@@ -498,28 +529,25 @@ where
         .collect()
 }
 
-/// Les bobines que « Enregistrer » a mises aux Archives, de tous les projets, la dernière mise d'abord.
+/// Ces prises comme la page les lit, sans celles dont plus aucun fichier n'est là, chacune avec ses bobines.
+pub(crate) async fn vues_des_prises(
+    etat: &Etat,
+    creations: Vec<Map<String, Value>>,
+    par_sortie: bool,
+) -> Result<Vec<Value>, Probleme> {
+    let presence = presence(etat).await;
+    let connues = connues(etat).await?;
+    Ok(avec_bobines(etat, montrees(creations, &presence), par_sortie)
+        .await
+        .into_iter()
+        .map(|creation| vue_galerie(etat, creation, &connues))
+        .collect())
+}
+
+/// Les bobines que « Enregistrer » a mises aux Archives, la dernière mise d'abord.
 async fn bobines_des_archives(etat: &Etat) -> Vec<Value> {
-    let mut projets_lus = vec![projets::INBOX.to_string()];
-    if let Ok(liste) = etat.base.faire(|connexion| projets::liste(connexion)).await {
-        projets_lus.extend(
-            liste
-                .iter()
-                .filter_map(|projet| projet["id"].as_str().map(str::to_string))
-                .filter(|id| id != projets::INBOX),
-        );
-    }
-    let mut archivees = Vec::new();
-    for projet in projets_lus {
-        for mut bobine in bobines::lister(&etat.base, &projet).await.unwrap_or_default() {
-            if bobine.get("archived").is_some()
-                && let Some(objet) = bobine.as_object_mut()
-            {
-                objet.insert("project".into(), json!(projet));
-                archivees.push(bobine);
-            }
-        }
-    }
+    let mut archivees = bobines::lister(&etat.base).await.unwrap_or_default();
+    archivees.retain(|bobine| bobine.get("archived").is_some());
     let mise = |bobine: &Value| bobine["archived"]["at"].as_str().unwrap_or_default().to_string();
     archivees.sort_by_key(|bobine| std::cmp::Reverse(mise(bobine)));
     archivees
@@ -589,19 +617,22 @@ async fn enregistrer(State(etat): State<Etat>, requete: Request) -> Resultat {
         exiger_projet: true,
     };
     let (historique, session) = (etat.dossiers.historique.clone(), etat.session.clone());
-    let (revient, resume) = etat
+    let (revenue, enregistree) = etat
         .base
         .faire(move |connexion| {
             let id = conversations::verifier_id(corps.get("id"))?;
             let revient = conversations::a_la_corbeille(connexion, &id)?;
-            let resume = corbeille::enregistrer(connexion, &session, &historique, &corps, &options)?;
-            Ok((revient, resume))
+            let enregistree = corbeille::enregistrer(connexion, &session, &historique, &corps, &options);
+            // Sortie de la corbeille même quand la page doit d'abord la relire.
+            let revenue = conversations::resume_de(connexion, &id)?.filter(|_| revient);
+            Ok((revenue, enregistree))
         })
         .await?;
-    if revient {
-        dire_la_conversation(&etat, &resume);
+    if let Some(revenue) = revenue {
+        dire_la_conversation(&etat, &revenue);
         super::file::dire(&etat).await;
     }
+    let resume = enregistree?;
     let id = resume["id"].as_str().unwrap_or_default();
     super::lectures::suivre_la_conversation(&etat, id).await?;
     etat.boucle().suivre_la_conversation(id).await?;
@@ -757,10 +788,18 @@ async fn effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
             corbeille::effacer_conversation(connexion, &session, &dossiers, &id, &pourquoi, occupe)
         })
         .await?;
-    etat.moteurs.chat.oublier_la_conversation();
-    super::memoire::dire_la_liste(&etat);
-    retirer_references(&etat, efface.as_deref().unwrap_or_default()).await;
-    ok(&json!({ "erased": efface.is_some() }))
+    if let Some(suites) = &efface {
+        apres_un_effacement(&etat, suites).await;
+    }
+    effacee(efface.is_some())
+}
+
+/// La fenêtre garde sur le disque les images qu'elle a montrées (`immutable`) : elle les oublie avec ce qui s'efface pour de bon.
+fn effacee(faite: bool) -> Resultat {
+    let mut reponse = ok(&json!({ "erased": faite }))?;
+    let entetes = reponse.headers_mut();
+    entetes.insert("clear-site-data", axum::http::HeaderValue::from_static("\"cache\""));
+    Ok(reponse)
 }
 
 async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -954,17 +993,13 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
     if occupe(&etat, &[Genre::ReponseChat]) {
         return Err(refus(Code::OperationEnCours));
     }
-    // Les références, les bobines et la Distribution suivent d'abord : une suppression arrêtée après eux laisse le
-    // projet, ses conversations et leurs prises, et se refait entière.
+    // Les références, ce qui attend dans la file et la Distribution suivent d'abord : une suppression arrêtée après eux
+    // laisse le projet, ses conversations et leurs prises, et se refait entière. Les bobines ne sont à aucun projet.
     references::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
-    bobines::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
-    // Les sons apportés pour ses bobines les suivent : nommés par elles, ils sont lus là où elles vont.
-    let sons = moodix_media::sons::Sons::new(&etat.dossiers.donnees);
     let parti = id.clone();
-    tokio::task::spawn_blocking(move || sons.deplacer_projet(&parti, projets::INBOX))
-        .await
-        .map_err(Probleme::interne)?
-        .map_err(Probleme::interne)?;
+    etat.base
+        .faire(move |connexion| moodix_store::file_creations::deplacer_projet(connexion, &parti, projets::INBOX))
+        .await?;
     distribution::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
     let onglet = onglet(&entetes);
     let session = etat.session.clone();
@@ -1267,17 +1302,7 @@ async fn galerie_projet(
         .await?;
     let mut creations = listes;
     prises::trier(&mut creations);
-    let presence = presence(&etat).await;
-    let connues = connues(&etat).await?;
-    let projet_des_bobines = projet.clone();
-    let creations = avec_bobines(&etat, montrees(creations, &presence), false, move |_| {
-        projet_des_bobines.clone()
-    })
-    .await;
-    let vues: Vec<Value> = creations
-        .into_iter()
-        .map(|creation| vue_galerie(&etat, creation, &connues))
-        .collect();
+    let vues = vues_des_prises(&etat, creations, false).await?;
     let premiere_partie = |vue: &Value| vue["outputs"].get(0).and_then(|sortie| sortie.get("gone")).is_some();
     let (partielles, entieres): (Vec<Value>, Vec<Value>) = vues.into_iter().partition(premiere_partie);
     let mut reponse = Map::new();
@@ -1339,20 +1364,7 @@ async fn bibliotheque(State(etat): State<Etat>, Query(question): Query<HashMap<S
         }
     }
     prises::trier(&mut creations);
-    let presence = presence(&etat).await;
-    let connues = connues(&etat).await?;
-    let projet_de = |creation: &Map<String, Value>| {
-        creation
-            .get("projectId")
-            .and_then(Value::as_str)
-            .unwrap_or(projets::INBOX)
-            .to_string()
-    };
-    let creations = avec_bobines(&etat, montrees(creations, &presence), true, projet_de).await;
-    let vues: Vec<Value> = creations
-        .into_iter()
-        .map(|creation| vue_galerie(&etat, creation, &connues))
-        .collect();
+    let vues = vues_des_prises(&etat, creations, true).await?;
     ok(&json!({ "runs": vues, "bobines": bobines_des_archives(&etat).await }))
 }
 
@@ -1486,7 +1498,7 @@ async fn prise_effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
         })
         .await?;
     retirer_references(&etat, efface.as_deref().unwrap_or_default()).await;
-    ok(&json!({ "erased": efface.is_some() }))
+    effacee(efface.is_some())
 }
 
 /// Une création quitte le Studio de sa conversation : à la corbeille des prises, 30 jours, sous son numéro ;

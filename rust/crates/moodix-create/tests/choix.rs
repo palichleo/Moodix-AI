@@ -394,6 +394,33 @@ async fn un_modele_absent_est_montre_avec_sa_raison() {
     assert_eq!(refus.texte(), moss["eteint"].as_str().unwrap());
 }
 
+/// Une carte ne change jamais de modèle pour un autre qui n'est pas là (lot 286) : gardé « à télécharger » sous la
+/// carte, « Créer » faisait la vidéo avec le modèle d'avant.
+#[tokio::test]
+async fn un_modele_a_telecharger_ne_se_choisit_pas_sur_la_carte() {
+    let dossier = moodix_essais::dossier().unwrap();
+    // Comme une installation neuve : son moteur est à télécharger (les fichiers du banc sont tous là).
+    let absent = json!({ "ready": false, "engine": true, "reason": "Le moteur manque." });
+    let capacites = [("minimax_h3".to_string(), absent)].into_iter().collect();
+    let offre = json!({ "complete": true, "files": ["a"], "bytes": 1, "left": 1, "page": "" });
+    let banc = commun::banc_dans_le_monde(dossier.path(), Some(capacites), Some(offre));
+    let arguments = json!({ "prompt": "Une rue", "workflow": workflow_de("ltx25") });
+    let vue = proposer(&banc, "create_video", &arguments, false).await;
+    let refus = banc
+        .createur
+        .reviser(&json!({
+            "requestId": vue["requestId"],
+            "approvalToken": vue["approvalToken"],
+            "edits": { "workflow": workflow_de("minimax_h3") },
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.texte(), "MiniMax H3 Omni n’est pas sur cet ordinateur.");
+    // La carte garde le sien, et « Créer » le fait.
+    assert_eq!(creer(&banc, &vue).await["state"], "done");
+    assert_eq!(banc.moteur.recus()[0]["pipeline"], "ltx25");
+}
+
 /// Un réglage changé sur la première image d'une série vaut pour toutes ; son prompt et sa graine sont à elle seule.
 #[tokio::test]
 async fn une_serie_garde_les_reglages_changes_sur_sa_premiere_image() {
@@ -423,6 +450,32 @@ async fn une_serie_garde_les_reglages_changes_sur_sa_premiere_image() {
         assert_eq!((&fini["state"], &fini["phase"]), (&json!("done"), &json!("fin")));
     }
     assert!(banc.createur.suivante(&serie).await.is_err(), "la série est finie");
+}
+
+/// Une suite que personne n'a demandée devient une nouvelle vidéo (lot 286) : elle garde ce que l'appel disait, la
+/// graine et le format compris.
+#[tokio::test]
+async fn une_suite_non_demandee_garde_la_graine_de_l_appel() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let (_, video) = sources(&banc).await;
+    let arguments = json!({ "prompt": "Une rue à l’aube", "source": video, "seed": 999_999, "format": "9:16" });
+    let contexte = Contexte {
+        conversation: CONVERSATION.into(),
+        tour: uuid::Uuid::new_v4().to_string(),
+        messages: vec![json!({ "role": "user", "content": "Change la lumière, mets l’aube." })],
+        ..Contexte::default()
+    };
+    let vue = banc
+        .createur
+        .proposer(&[appel("extend_video", &arguments)], contexte)
+        .await
+        .unwrap();
+    assert_eq!(vue["tool"], "create_video", "{vue}");
+    let reglages = &vue["plan"]["parameters"];
+    assert_eq!(reglages["seed"], 999_999, "{vue}");
+    assert!(reglages["width"].as_u64() < reglages["height"].as_u64(), "{vue}");
+    assert!(!vue["notes"].to_string().contains("son format"), "{vue}");
 }
 
 /// Une proposition déjà montrée se laisse à la file, une fois, avec de quoi la refaire ; pas celle du modèle, dont le

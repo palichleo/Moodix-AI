@@ -199,19 +199,19 @@ async fn modifier_rend_le_message_a_la_saisie_et_garde_ce_qui_reste_vrai() {
     );
     assert_eq!(messages(&monde).await, attendus);
     assert!(incomplete(&monde).await);
-    // Les autres fenêtres l'apprennent ; ce qui est parti reste dans les versions gardées.
+    // Les autres fenêtres l'apprennent ; de ce qui est parti, il ne reste pas un octet.
     let dite = dit_sur_le_fil(&monde).await.pop().unwrap();
     assert_eq!(
         (&dite["id"], &dite["revision"]),
         (&json!(CONVERSATION), &json!(avant + 1))
     );
-    let version: String = monde
-        .services
-        .base
-        .tenir()
-        .query_row("SELECT json FROM versions_conversation", [], |ligne| ligne.get(0))
-        .unwrap();
-    assert!(version.contains("Hein ?"), "{version}");
+    {
+        let connexion = monde.services.base.tenir();
+        let fichier = connexion.path().unwrap();
+        for octets in [std::fs::read(fichier), std::fs::read(format!("{fichier}-wal"))] {
+            assert!(!octets.unwrap_or_default().windows(6).any(|bout| bout == b"Hein ?"));
+        }
+    }
 
     un_tour(&monde, "Deux, plutôt ?").await;
     assert_eq!(

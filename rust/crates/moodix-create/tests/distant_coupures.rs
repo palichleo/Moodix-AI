@@ -127,7 +127,7 @@ async fn apres_coupure(etape: Etape) {
             let perdue = &resume["lost"][0];
             assert_eq!(
                 perdue["said"],
-                json!("Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée.")
+                json!("Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée.")
             );
             let dite = monde.distant.retrouver(perdue["id"].as_str().unwrap()).await.unwrap();
             assert_eq!(dite["state"], json!("missing"), "{dite}");
@@ -139,7 +139,7 @@ async fn apres_coupure(etape: Etape) {
             let perdue = &resume["lost"][0];
             assert_eq!(
                 perdue["said"],
-                json!("Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée.")
+                json!("Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée.")
             );
             assert_eq!(perdue["accountName"], json!("OpenRouter"));
             assert_eq!(perdue["model"], json!("Seedance 2.0 Mini"));

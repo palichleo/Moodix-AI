@@ -6,17 +6,44 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_engines::python::environnement::{
     Appel, Environnement, EtatPreparation, OptionsEnvironnement, Os, Sortie, SourcesUv, Systeme, environnement_verifie,
     executer, octets_a_telecharger, preparation,
 };
+use moodix_models::visual_cpp::{Poste, VisualCpp};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// Un faux Windows pour Visual C++ : là, ou absent ; rien n'y est posé.
+struct Windows {
+    visual_cpp: bool,
+}
+
+impl Poste for Windows {
+    fn manque(&self) -> bool {
+        !self.visual_cpp
+    }
+
+    fn signataire(&self, _fichier: &Path) -> BoxFuture<'static, Option<String>> {
+        async { None }.boxed()
+    }
+
+    fn poser(&self, _fichier: &Path) -> BoxFuture<'static, Option<i32>> {
+        async { None }.boxed()
+    }
+}
+
+/// Hors ligne : son adresse ne répond pas.
+fn visual_cpp(present: bool, dossier: PathBuf) -> VisualCpp {
+    let adresse = "http://127.0.0.1:9/aucun".to_string();
+    VisualCpp::new(adresse, dossier, Arc::new(Windows { visual_cpp: present }))
+}
 
 type Reponse = Arc<dyn Fn(&Appel) -> Result<Sortie, Probleme> + Send + Sync>;
 
@@ -45,6 +72,7 @@ impl Banc {
             let reponse = reponse.clone();
             async move { reponse(&appel) }.boxed()
         });
+        options.visual_cpp = visual_cpp(true, self.racine.join("attente"));
         // Jamais le réseau : un téléchargement inattendu échoue.
         options.sources = SourcesUv {
             publications: "http://127.0.0.1:9/aucun".into(),
@@ -780,13 +808,14 @@ async fn les_pannes_de_l_ordinateur_sont_dites_avec_quoi_faire() {
     const HORS_LIGNE: &str = "error: Request failed after 3 retries\n  Caused by: Failed to download `torch==2.14.0+cu130`\n  Caused by: error sending request for url (https://download.pytorch.org/whl/cu130/torch.whl)\n  Caused by: client error (Connect)\n  Caused by: dns error: Hôte inconnu. (os error 11001)";
     const COUPE: &str = "error: Failed to download `torch==2.14.0+cu130`\n  Caused by: error decoding response body\n  Caused by: request or response body error\n  Caused by: operation timed out";
     const PLEIN: &str = "error: Failed to install: torch-2.14.0+cu130.whl\n  Caused by: failed to write to file `C:\\x\\torch_cuda.dll`: Espace insuffisant sur le disque. (os error 112)";
-    const SANS_VISUAL_C: &str = "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nOSError: [WinError 126] Le module spécifié est introuvable. Error loading \"C:\\x\\torch\\lib\\c10.dll\" or one of its dependencies.";
+    const SANS_BIBLIOTHEQUE: &str = "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nOSError: [WinError 126] Le module spécifié est introuvable. Error loading \"C:\\x\\torch\\lib\\c10.dll\" or one of its dependencies.";
     for (quand, dit, code) in [
         ("python", HORS_LIGNE, Code::TelechargementCoupe),
         ("sync", HORS_LIGNE, Code::TelechargementCoupe),
         ("sync", COUPE, Code::TelechargementCoupe),
         ("sync", PLEIN, Code::DisquePlein),
-        ("verification", SANS_VISUAL_C, Code::VisualCppAbsent),
+        // Visual C++ est là (il est vérifié avant) : une autre bibliothèque manque, dite telle quelle.
+        ("verification", SANS_BIBLIOTHEQUE, Code::PythonDit),
         // Ce qui n'est pas de l'ordinateur reste dit tel quel.
         ("sync", "error: The lockfile needs to be updated", Code::PythonDit),
         (
@@ -810,6 +839,26 @@ async fn les_pannes_de_l_ordinateur_sont_dites_avec_quoi_faire() {
             assert!(!texte.contains("error") && !texte.contains('{'), "{texte}");
         }
     }
+}
+
+/// Un Visual C++ retiré : PyTorch ne s'ouvrirait pas. Il est demandé avant la vérification ; sans réseau pour le
+/// prendre, c'est dit, et la préparation suivante reprend sans rien retélécharger.
+#[cfg(windows)]
+#[tokio::test]
+async fn sans_visual_c_la_preparation_le_demande_avant_d_importer_pytorch() {
+    let banc = Banc::new();
+    let mut options = banc.options(ici(), rien());
+    options.visual_cpp = visual_cpp(false, banc.racine.join("attente"));
+    let environnement = Environnement::new(options);
+    uv_en_cache(&environnement);
+    let refus = environnement.assurer(false).await.unwrap_err();
+    assert_eq!(
+        refus.texte(),
+        "Visual C++, dont le moteur a besoin, n’a pas pu être téléchargé. Vérifiez votre connexion, puis réessayez."
+    );
+    assert_eq!(environnement.statut().error, refus.texte());
+    let etapes: Vec<&str> = banc.appels().iter().map(etape).collect();
+    assert_eq!(etapes, ["python", "sync"]);
 }
 
 /// `uv sync` refusé un instant par Windows (« Access is denied ») : redemandé deux fois après une pause ; un troisième

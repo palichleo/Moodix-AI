@@ -4,6 +4,7 @@
 //!   l'extraire en vérifiant chaque fichier, retrouver ce qui est abîmé.
 //! - `canal` : le manifeste signé (Ed25519) d'un canal, lu chez GitHub Releases ; jamais de retour en arrière.
 //! - `disposition`, `emplacements` : où Moodix est installé, pour l'utilisateur seul ; tout redirigeable (essais).
+//! - `chemins_longs` : un dossier trop profond pour Windows, refusé avant de commencer.
 //! - `machine` : la machine reconnue, ce qui y marchera (par moodix-machine et moodix-engines).
 //! - `installation`, `entretien`, `reprise`, `moteurs`, `integration` : installer (reprenable, défait s'il échoue),
 //!   réparer, désinstaller, reprendre un ancien Moodix, les moteurs utiles à la machine, le système.
@@ -18,6 +19,7 @@
 
 pub mod assistant;
 pub mod canal;
+pub mod chemins_longs;
 pub mod configuration;
 pub mod disposition;
 pub mod emplacements;

@@ -3,7 +3,8 @@
 //!
 //! `history/<conversation>/changements/` :
 //! - `journal.jsonl` : une ligne par annonce, écrite et mise sur le disque AVANT le changement, puis une par issue. Jamais
-//!   réécrit, sauf pour oublier ses plus vieilles lignes (`JOURNAL_MAX`). Une ligne coupée par un arrêt ne compte pas ;
+//!   réécrit, sauf pour oublier ses plus vieilles lignes (`JOURNAL_MAX`) ou celles d'une réponse qui n'est plus là
+//!   (`oublier`). Une ligne coupée par un arrêt ne compte pas ;
 //! - `objets/<sha256>` : les contenus remplacés ou retirés, chacun une seule fois.
 //!
 //! Au plus `TOTAL_MAX` par conversation : les contenus les plus anciens partent d'abord ; leur annonce reste, et dit qu'elle
@@ -64,6 +65,17 @@ fn prendre<T>(verrou: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) fn modifie_le(dossier: &Path) -> Option<SystemTime> {
     let date = |chemin: &Path| fs::metadata(chemin).and_then(|infos| infos.modified()).ok();
     date(&dossier.join(JOURNAL)).max(date(dossier))
+}
+
+/// Une annonce et son issue, telles que le journal les écrit.
+fn lignes_de(fiche: &Fiche) -> String {
+    let mut lignes = moodix_core::json::ecrire(&json!({ "id": fiche.id, "annonce": fiche.annonce }));
+    lignes.push('\n');
+    if let Some(issue) = &fiche.issue {
+        lignes.push_str(&moodix_core::json::ecrire(&json!({ "id": fiche.id, "issue": issue })));
+        lignes.push('\n');
+    }
+    lignes
 }
 
 /// Les changements d'une conversation.
@@ -331,6 +343,59 @@ impl Carnet {
         }
     }
 
+    /// Oublie les annonces dont l'instant répond à `entre`, et les contenus qu'elles seules nommaient. Une remise suit l'acte
+    /// qu'elle défait : celle d'une réponse qui reste demeure. Faux : un contenu est tenu, à reprendre plus tard.
+    pub fn oublier(&self, entre: &dyn Fn(&str) -> bool) -> Result<bool, Probleme> {
+        let _seul = prendre(&ECRITURE);
+        let journal = self.lire()?;
+        let mut partis: HashSet<&str> = HashSet::new();
+        for fiche in &journal.fiches {
+            let part = match fiche.annonce["defait"].as_array() {
+                Some(actes) => actes
+                    .iter()
+                    .any(|acte| acte[0].as_str().is_some_and(|id| partis.contains(id))),
+                None => fiche.annonce["quand"].as_str().is_some_and(entre),
+            };
+            if part {
+                partis.insert(&fiche.id);
+            }
+        }
+        if partis.is_empty() {
+            return Ok(true);
+        }
+        let contenus = |partent: bool| -> HashSet<&str> {
+            let fiches = journal
+                .fiches
+                .iter()
+                .filter(|fiche| partis.contains(fiche.id.as_str()) == partent);
+            let siens = fiches.filter_map(|fiche| fiche.annonce["contenus"].as_array());
+            siens.flatten().filter_map(Value::as_str).collect()
+        };
+        let (perdus, gardes) = (contenus(true), contenus(false));
+        let fait = perdus
+            .difference(&gardes)
+            .filter_map(|empreinte| self.objet(empreinte))
+            .all(|chemin| match fs::remove_file(chemin) {
+                Ok(()) => true,
+                Err(erreur) => erreur.kind() == io::ErrorKind::NotFound,
+            });
+        if !fait {
+            return Ok(false);
+        }
+        let mut texte = String::from(if journal.oublie { "{\"oublie\":true}\n" } else { "" });
+        let restent = journal
+            .fiches
+            .iter()
+            .filter(|fiche| !partis.contains(fiche.id.as_str()));
+        restent.for_each(|fiche| texte.push_str(&lignes_de(fiche)));
+        moodix_core::fichiers::ecrire_entier(&self.journal(), texte.as_bytes()).map_err(Probleme::interne)?;
+        // Ce qui attendait de s'écrire vient de l'être.
+        if let Some(tous) = prendre(&EN_RETARD).as_mut() {
+            tous.remove(&self.dossier);
+        }
+        Ok(true)
+    }
+
     /// Un journal trop long oublie sa moitié la plus ancienne, et le dit.
     fn alleger(&self) {
         if fs::metadata(self.journal()).map_or(0, |infos| infos.len()) <= self.journal_max {
@@ -340,12 +405,7 @@ impl Carnet {
         let mut lignes: Vec<String> = Vec::new();
         let mut taille = 0u64;
         for fiche in journal.fiches.iter().rev() {
-            let mut siennes = moodix_core::json::ecrire(&json!({ "id": fiche.id, "annonce": fiche.annonce }));
-            siennes.push('\n');
-            if let Some(issue) = &fiche.issue {
-                siennes.push_str(&moodix_core::json::ecrire(&json!({ "id": fiche.id, "issue": issue })));
-                siennes.push('\n');
-            }
+            let siennes = lignes_de(fiche);
             taille += siennes.len() as u64;
             if taille > self.journal_max / 2 && !lignes.is_empty() {
                 break;

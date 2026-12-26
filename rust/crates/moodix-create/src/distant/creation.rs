@@ -396,7 +396,7 @@ impl Distant {
             .filter(|serie| !serie.is_empty())
         {
             dit.push(format!(
-                "En CLOUD, une création à la fois : seule la première image est proposée ; les {} autres se demandent \
+                "En ligne, une création à la fois : seule la première image est proposée ; les {} autres se demandent \
                  ensuite, chacune avec son prix.",
                 serie.len()
             ));

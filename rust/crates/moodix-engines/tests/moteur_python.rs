@@ -37,7 +37,9 @@ use moodix_engines::python::{MoteurPython, OptionsMoteurPython};
 use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use moodix_machine::detection::{CarteVue, Fabricant};
 use moodix_machine::processus::{self, Commande};
+use moodix_models::visual_cpp::{Poste, VisualCpp};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 const MODE: &str = "MOODIX_FAUX_MODE";
@@ -742,6 +744,81 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
     }
 }
 
+/// Un faux Windows sans Visual C++ qui compte ses demandes, et les refuse.
+struct SansVisualCpp(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Poste for SansVisualCpp {
+    fn manque(&self) -> bool {
+        true
+    }
+
+    fn signataire(&self, _fichier: &std::path::Path) -> BoxFuture<'static, Option<String>> {
+        Box::pin(async { Some("Microsoft Corporation".to_string()) })
+    }
+
+    fn poser(&self, _fichier: &std::path::Path) -> BoxFuture<'static, Option<i32>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async { Some(1602) })
+    }
+}
+
+/// Visual C++ retiré d'un Moodix dont le moteur est préparé : rien au lancement, ni préparation ni demande ; la première
+/// création demande, une fois.
+async fn sans_visual_c_le_lancement_ne_demande_rien_la_premiere_creation_une_fois() {
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let adresse = format!("http://{}/vc_redist.x64.exe", ecoute.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let mut tampon = [0u8; 4096];
+            let _ = flux.read(&mut tampon).await;
+            let reponse = b"HTTP/1.1 200 X\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfaux";
+            let _ = flux.write_all(reponse).await;
+        }
+    });
+    let dossier = tempfile::tempdir().unwrap();
+    let windows = Systeme {
+        os: Os::Windows,
+        x64: true,
+    };
+    let runtime = dossier.path().join("donnees").join("runtime");
+    std::fs::create_dir_all(runtime.join("venv")).unwrap();
+    std::fs::write(runtime.join("venv").join("pyvenv.cfg"), "home = x").unwrap();
+    std::fs::create_dir_all(runtime.join("uv").join("0.13.7")).unwrap();
+    std::fs::write(runtime.join("uv").join("0.13.7").join("uv.exe"), "uv des essais").unwrap();
+    let lances = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let demandes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut environnement = OptionsEnvironnement::new(PathBuf::from("."), runtime);
+    environnement.systeme = windows;
+    environnement.executeur = {
+        let lances = lances.clone();
+        Arc::new(move |_| {
+            lances.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Ok(Sortie::default()) })
+        })
+    };
+    environnement.visual_cpp = VisualCpp::new(
+        adresse,
+        dossier.path().join("attente"),
+        Arc::new(SansVisualCpp(demandes.clone())),
+    );
+    let mut options = OptionsMoteurPython::new(
+        PathBuf::from("."),
+        dossier.path().join("donnees"),
+        dossier.path().join("sorties"),
+    );
+    options.systeme = windows;
+    options.nvidia = Arc::new(|| Box::pin(async { Some(vec![carte_nvidia()]) }));
+    options.environnement = Some(environnement);
+    let service = MoteurPython::new(options, File::new());
+    assert!(service.demanderait_windows());
+    service.au_lancement().await;
+    let compte = |quoi: &std::sync::atomic::AtomicUsize| quoi.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!((compte(&lances), compte(&demandes)), (0, 0));
+    let refus = service.demarrer().await.unwrap_err();
+    assert_eq!(refus.code, Code::VisualCppNonInstalle, "{}", refus.texte());
+    assert_eq!(compte(&demandes), 1);
+}
+
 /// Un portable qui s'allume : sa carte dort, nvidia-smi ne répond pas à temps. « Aucune carte NVIDIA » ne reste pas dit
 /// toute la session.
 async fn nvidia_smi_trop_lent_au_lancement_est_redemande() {
@@ -893,7 +970,7 @@ fn main() -> ExitCode {
     }
     // Sous Linux et Mac, ce programme garde aussi ses faux moteurs (`moodix garde` dans Moodix).
     processus::definir_gardien(std::env::current_exe().unwrap(), vec!["garde".into()]);
-    let essais: [(&'static str, Futur); 15] = [
+    let essais: [(&'static str, Futur); 16] = [
         ("poignee_progression_liberation_et_fermeture", || {
             Box::pin(poignee_progression_liberation_et_fermeture())
         }),
@@ -935,6 +1012,10 @@ fn main() -> ExitCode {
         ("une_autre_carte_choisie_pendant_le_demarrage", || {
             Box::pin(une_autre_carte_choisie_pendant_le_demarrage())
         }),
+        (
+            "sans_visual_c_le_lancement_ne_demande_rien_la_premiere_creation_une_fois",
+            || Box::pin(sans_visual_c_le_lancement_ne_demande_rien_la_premiere_creation_une_fois()),
+        ),
     ];
     jouer_les_essais(
         essais

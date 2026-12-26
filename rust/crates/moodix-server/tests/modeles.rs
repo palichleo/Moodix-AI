@@ -176,9 +176,9 @@ async fn retirer_un_llm_laisse_l_autre_choix_et_vide_celui_qui_tourne() {
 }
 
 /// Les réglages facultatifs d'un LLM : gardés quand la page ne les redit pas, une valeur inconnue refusée,
-/// « Automatique » dit.
+/// « Automatique » dit. Un réglage qui n'existe plus (`kvCache`), quelle que soit sa valeur, ne gêne rien et ne se garde pas.
 #[tokio::test]
-async fn la_conversation_les_mots_devines_et_la_temperature_se_reglent_par_modele() {
+async fn les_mots_devines_et_la_temperature_se_reglent_par_modele() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(dossier.path(), &dossier.path().join("modeles")).await;
     let modele = dossier.path().join("un.gguf").display().to_string();
@@ -187,21 +187,14 @@ async fn la_conversation_les_mots_devines_et_la_temperature_se_reglent_par_model
         "maxOutputTokens": 2048, "gpuLayers": 999 });
     let mut attendus = Vec::new();
     for (plus, statut_attendu, attendu) in [
-        (json!({ "kvCache": "q8", "mtp": "always" }), 200, ("q8", "always", None)),
-        (json!({ "temperature": 0 }), 200, ("q8", "always", Some(0.0))),
-        (json!({}), 200, ("q8", "always", Some(0.0))),
-        (json!({ "kvCache": "q3" }), 400, ("q8", "always", Some(0.0))),
-        (json!({ "temperature": 2.5 }), 400, ("q8", "always", Some(0.0))),
-        (
-            json!({ "kvCache": "auto", "temperature": 1.15 }),
-            200,
-            ("auto", "always", Some(1.15)),
-        ),
-        (
-            json!({ "mtp": "auto", "temperature": "auto" }),
-            200,
-            ("auto", "auto", None),
-        ),
+        (json!({ "kvCache": "q8", "mtp": "always" }), 200, ("always", None)),
+        (json!({ "temperature": 0 }), 200, ("always", Some(0.0))),
+        (json!({}), 200, ("always", Some(0.0))),
+        (json!({ "kvCache": "q3" }), 200, ("always", Some(0.0))),
+        (json!({ "mtp": "oui" }), 400, ("always", Some(0.0))),
+        (json!({ "temperature": 2.5 }), 400, ("always", Some(0.0))),
+        (json!({ "temperature": 1.15 }), 200, ("always", Some(1.15))),
+        (json!({ "mtp": "auto", "temperature": "auto" }), 200, ("auto", None)),
     ] {
         let mut valeurs = json!({ "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 999 });
         valeurs
@@ -214,10 +207,11 @@ async fn la_conversation_les_mots_devines_et_la_temperature_se_reglent_par_model
         let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
         let lu = |cle: &str| depart["config"][cle].as_str().unwrap_or("auto").to_string();
         let temperature = depart["config"]["temperature"].as_f64();
-        attendus.push((lu("kvCache"), lu("mtp"), temperature, attendu));
+        assert!(depart["config"].get("kvCache").is_none(), "{plus}");
+        attendus.push((lu("mtp"), temperature, attendu));
     }
-    for (conversation, mtp, temperature, attendu) in attendus {
-        assert_eq!((conversation.as_str(), mtp.as_str(), temperature), attendu);
+    for (mtp, temperature, attendu) in attendus {
+        assert_eq!((mtp.as_str(), temperature), attendu);
     }
     arreter(lance).await;
 }

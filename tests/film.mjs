@@ -234,15 +234,15 @@ test('ce qu’il joue : chaque plan à sa place, ses trous, ses sons d’une pri
       ],
     },
     reponses = {
-      'montages/p1/b1': bobine,
-      'montage-sounds/p1': { sounds: [{ file: 'pluie.wav', originalUrl: '/son/pluie' }] },
+      'montages/b1': bobine,
+      'montage-sounds': { sounds: [{ file: 'pluie.wav', originalUrl: '/son/pluie' }] },
       'gallery/c1/r7': { outputs: [{ originalUrl: '/media/r7' }] },
     },
     api = async adresse => {
       if (!reponses[adresse]) throw new Error('Absente.');
       return { json: async () => reponses[adresse] };
     };
-  const film = await filmALire(api, { projet: 'p1', id: 'b1', plans: [{ id: 'plan1', prise: { adresse: '/media/1' } }, { id: 'plan2', prise: null }] });
+  const film = await filmALire(api, { id: 'b1', plans: [{ id: 'plan1', prise: { adresse: '/media/1' } }, { id: 'plan2', prise: null }] });
   assert.equal(film.secondes, 5);
   assert.deepEqual(film.plans, [
     { id: 'plan1', genre: 'video', debut: 0, fin: 2, de: 1, volume: 0.4, remplir: true, adresse: '/media/1' },

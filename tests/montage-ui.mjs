@@ -158,7 +158,7 @@ const WORKFLOWS = { of: null };
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ film = null, changed = false, vides = false, removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
+function setup({ film = null, changed = false, removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [], elsewhere = [] } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -195,22 +195,26 @@ function setup({ film = null, changed = false, vides = false, removeAll = null, 
     // (lib/montage-sounds.mjs); the sounds of the project brought so, as it lists them.
     if (route === 'montages/import-sound')
       return { json: async () => (imports ? imports(body) : dropped(700, body.name, 24.5)) };
-    if (route === 'montage-sounds/' + project) return { json: async () => ({ sounds: importedSounds }) };
+    // Les prises d'autres projets que la bobine montre, et toutes celles des Archives (`elsewhere`, avec leur projet).
+    if (route === 'montages/prises')
+      return { json: async () => ({ runs: [...runs.map(run => ({ ...run, projectId: 'inbox' })), ...elsewhere].filter(run => body.sources.some(source => source.runId === run.id && source.conversationId === run.conversationId)) }) };
+    if (route === 'library?images=0') return { json: async () => ({ runs: [...runs.map(run => ({ ...run, projectId: 'inbox' })), ...elsewhere] }) };
+    if (route === 'montage-sounds') return { json: async () => ({ sounds: importedSounds }) };
     // (0.6.155) The downloads of the server (lib/model-downloads.mjs), as the test says them.
     if (downloads && /^downloads(\/|$)/.test(route)) {
       const answer = downloads(route, body);
       return { json: async () => answer };
     }
-    if (route === 'montages/' + project) {
+    if (route === 'montages') {
       // (0.6.352) One whose file cannot be read is listed as such, as the server says it.
-      const said = ({ id, name, unreadable }) => ({
+      const said = ({ id, name, unreadable, pictures }) => ({
+        ...(pictures && { pictures }),
         id,
         name,
         updatedAt: '2026-11-20T03:00:00.000Z',
         ...(unreadable && { unreadable }),
       });
-      // (`vides` : les bobines sont celles du projet du départ, un autre n'en a aucune.)
-      return { json: async () => ({ montages: vides && project !== 'inbox' ? [] : [...kept.values()].map(said) }) };
+      return { json: async () => ({ montages: [...kept.values()].map(said) }) };
     }
     if (route === 'montages/save') {
       if (changed && kept.has(body.montage.id) && body.revision !== kept.get(body.montage.id).updatedAt)
@@ -296,7 +300,9 @@ function setup({ film = null, changed = false, vides = false, removeAll = null, 
     notice: text => notices.push(text),
     oublier: text => notices.push('(retiré) ' + text),
     project: () => project,
-    runs: () => runs,
+    projects: () => [{ id: 'inbox', name: 'Conversations' }, { id: 'p2', name: 'Le renard' }],
+    titleOf: () => 'Conversation',
+    runs: () => (project === 'inbox' ? runs : elsewhere.filter(run => run.projectId === project)),
     refresh: async () => void refreshed++,
     ensureConversation: arguments[0]?.ensureConversation ?? (async () => C),
     showTake: record => calls.push({ route: 'open', body: record.id }),
@@ -522,7 +528,7 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   // « À créer », always there: nothing in it, its button says « Créer » and waits. (0.6.600) Nothing to create, and no
   // « À créer » on the page: « Créer » is the Studio's.
   assert.deepEqual([f.get('bobine-create').length, f.get('bobine-line').length, f.ui.toCreate()], [0, 0, 0]);
-  assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox']);
+  assert.deepEqual(f.calls.map(call => call.route), ['montages']);
   // A kind alone: the others leave the grid, the count stays that of the project. (0.6.600) The kinds folded under
   // « Tout ⌄ », which unfolds them.
   const [sort] = f.get('prises-sorte');
@@ -531,7 +537,7 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   assert.equal(sort.attributes['aria-expanded'], 'true');
   f.kind('Sons');
   // (0.6.897) No title nor number in its head any more: its tools alone.
-  assert.deepEqual([f.said('library-number-text'), f.get('prises-tete')[0].children.map(part => part.className)], [['4'], ['neuf menu-choix prises-sorte', 'montage-search', 'bouton-icone montage-archives']]);
+  assert.deepEqual([f.said('library-number-text'), f.get('prises-tete')[0].children.map(part => part.className)], [['4'], ['neuf menu-choix prises-sorte', 'bouton-icone montage-projets', 'montage-search', 'bouton-icone montage-archives']]);
   // (0.6.194) « Images » second, as in the Archives.
   f.kind('Images');
   assert.deepEqual(f.said('library-number-text'), ['3']);
@@ -562,15 +568,16 @@ test('takes laid by a double click or Enter go on their tracks, kept a moment la
   assert.equal(f.saves().length, 0, 'not kept at every change');
   await f.later();
   assert.equal(f.saves().length, 1);
-  const { project, montage } = f.saves()[0].body;
-  assert.deepEqual([project, montage.plans.length, montage.sounds.length, montage.name, montage.width, montage.fps], ['inbox', 2, 1, 'Sans titre', 1344, 24]);
+  // Une bobine n'est à aucun projet : rien n'en dit un.
+  const { montage, ...reste } = f.saves()[0].body;
+  assert.deepEqual([reste, montage.plans.length, montage.sounds.length, montage.name, montage.width, montage.fps], [{ archive: true }, 2, 1, 'Sans titre', 1344, 24]);
   // (0.6.154) Kept on its own, it says nothing: « Enregistrer » is the Archives now. (0.6.604, l'atelier, étape 4) No
   // « Enregistrer » any more: kept, it is put in the Archives, and its files are asked of the server once, for this
-  // bobine of this project; nothing said all the same.
+  // bobine; nothing said all the same.
   assert.deepEqual([f.ui.state().status], ['']);
   assert.deepEqual(
     [f.saves()[0].body.archive, f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body)],
-    [true, [{ project: 'inbox', id: montage.id }]],
+    [true, [{ id: montage.id }]],
   );
   // Kept: in the menu of its band.
   assert.deepEqual(f.bobines().map(([name]) => name), ['Sans titre']);
@@ -1095,8 +1102,10 @@ test('the bobine of the project is found again; renamed and taken out from the m
     sounds: [],
   };
   const f = await setup({ stored: [kept] }).open();
-  assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox', 'montages/inbox/' + id(900)]);
-  // A take that is no longer in the project says so, on the timeline and in the preview.
+  // (La prise que ce projet n'a pas est demandée ailleurs : elle n'y est pas non plus.)
+  assert.deepEqual(f.calls.map(call => call.route), ['montages', 'montages/' + id(900), 'montages/prises']);
+  assert.deepEqual(f.calls.at(-1).body, { sources: [kept.plans[1].source] });
+  // A take that is no longer anywhere says so, on the timeline and in the preview.
   assert.deepEqual(f.plans().map(piece => [piece.dataset.missing, piece.children[0].textContent]), [['false', 'Prise 1'], ['true', 'Prise introuvable']]);
   // Ce mot se voit : le nom d’un plan est caché partout ailleurs, sa case restait noire et muette.
   const { readFile } = await import('node:fs/promises'),
@@ -1149,7 +1158,7 @@ test('the bobine of the project is found again; renamed and taken out from the m
   f.get('bobine-ask-go')[0].onclick();
   await settle();
   await settle();
-  assert.deepEqual(f.calls.find(call => call.route === 'montages/remove').body, { project: 'inbox', id: id(900) });
+  assert.deepEqual(f.calls.find(call => call.route === 'montages/remove').body, { id: id(900) });
   assert.deepEqual([f.notices, f.ui.state().stored, f.ui.state().montage.plans.length], [['Bobine mise à la corbeille.'], false, 0]);
 });
 
@@ -1162,7 +1171,7 @@ test('leaving the page stops the film and keeps what was not kept yet (0.6.137)'
   // Back on the page: the same bobine, as it was left.
   f.root = f.ui.desk();
   assert.equal(f.plans().length, 1);
-  assert.equal(f.calls.filter(call => call.route === 'montages/inbox').length, 1, 'not read again for the same project');
+  assert.equal(f.calls.filter(call => call.route === 'montages').length, 1, 'not read again for the same project');
 });
 
 // ------------------------------------------------------------------ takes to create (0.6.142)
@@ -1258,7 +1267,7 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
   const onTakes = fromComputer(0, { name: 'pluie.mp3', type: 'audio/mpeg' });
   f.lanes()[0].ondrop(onTakes);
   assert.deepEqual([onTakes.prevented, f.calls.some(call => call.route === 'montages/import-sound')], [false, false]);
-  // Let go on the track: sent as it is, its name and its project said; a line of the fil says it meanwhile.
+  // Let go on the track: sent as it is, its name said; a line of the fil says it meanwhile.
   f.lanes()[1].ondrop(fromComputer(0, { name: 'pluie d’été.mp3', type: 'audio/mpeg' }));
   await settle();
   const sent = f.calls.at(-1);
@@ -1266,7 +1275,6 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
   assert.deepEqual(sent.options.headers, {
     'Content-Type': 'audio/mpeg',
     'X-Sound-Name': encodeURIComponent('pluie d’été.mp3'),
-    'X-Sound-Project': 'inbox',
   });
   assert.deepEqual([[f.ui.state().status], sounds().length], [['Import de « pluie d’été.mp3 »…'], 0]);
   // One at a time.
@@ -1349,7 +1357,7 @@ test('a bobine read again finds its sounds from the computer, asked once; one go
   const f = await setup({ stored: [kept], importedSounds: [dropped(700, 'pluie.mp3', 24.5)] }).open();
   assert.deepEqual(
     f.calls.map(call => call.route),
-    ['montages/inbox', 'montages/inbox/' + id(980), 'montage-sounds/inbox'],
+    ['montages', 'montages/' + id(980), 'montage-sounds'],
   );
   const [found, gone] = soundPieces(f);
   assert.deepEqual([found.title, found.dataset.missing, gone.dataset.missing], ['pluie.mp3', 'false', 'true']);
@@ -1800,13 +1808,13 @@ test('a take to create whose images are gone says which, in the words of the Bob
   assert.equal(f.ui.toCreate(), 1);
   void f.make(0);
   await settle();
-  assert.deepEqual(reasons(f), ['L’image de début n’est plus dans le projet.']);
+  assert.deepEqual(reasons(f), ['L’image de début n’est plus dans les prises.']);
   if (f.ui.state().chosen !== id(961)) f.plans()[0].onclick();
   assert.deepEqual(f.popLabels().slice(0, 2), ['Retirer l’image de début', 'Retirer l’image de fin']);
   f.button('Retirer l’image de début').onclick();
   void f.make(0);
   await settle();
-  assert.deepEqual(reasons(f), ['L’image de fin n’est plus dans le projet.']);
+  assert.deepEqual(reasons(f), ['L’image de fin n’est plus dans les prises.']);
   // Without its text, Moodix AI would write it from its image, gone too: said in the same words.
   f = await setup({ stored: [stored('', { start: photo(42) })], create, write: async () => ({ prompt: 'Le phare s’allume.' }) }).open();
   await settle();
@@ -2632,7 +2640,7 @@ test('(0.6.154, 0.6.604) each change kept puts the same bobine in the Archives a
     files = () => f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body);
   f.get('montage-take')[0].ondblclick();
   await f.later();
-  const bobine = { project: 'inbox', id: f.ui.state().montage.id };
+  const bobine = { id: f.ui.state().montage.id };
   // Its files asked once it is kept, never waited for: nothing said.
   assert.deepEqual(
     [sent(), files(), f.calls.at(-1).route, [f.ui.state().status]],
@@ -3167,7 +3175,7 @@ const tours = async (nombre = 8) => {
 /** « Une » ouverte, une prise posée que le disque plein refuse ; « Deux » à côté. */
 async function refusee(options = {}) {
   const fail = {},
-    f = await setup({ vides: true, stored: [{ ...VIDE, id: id(900), name: 'Une', updatedAt: '2026-11-20T03:00:00.000Z' }, { ...VIDE, id: id(910), name: 'Deux', updatedAt: '2026-11-20T03:00:00.000Z' }], fail, ...options }).open();
+    f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', updatedAt: '2026-11-20T03:00:00.000Z' }, { ...VIDE, id: id(910), name: 'Deux', updatedAt: '2026-11-20T03:00:00.000Z' }], fail, ...options }).open();
   fail['montages/save'] = 'Disque plein.';
   f.ui.lay(f.runs[0]);
   await f.later();
@@ -3200,7 +3208,7 @@ test('un geste refusé pendant que l’autre bobine se lit : la page reste sur l
   assert.deepEqual([f.ui.state().montage.id, f.ui.state().montage.plans.length, f.notices.at(-1)], [id(900), 2, RESTE]);
 });
 
-test('une bobine non enregistrée quittée avec son projet revient avec lui, et se garde', async () => {
+test('une bobine non enregistrée reste à l’écran quand on change de projet, et se garde', async () => {
   // Le Studio à l'écran, ou une autre vue pendant que le projet change.
   for (const ailleurs of [false, true]) {
     const { f, fail, plans } = await refusee();
@@ -3208,15 +3216,9 @@ test('une bobine non enregistrée quittée avec son projet revient avec lui, et 
     f.move('p2');
     ailleurs ? f.ui.desk() : f.ui.refreshed();
     await tours();
-    assert.equal(f.notices.at(-1), '« Une » n’a pas pu être gardée dans son projet : Disque plein.');
-    assert.equal(await f.ui.garder(), false);
+    assert.deepEqual([f.ui.state().montage.id, f.ui.state().montage.plans.length, await f.ui.garder()], [id(900), 1, false]);
     delete fail['montages/save'];
-    f.move('inbox');
-    f.ui.refreshed();
-    await tours();
-    assert.deepEqual([f.ui.state().montage.id, plans()], [id(900), 1]);
-    await f.later();
-    assert.deepEqual([f.kept.get(id(900)).plans.length, await f.ui.garder()], [1, true]);
+    assert.deepEqual([await f.ui.garder(), plans(), f.kept.get(id(900)).plans.length], [true, 1, 1]);
   }
 });
 
@@ -3236,36 +3238,23 @@ test('under a window open over the page, Ctrl+Z is the window’s: nothing of th
   }
 });
 
-test('a bobine of the Archives is not opened in a project the Studio does not hold: said, nothing read (0.6.160)', async () => {
-  // (0.6.81: a work keeps the Studio, and the Bobine with it, in its project while the page shows
-  // another. The card of a bobine of that other project asked it there: « Bobine illisible : Cette
-  // bobine n’existe plus. », of a bobine that exists.)
+test('une bobine des Archives s’ouvre où l’on est, même quand une création tient le Studio dans un autre projet', () => {
   const done = [],
     state = { projectId: 'p2' };
-  let held = 'p1';
   const sandbox = {
     state,
     $: () => ({}),
-    studioUI: { heldProject: () => held, bobine: () => ({ wanted: id => done.push(['wanted', id]) }), lookAtBobine: () => done.push(['shown']) },
+    studioUI: { heldProject: () => 'p1', bobine: () => ({ wanted: id => done.push(['wanted', id]), bring: records => done.push(['bring', records.length]) }), lookAtBobine: () => done.push(['shown']) },
     requestSettingsClose() {},
     notice: text => done.push(['notice', text]),
-    newConversation: async project => {
-      done.push(['new', project]);
-      state.projectId = project;
-    },
+    newConversation: async project => void done.push(['new', project]),
   };
-  sandbox.open = vues(sandbox).openBobine;
-  await sandbox.open('p2', 'b1');
-  assert.deepEqual(done.splice(0), [['notice', 'Une création est en cours dans un autre projet : cette bobine s’ouvrira après elle, d’un nouveau clic.']]);
-  // Of the project the work is in: opened, as before.
-  await sandbox.open('p1', 'b2');
-  assert.deepEqual(done.splice(0), [['new', 'p1'], ['wanted', 'b2'], ['shown']]);
-  // Nothing held: in its project, a new conversation there first when the page is in another.
-  held = null;
-  await sandbox.open('p2', 'b1');
-  assert.deepEqual(done.splice(0), [['new', 'p2'], ['wanted', 'b1'], ['shown']]);
-  await sandbox.open('p2', 'b1');
+  const { openBobine, bobineFromArchives } = vues(sandbox);
+  openBobine('b1');
   assert.deepEqual(done.splice(0), [['wanted', 'b1'], ['shown']]);
+  // Des prises de deux projets à la fois : au bout de la bobine ouverte.
+  bobineFromArchives([{ projectId: 'p1' }, { projectId: 'p3' }]);
+  assert.deepEqual([done, state.projectId], [[['bring', 2], ['shown']], 'p2']);
 });
 
 // ------------------------------------------------------------------ asking Moodix AI (0.6.162)
@@ -3345,7 +3334,7 @@ test('(0.6.710) a request of the conversation is laid in takes to create, one st
   assert.equal(f.saves().length > saves, true);
   assert.deepEqual(
     [f.saves().at(-1).body.montage.plans.length, f.saves().at(-1).body.archive, f.calls.filter(call => call.route === 'montages/autoexport').at(-1)?.body],
-    [3, true, { project: 'inbox', id: f.ui.state().montage.id }],
+    [3, true, { id: f.ui.state().montage.id }],
   );
   // « Annuler » takes all of it out at once; « Rétablir » puts it back.
   f.ui.undo();
@@ -3694,7 +3683,8 @@ test('« Créer les 2 plans » : le film part à la file du serveur d’un coup 
   f.write(1, 'Il regarde la mer.');
   await f.make(0, { all: true });
   // La bobine est gardée avant : c'est elle que le serveur lit.
-  assert.deepEqual(sent, [['inbox', f.ui.state().montage.id, 1]]);
+  // Ses prises vont où l'on est au clic : ce projet, cette conversation.
+  assert.deepEqual(sent, [[{ projet: 'inbox', conversationId: C }, f.ui.state().montage.id, 1]]);
   assert.deepEqual(f.names(), ['En attente', 'En attente']);
   // Tous demandés : le bouton n'a plus rien à offrir ; sortis de la file sans être faits, il les offre de nouveau.
   const offre = () => find(f.root, 'bobine-creer').map(bouton => bouton.textContent);
@@ -4513,60 +4503,40 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
   );
 });
 
-test('a bobine is kept in the project it was read from, whatever project the page shows meanwhile (0.6.296)', async () => {
-  const sent = f => f.saves().map(call => [call.body.project, call.body.montage.plans.length, call.body.archive === true]),
-    turns = async () => {
-      for (let i = 0; i < 6; i++) await settle();
-    },
+test('la bobine changée juste avant qu’on change de projet se garde une fois, et reste ouverte', async () => {
+  const sent = f => f.saves().map(call => [call.body.montage.id, call.body.montage.plans.length, call.body.archive === true]),
     changed = async (options = {}) => {
       const f = await setup(options).open();
       f.get('montage-take')[0].ondblclick();
       return f;
     };
-  // Another project chosen in the fil just after a change. The page says it at once, and reads its bobines a
-  // moment later: kept in between, the bobine was written in the other project, its change missing in its own.
-  const f = await changed();
+  // Un autre projet choisi dans le fil juste après un changement.
+  const f = await changed(),
+    { id: ouverte } = f.ui.state().montage;
   f.move('p2');
   await f.later();
-  // (0.6.604, l'atelier, étape 4) Put in the Archives there as it is kept, and its files asked there too.
-  assert.deepEqual(sent(f), [['inbox', 1, true]]);
-  assert.deepEqual(
-    f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body),
-    [{ project: 'inbox', id: f.ui.state().montage.id }],
-  );
+  // (0.6.604, l'atelier, étape 4) Dans les Archives dès qu'elle est gardée, ses fichiers demandés aussi.
+  assert.deepEqual(sent(f), [[ouverte, 1, true]]);
+  assert.deepEqual(f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body), [{ id: ouverte }]);
 
-  // The bobines of the other project read before the timer of the change: it was let go with the bobine, never kept.
+  // Les prises de l'autre projet lues avant que le changement ne se garde.
   const g = await changed();
   g.move('p2');
   g.ui.refreshed();
-  await turns();
-  assert.deepEqual(sent(g), [['inbox', 1, true]]);
+  await tours();
   await g.later();
-  assert.equal(g.saves().length, 1, 'kept once: nothing of it is kept again from the other project');
+  assert.deepEqual([sent(g).length, g.ui.state().montage.plans.length, g.ui.state().stored], [1, 1, true]);
 
-  // Its answer comes once the other project is on the page: nothing of it is taken for a bobine of that one
-  // (whose own cannot be read here: the page is as it says).
-  const fail = {},
-    k = await changed({ fail });
-  fail['montages/p2'] = 'Projet illisible.';
-  k.move('p2');
-  k.ui.refreshed();
-  await turns();
-  assert.deepEqual(
-    [sent(k), k.ui.state().stored, k.ui.state().list, k.ui.state().status],
-    [[['inbox', 1, true]], false, [], 'Bobines illisibles : Projet illisible.'],
-  );
-  // Refused then: said, since this page will not try again for it; the other project is not said « Non gardée ».
+  // Refusé : dit, et elle reste à garder.
   const refusing = {},
     r = await changed({ fail: refusing });
   refusing['montages/save'] = 'Disque plein.';
   r.move('p2');
   r.ui.refreshed();
-  await turns();
-  assert.equal(r.notices.at(-1), '« Sans titre » n’a pas pu être gardée dans son projet : Disque plein.');
-  assert.doesNotMatch(r.ui.state().status, /Non gardée/);
-  await r.later();
-  assert.equal(r.saves().length, 1, 'no try again in the name of the other project');
+  await tours();
+  assert.equal(r.notices.at(-1), 'Non gardée : Disque plein.');
+  delete refusing['montages/save'];
+  assert.deepEqual([await r.ui.garder(), r.kept.size], [true, 1]);
 });
 
 test('a model said missing is asked again when the settings close or the page is drawn again (0.6.346)', async () => {
@@ -4675,15 +4645,15 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
     names = f => f.bobines().map(([name]) => name),
     question = f => f.get('bobine-ask').filter(item => item.tagName === 'SPAN').map(item => item.textContent);
   // The last changed, it comes first in the list of the project: the one opened is the other.
-  const f = await setup({ stored: [broken, kept], fail: { ['montages/inbox/' + id(901)]: why } }).open();
-  assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox', 'montages/inbox/' + id(900)]);
+  const f = await setup({ stored: [broken, kept], fail: { ['montages/' + id(901)]: why } }).open();
+  assert.deepEqual(f.calls.map(call => call.route), ['montages', 'montages/' + id(900)]);
   assert.deepEqual([f.ui.state().montage.id, f.ui.state().status], [id(900), '']);
   assert.deepEqual(names(f).slice(0, 2), ['Le pêcheur à l’aube', 'Le phare (illisible)']);
   // (0.6.939) Pressed in the menu: what can be done with it is asked at once, nothing read; « Garder » leaves it.
   f.pick(id(901));
   await settle();
   assert.deepEqual(
-    [f.ui.state().montage.id, f.calls.some(call => call.route === 'montages/inbox/' + id(901)), question(f)],
+    [f.ui.state().montage.id, f.calls.some(call => call.route === 'montages/' + id(901)), question(f)],
     [id(900), false, ['Supprimer « Le phare (illisible) » ?']],
   );
   f.get('bobine-ask-no')[0].onclick();
@@ -4693,14 +4663,14 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   f.pick(id(901));
   await settle();
   const go = f.get('bobine-ask-go')[0],
-    lues = () => f.calls.filter(call => call.route === 'montages/inbox').length,
+    lues = () => f.calls.filter(call => call.route === 'montages').length,
     avant = lues();
   go.onclick();
   go.onclick();
   await settle();
   assert.deepEqual(
     f.calls.filter(call => call.route === 'montages/remove').map(call => call.body),
-    [{ project: 'inbox', id: id(901) }],
+    [{ id: id(901) }],
   );
   assert.deepEqual(
     [f.notices, f.ui.state().montage.id, f.ui.state().stored],
@@ -4714,7 +4684,7 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   // Refused: said, and back in the menu.
   const g = await setup({
     stored: [broken, kept],
-    fail: { ['montages/inbox/' + id(901)]: why, 'montages/remove': 'Fichier tenu par un autre programme.' },
+    fail: { ['montages/' + id(901)]: why, 'montages/remove': 'Fichier tenu par un autre programme.' },
   }).open();
   g.pick(id(901));
   await settle();
@@ -4882,7 +4852,7 @@ test('(0.6.897) the head of the takes is its tools alone: no title, no number, n
   const f = await setup().open();
   assert.deepEqual(
     f.get('prises-tete').map(head => head.children.map(tool => tool.className.split(' ').at(-1))),
-    [['prises-sorte', 'montage-search', 'montage-archives']],
+    [['prises-sorte', 'montage-projets', 'montage-search', 'montage-archives']],
   );
   assert.equal(under(f.root).some(item => item.tagName === 'H2'), false);
   assert.deepEqual([f.get('bobine-side-tab'), f.get('bobine-panel-name'), f.get('bobine-panel-count')], [[], [], []]);
@@ -5152,7 +5122,8 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « Archives du proj
   const [head] = find(f.get('montage-takes')[0], 'prises-tete');
   // (0.6.896) The search in the head itself: its loupe, and its field that opens in place, towards the left. (0.6.910,
   // « il faut que la loupe, elle soit à droite pour qu'elle bouge pas ») The loupe after its field.
-  const [sorts, search, ...others] = head.children;
+  const [sorts, projets, search, ...others] = head.children;
+  assert.deepEqual([projets.attributes['aria-label'], signe(projets.children[0])], ['Prises de « Default project »', 'k-regl']);
   assert.deepEqual(
     [search.className, search.dataset.open, search.children.map(part => part.className), search.children[0].tabIndex],
     ['montage-search', 'false', ['montage-search-words', 'bouton-icone montage-seek'], -1],
@@ -6549,7 +6520,7 @@ test('une prise « introuvable » cliquée après un plan à créer : l’écran
   assert.deepEqual([f.ui.state().head, f.said('montage-blank-word')], [5, ['Prise introuvable']]);
 });
 
-test('une bobine laissée ne remplace pas ce que le serveur a de plus récent, et ne refait pas une bobine supprimée', async () => {
+test('une bobine pas encore gardée ne remplace pas ce que le serveur a de plus récent, et ne refait pas une bobine supprimée', async () => {
   const quittee = async () => {
       const tout = await refusee({ changed: true });
       tout.f.move('p2');
@@ -6557,45 +6528,45 @@ test('une bobine laissée ne remplace pas ce que le serveur a de plus récent, e
       await tours();
       return tout;
     },
-    plusRecente = f => f.kept.set(id(900), { ...f.kept.get(id(900)), plans: [plan(77, 40, 5, { source: { conversationId: C, runId: id(2), output: 0 } })], updatedAt: '2026-11-20T04:00:00.000Z' });
-  // Au retour : les deux prises.
+    plusRecente = f => f.kept.set(id(900), { ...f.kept.get(id(900)), plans: [plan(77, 40, 5, { source: { conversationId: C, runId: id(2), output: 0 } })], updatedAt: '2026-11-20T04:00:00.000Z' }),
+    supprimee = ({ f, fail }) => {
+      f.kept.delete(id(900));
+      fail['montages/save'] = Object.assign(new Error('Cette bobine n’existe plus.'), { code: 'bobine-n-existe-plus' });
+    };
+  // De retour : les deux prises.
   const un = await quittee();
   plusRecente(un.f);
   delete un.fail['montages/save'];
   un.f.move('inbox');
   un.f.ui.refreshed();
   await tours();
-  await un.f.later();
   assert.equal(un.f.kept.get(id(900)).plans.length, 2);
   assert.ok(un.f.kept.get(id(900)).plans.some(({ id: qui }) => qui === id(77)));
-  // Avant de fermer, sans y revenir : les deux aussi.
+  // Avant de fermer : les deux aussi.
   const deux = await quittee();
   plusRecente(deux.f);
   delete deux.fail['montages/save'];
   assert.equal(await deux.f.ui.garder(), true);
   assert.equal(deux.f.kept.get(id(900)).plans.length, 2);
-  // Supprimée pendant ce temps : ni au retour, ni avant de fermer, ni quand la page l'apprend.
+  // Supprimée pendant ce temps : ni d'elle-même, ni avant de fermer, ni quand la page l'apprend.
   const trois = await quittee();
-  trois.f.kept.delete(id(900));
-  delete trois.fail['montages/save'];
+  supprimee(trois);
   trois.f.move('inbox');
   trois.f.ui.refreshed();
-  await tours();
-  await trois.f.later();
+  await tours(12);
   assert.deepEqual([trois.f.ui.state().montage.id, trois.f.kept.has(id(900)), await trois.f.ui.garder()], [id(910), false, true]);
   assert.equal(trois.f.notices.at(-1), '« Une » a été supprimée dans une autre fenêtre.');
   const quatre = await quittee();
-  quatre.f.kept.delete(id(900));
-  quatre.fail['montages/save'] = Object.assign(new Error('Cette bobine n’existe plus.'), { code: 'bobine-n-existe-plus' });
+  supprimee(quatre);
   assert.deepEqual([await quatre.f.ui.garder(), await quatre.f.ui.garder(), quatre.f.kept.has(id(900))], [true, true, false]);
   const cinq = await quittee();
-  await cinq.f.ui.changedThere({ projet: 'inbox', id: id(900), retiree: true });
+  await cinq.f.ui.changedThere({ id: id(900), retiree: true });
   assert.equal(await cinq.f.ui.garder(), true);
 });
 
-test('une bobine jamais enregistrée, quittée avec son projet, revient aussi', async () => {
+test('une bobine jamais enregistrée reste aussi quand on change de projet', async () => {
   const fail = { 'montages/save': 'Disque plein.' },
-    f = await setup({ vides: true, fail }).open();
+    f = await setup({ fail }).open();
   f.ui.lay(f.runs[0]);
   const { id: sienne } = f.ui.state().montage;
   f.move('p2');
@@ -6606,22 +6577,22 @@ test('une bobine jamais enregistrée, quittée avec son projet, revient aussi', 
   await tours();
   assert.deepEqual([f.ui.state().montage.id, f.ui.state().montage.plans.length, f.kept.size], [sienne, 1, 0]);
   delete fail['montages/save'];
-  await f.later();
+  assert.equal(await f.ui.garder(), true);
   assert.equal(f.kept.get(sienne).plans.length, 1);
 });
 
-test('une bobine laissée dans un projet supprimé revient dans celui qui l’a reçue', async () => {
-  const { f, fail, plans } = await refusee({ vides: false });
+test('le projet où l’on était est supprimé : la bobine pas encore gardée reste, et se garde', async () => {
+  const { f, fail, plans } = await refusee();
   f.move('p2');
   f.ui.refreshed();
   await tours();
   assert.deepEqual([f.ui.state().montage.id, plans()], [id(900), 1]);
   delete fail['montages/save'];
-  await f.later();
-  assert.deepEqual([f.saves().at(-1).body.project, f.kept.get(id(900)).plans.length], ['p2', 1]);
+  assert.equal(await f.ui.garder(), true);
+  assert.deepEqual([Object.keys(f.saves().at(-1).body).includes('project'), f.kept.get(id(900)).plans.length], [false, 1]);
 });
 
-test('la bobine demandée aux Archives s’ouvre après celle qui revient, une fois celle-ci gardée', async () => {
+test('la bobine demandée aux Archives s’ouvre une fois celle à l’écran gardée', async () => {
   const { f, fail } = await refusee();
   f.move('p2');
   f.ui.refreshed();
@@ -6728,17 +6699,17 @@ test('(24/12) une prise posée pendant que les bobines du projet se lisent va au
 
 test('(24/12) un autre projet choisi pendant qu’un export se prépare ou qu’une bobine se supprime : c’est bien celle d’avant', async () => {
   let ailleurs = () => {};
-  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }], vides: true, ensureConversation: async () => (ailleurs(), C) }).open();
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }], ensureConversation: async () => (ailleurs(), C) }).open();
   ailleurs = () => (f.move('p2'), f.ui.refreshed());
   await f.ui.exportFilm();
   assert.deepEqual(f.calls.filter(call => call.route === 'montages/export').map(call => call.body), [{ project: 'inbox', id: id(900), conversation: C }]);
-  const g = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }], vides: true }).open();
+  const g = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }] }).open();
   g.pick('remove');
   g.get('bobine-ask-go')[0].onclick();
   g.move('p2');
   g.ui.refreshed();
   await tours();
-  assert.deepEqual(g.calls.filter(call => call.route === 'montages/remove').map(call => call.body), [{ project: 'inbox', id: id(900) }]);
+  assert.deepEqual(g.calls.filter(call => call.route === 'montages/remove').map(call => call.body), [{ id: id(900) }]);
 });
 
 test('(24/12) la glissière du zoom reste sous la main : la bobine s’élargit sans être redessinée', async () => {
@@ -6759,4 +6730,115 @@ test('(24/12) la glissière du zoom reste sous la main : la bobine s’élargit 
   glissiere.oninput();
   assert.deepEqual(vue(), [1, '1', 'false', [true, false], '0']);
   assert.equal(f.get('bobine-zoom-button')[0].attributes['aria-label'], 'Toute la bobine est là');
+});
+
+// ------------------------------------------------------------------ une bobine n'est à aucun projet (lot 290)
+const RENARD = '22222222-2222-4222-8222-222222222222';
+/** Les prises du projet « Le renard » : une vidéo et une image, dont les numéros sont aussi ceux d'ici. */
+const duRenard = () => [
+  { ...take(1, 'video', { parameters: { frames: 80, fps: 16 } }), id: id(601), conversationId: RENARD, projectId: 'p2', createdAt: '2026-11-21T00:00:00.000Z' },
+  { ...take(3, 'image'), id: id(603), conversationId: RENARD, projectId: 'p2', createdAt: '2026-11-19T00:00:00.000Z' },
+];
+const source = (conversationId, runId) => ({ conversationId, runId, output: 0 });
+const MELEE = () => ({
+  ...VIDE, id: id(900), name: 'Mêlée', updatedAt: '2026-11-20T03:00:00.000Z',
+  plans: [
+    plan(11, 0),
+    plan(12, 5, 5, { source: source(RENARD, id(601)) }),
+    { id: id(13), kind: 'video', from: 0, to: 5, at: 10, volume: 1, todo: { prompt: 'Le renard court.', subjects: [source(RENARD, id(603))], cast: { given: [source(RENARD, id(603))] } }, photos: { start: source(RENARD, id(603)) } },
+  ],
+});
+
+test('une bobine montre les prises de tous les projets ; celle d’un autre dit aussi le sien ; changer de projet ne la change pas', async () => {
+  const members = { inbox: [], p2: [{ id: id(801), kind: 'character', name: 'renard', aliases: [], always: '', pictures: [source(RENARD, id(601))] }] };
+  let ou = 'inbox';
+  const f = await setup({ stored: [MELEE()], elsewhere: duRenard(), castPanel: { orphans: () => [] }, cast: () => members[ou] }).open();
+  assert.deepEqual(f.names(), ['Prise 1', 'Prise 1 (Le renard)', 'À créer'].slice(0, 2).concat(f.names()[2]));
+  // Sa scène, son panneau, ses arguments : la même prise partout.
+  f.ui.seek(6);
+  assert.deepEqual(f.said('bobine-prise').concat(find(f.root, 'studio-lire-tag').map(tag => tag.textContent)).filter(Boolean).every(mot => mot.includes('Le renard')), true);
+  assert.equal(f.ui.element(id(13)).photos.start.runId, id(603));
+  const avant = JSON.stringify(f.ui.state().montage);
+  // Dans l'autre projet, dont la Distribution a un « renard » : la bobine reste, sans rien garder de neuf.
+  f.move((ou = 'p2'));
+  f.ui.refreshed();
+  f.ui.castChanged();
+  await tours();
+  await f.later();
+  assert.deepEqual([JSON.stringify(f.ui.state().montage), f.saves().length], [avant, 0]);
+  assert.deepEqual(f.names().slice(0, 2), ['Prise 1 (Default project)', 'Prise 1']);
+  assert.equal(f.ui.state().montage.plans[2].todo.subjects[0].runId, id(603));
+});
+
+test('les prises d’autres projets se choisissent dans le filtre des Archives, se posent, et se créent là où l’on est', async () => {
+  const asked = [],
+    f = await setup({ elsewhere: duRenard(), create: async (wanted, hooks) => (asked.push(wanted), null) }).open();
+  assert.deepEqual([f.said('library-number-text'), f.calls.some(call => call.route.startsWith('library'))], [['1', '2', '3', '4'], false]);
+  // Le même filtre qu'aux Archives : ses lignes, leurs nombres.
+  const bouton = f.get('montage-projets')[0];
+  bouton.onclick();
+  await tours();
+  const lignes = () => f.made().filter(element => element.className === 'library-choice' || element.className === 'library-choice is-none');
+  const ligne = nom => lignes().find(une => une.textContent.includes(nom));
+  assert.deepEqual(['Default project', 'Le renard'].map(nom => [ligne(nom).attributes['aria-checked'], ligne(nom).children.at(-1).textContent]), [['true', '4'], ['false', '2']]);
+  // L'autre projet en plus, puis lui seul, puis tous.
+  ligne('Le renard').onclick();
+  assert.equal(f.said('library-number-text').length, 6);
+  assert.equal(bouton.title, 'Prises de 2 projets');
+  ligne('Default project').onclick();
+  assert.deepEqual([f.said('library-number-text'), bouton.title], [['1 (Le renard)', '3 (Le renard)'], 'Prises de « Le renard »']);
+  assert.match(f.get('library-pick')[0].title, /^Prise 1 \(Le renard\)/);
+  // Posée d'un double clic : elle y est, sous son numéro et son projet.
+  f.get('montage-take')[0].ondblclick();
+  assert.deepEqual([f.names(), f.ui.state().montage.plans[0].source], [['Prise 1 (Le renard)'], source(RENARD, id(601))]);
+  // Un autre projet s'ouvre : le filtre y revient.
+  f.move('p2');
+  f.ui.refreshed();
+  await tours();
+  assert.deepEqual([f.said('library-number-text'), f.get('montage-projets')[0].title], [['1', '3'], 'Prises de « Le renard »']);
+  assert.deepEqual(f.names(), ['Prise 1']);
+});
+
+test('ce que Moodix AI pose d’un autre projet arrive par sa source ; ce qui en est dit nomme son vrai numéro et son projet', async () => {
+  const { f, answer } = await asking({ elsewhere: duRenard(), stored: [MELEE()] });
+  void f.ui.arrange('Encore le renard.');
+  await tours();
+  await answer({ say: 'Fait.', fill: [], add: [{ take: source(RENARD, id(603)), seconds: 3000 }, { text: 'Il dort.', seconds: 4, link: 'suite', start: source(RENARD, id(603)), end: null }] });
+  await tours();
+  const { plans } = f.ui.state().montage;
+  assert.deepEqual(plans.slice(-2).map(un => un.source ?? un.photos.start), [source(RENARD, id(603)), source(RENARD, id(603))]);
+});
+
+test('le menu des bobines prend toute la place entre la barre du haut et la bobine', async () => {
+  const { getBoundingClientRect } = Fake.prototype,
+    boites = { 'window-bar': { bottom: 40 }, top: { bottom: 880 } };
+  Fake.prototype.getBoundingClientRect = function () {
+    return { ...getBoundingClientRect.call(this), top: 684 };
+  };
+  shown.getElementById = nom => (boites[nom] ? { getBoundingClientRect: () => boites[nom] } : null);
+  try {
+    const f = await setup({ stored: [MELEE()] }).open();
+    f.get('bobine-titre')[0].onclick();
+    // (Le bouton de Moodix AI, « top », est en bas de la page : le menu n'avait plus que 120 px, une bobine et demie.)
+    assert.equal(f.menu().style.maxHeight, '629px');
+  } finally {
+    delete shown.getElementById;
+    Fake.prototype.getBoundingClientRect = getBoundingClientRect;
+  }
+});
+
+test('le menu des bobines montre les images de chacune, même faites dans un autre projet, lues une fois', async () => {
+  const image = { ...take(3, 'image'), id: id(603), conversationId: RENARD, projectId: 'p2' };
+  image.outputs = [{ ...image.outputs[0], thumbUrl: '/renard.png' }];
+  const lue = { ...VIDE, id: id(901), name: 'La forêt', updatedAt: '2026-11-19T03:00:00.000Z', plans: [], pictures: [source(RENARD, id(603))] };
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), updatedAt: '2026-11-20T03:00:00.000Z' }, lue], elsewhere: [image] }).open();
+  const images = () => under(f.menu()).filter(element => element.src).map(element => element.src);
+  const demandes = () => f.calls.filter(call => call.route === 'montages/prises').length;
+  f.get('bobine-titre')[0].onclick();
+  await tours();
+  assert.deepEqual([images(), demandes()], [['/renard.png'], 1]);
+  f.get('bobine-titre')[0].onclick();
+  f.get('bobine-titre')[0].onclick();
+  await tours();
+  assert.deepEqual([images(), demandes()], [['/renard.png'], 1]);
 });

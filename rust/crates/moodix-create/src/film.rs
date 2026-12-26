@@ -320,7 +320,7 @@ impl Film<'_> {
 fn prise(source: &Value, fiche: Option<&Value>, adresses: &dyn Fn(&Value, usize) -> (Value, Value)) -> Value {
     let rang = source.get("output").and_then(Value::as_u64).unwrap_or(0) as usize;
     let mut vue = json!({ "conversation": source["conversationId"], "id": source["runId"], "index": rang });
-    // Partie du projet, elle n'a plus rien à montrer.
+    // Partie, elle n'a plus rien à montrer.
     let Some(fiche) = fiche else { return vue };
     let sortie = fiche.get("outputs").and_then(|sorties| sorties.get(rang));
     let sienne = |cle: &str| {

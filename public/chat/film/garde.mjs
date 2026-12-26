@@ -1,9 +1,9 @@
 /**
- * Ce que la conversation garde d'un film : la bobine du projet où il est, jamais une copie. Le résultat de son appel, que
+ * Ce que la conversation garde d'un film : sa bobine, jamais une copie. Le résultat de son appel, que
  * le modèle lit aussi.
  */
 /**
- * `{ demande, bobine: { projet, id, nom }, erreur }` ; `bobine` à null : demandé, jamais posé. `null` : ce résultat n'est pas
+ * `{ demande, bobine: { projet, id, nom }, erreur }` (`projet` : celui où il a été demandé) ; `bobine` à null : demandé, jamais posé. `null` : ce résultat n'est pas
  * celui d'un film. `erreur` : ce que le serveur dit d'un film arrêté en chemin, et de celui qu'il écrit encore.
  */
 export function filmGarde(contenu) {

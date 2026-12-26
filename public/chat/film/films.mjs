@@ -17,7 +17,7 @@ const PLAN_CREE = /^Bobine · Vidéo : /;
 /**
  * `api` ; `demandes` : ce qui vous attend, au bout du fil (chat/demandes/) ; `voir(record, index)` : une prise, en grand ;
  * `studio` : ce qu'il faut de lui (ecriture.mjs), et `ouvrir(bobine)`, `montre(bobine)` : elle y est à l'écran ;
- * `garder(talkId, appel, contenu)` : le résultat d'un appel changé par la page ; `titreDe(talkId)` ; `misDeCote(talkId)` : sa
+ * `garder(talkId, appel, contenu)` : le résultat d'un appel changé par la page ; `titreDe(talkId)` ; `projetDe(talkId)` ; `misDeCote(talkId)` : sa
  * page est gardée hors de l'écran ; `quandAttend(talkId, oui)` : il attend votre réponse ; `quandBouge()` ; `notice(texte)`.
  */
 export function filmsDuChat({
@@ -27,6 +27,7 @@ export function filmsDuChat({
   studio,
   garder = async () => {},
   titreDe = () => '',
+  projetDe = () => 'inbox',
   misDeCote = () => false,
   quandAttend = () => {},
   quandBouge = () => {},
@@ -70,6 +71,7 @@ export function filmsDuChat({
     ecriture: ecritureAuStudio({ ...studio, titreDe }),
     versStudio: studio.ouvrir,
     auStudio: studio.montre,
+    projet: projetDe,
     garder,
     quandAttend,
     quandBouge,

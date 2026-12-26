@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  castDe,
   castOf,
   castSentence,
   castWith,
@@ -9,6 +10,7 @@ import {
   keptCast,
   mentions,
   named,
+  recastTodo,
 } from '../public/distribution-model.mjs';
 
 // (0.6.690) La Distribution : les personnages et les lieux d'un projet (maquette du 05/12, D1 à D5).
@@ -145,4 +147,20 @@ test('(0.6.843) « Faire sa planche », the main button of the sheet of a charac
   assert.equal(isSheet({ prompt: SHEET_PROMPT }), true);
   assert.equal(isSheet({ prompt: 'A young woman, red raincoat.' }), false);
   assert.equal(isSheet(null), false);
+});
+
+test('une prise à créer choisie dans un autre projet garde ses sujets : les noms de son texte sont ceux de là-bas', () => {
+  // Une bobine n'est à aucun projet : ouverte dans celui-ci, dont la Distribution a aussi une « Mia ».
+  const LA_BAS = '33333333-3333-4333-8333-333333333333',
+    d_ailleurs = { conversationId: LA_BAS, runId: id(7), output: 0 },
+    dAilleurs = source => source.conversationId === LA_BAS,
+    todo = { prompt: 'Mia monte.', subjects: [d_ailleurs, take(4)], cast: { given: [d_ailleurs] } };
+  assert.equal(recastTodo(todo, cast, dAilleurs), todo);
+  assert.deepEqual(castDe(todo, cast, dAilleurs), []);
+  // Posé à la main ici : il y est, à côté de ce qui était là.
+  const pose = recastTodo({ ...todo, cast: { ...castWith(null, phare.id), given: [d_ailleurs] } }, cast, dAilleurs);
+  assert.deepEqual(pose.subjects, [take(9), d_ailleurs, take(4)]);
+  assert.deepEqual(recastTodo(pose, cast, dAilleurs), pose);
+  // Sans prise d'ailleurs, rien ne change : le texte nomme.
+  assert.deepEqual(recastTodo({ prompt: 'Mia monte.' }, cast, dAilleurs).subjects, [take(7)]);
 });

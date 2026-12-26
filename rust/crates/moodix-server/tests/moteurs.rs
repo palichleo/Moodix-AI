@@ -1051,8 +1051,8 @@ async fn chat_a_places(lieu: &Lieu, lance: &Lance, plusieurs: bool, plus: Value)
             "-fit,  --fit [on|off]    whether to adjust\n--slot-save-path PATH    path to save slot kv cache{}",
             if plusieurs { sait } else { "" }
         ),
-        "mesure": { "f16": ["CUDA0 3000 3765 300"], "q8_0": ["CUDA0 3000 2000 300"] },
-        "mesurePlaces": { "f16": ["CUDA0 3000 6588 300"], "q8_0": ["CUDA0 3000 3500 300"] },
+        "mesure": { "q8_0": ["CUDA0 3000 2000 300"] },
+        "mesurePlaces": { "q8_0": ["CUDA0 3000 3500 300"] },
     });
     for (cle, valeur) in plus.as_object().unwrap() {
         reglage[cle] = valeur.clone();

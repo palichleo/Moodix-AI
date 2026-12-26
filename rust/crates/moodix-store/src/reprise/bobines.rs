@@ -3,9 +3,12 @@
 //!
 //! Chaque bobine est reprise dans son texte exact, champs inconnus compris, même illisible : l'ancien serveur la
 //! listait « illisible » sans jamais l'écraser, le nouveau aussi. Une bobine mise de côté garde l'instant que son nom
-//! dit (ses 30 jours courent de là), et plusieurs copies d'une même bobine gardent leur ordre. Les sons apportés de
-//! l'ordinateur (`sons/`) sont des fichiers : copiés tels quels, lus par l'étape 7.
+//! dit (ses 30 jours courent de là), et plusieurs copies d'une même bobine gardent leur ordre. Une bobine n'est plus à
+//! aucun projet : le même identifiant dans deux projets, la bobine changée en dernier le garde, l'autre en reçoit un
+//! neuf. Les sons apportés de l'ordinateur (`sons/`) sont des fichiers : copiés tels quels, rangés ensemble au lancement
+//! suivant (`bobines::d_avant`).
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -104,6 +107,43 @@ fn modifiee_le(texte: &str, date_du_fichier: &str) -> String {
         .unwrap_or_else(|| date_du_fichier.to_string())
 }
 
+/// Une bobine lue, avant de l'écrire dans la base.
+struct Reprise {
+    projet: String,
+    id: String,
+    modifie_le: String,
+    corbeille_le: Option<String>,
+    texte: String,
+}
+
+/// Une bobine et ses copies de la corbeille gardent leur identifiant, sauf si un autre projet en a une du même,
+/// changée plus tard : elles en reçoivent alors un neuf, dit aussi dans leur texte quand il se lit.
+fn departager(reprises: &mut [Reprise]) -> Result<(), Probleme> {
+    let mut derniers: HashMap<String, (String, String)> = HashMap::new();
+    for une in reprises.iter() {
+        let ici = (une.modifie_le.clone(), une.projet.clone());
+        let dernier = derniers.entry(une.id.clone()).or_insert_with(|| ici.clone());
+        if ici > *dernier {
+            *dernier = ici;
+        }
+    }
+    let mut neufs: HashMap<(String, String), String> = HashMap::new();
+    for une in reprises.iter_mut() {
+        if derniers.get(&une.id).is_none_or(|(_, projet)| *projet == une.projet) {
+            continue;
+        }
+        let neuf = neufs
+            .entry((une.projet.clone(), une.id.clone()))
+            .or_insert_with(|| uuid::Uuid::new_v4().to_string());
+        if let Ok(Value::Object(mut bobine)) = moodix_core::json::lire(une.texte.as_bytes()) {
+            bobine.insert("id".into(), Value::String(neuf.clone()));
+            une.texte = serde_json::to_string_pretty(&bobine).map_err(Probleme::interne)?;
+        }
+        une.id.clone_from(neuf);
+    }
+    Ok(())
+}
+
 /// Les fiches des bobines, ouvertes et mises de côté.
 pub fn reprendre(
     transaction: &Transaction<'_>,
@@ -112,6 +152,7 @@ pub fn reprendre(
     rapport: &mut Rapport,
 ) -> Result<(), Probleme> {
     let racine = dossier(source);
+    let mut reprises = Vec::new();
     for (projet, genre) in entrees(&racine).map_err(Probleme::interne)? {
         if !genre.is_dir() || !js::projet_valide(&projet) {
             rapport.ecarter(PARTIE, format!("montages/{projet} : pas un dossier de projet"));
@@ -145,12 +186,13 @@ pub fn reprendre(
             {
                 rapport.compter(PARTIE, "illisibles", 1);
             }
-            transaction
-                .execute(
-                    "INSERT INTO bobines (id, projet, modifie_le, texte) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, projet, modifiee_le(&texte, &date), texte],
-                )
-                .sql()?;
+            reprises.push(Reprise {
+                projet: projet.clone(),
+                id: id.to_string(),
+                modifie_le: modifiee_le(&texte, &date),
+                corbeille_le: None,
+                texte,
+            });
             rapport.compter(PARTIE, "reprises", 1);
         }
         let corbeille = ici.join("corbeille");
@@ -176,14 +218,30 @@ pub fn reprendre(
                     continue;
                 }
             };
-            transaction
-                .execute(
-                    "INSERT INTO bobines (id, projet, modifie_le, corbeille_le, texte) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![id, projet, modifiee_le(&texte, &date), instant, texte],
-                )
-                .sql()?;
+            reprises.push(Reprise {
+                projet: projet.clone(),
+                id,
+                modifie_le: modifiee_le(&texte, &date),
+                corbeille_le: Some(instant),
+                texte,
+            });
             rapport.compter(PARTIE, "reprises dans la corbeille", 1);
         }
+    }
+    departager(&mut reprises)?;
+    for une in &reprises {
+        transaction
+            .execute(
+                "INSERT INTO bobines (id, modifie_le, corbeille_le, texte) VALUES (?1, ?2, ?3, ?4)",
+                params![une.id, une.modifie_le, une.corbeille_le, une.texte],
+            )
+            .sql()?;
+        transaction
+            .execute(
+                "INSERT OR IGNORE INTO bobines_d_avant (bobine, projet) VALUES (?1, ?2)",
+                params![une.id, une.projet],
+            )
+            .sql()?;
     }
     Ok(())
 }

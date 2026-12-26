@@ -20,6 +20,7 @@ use moodix_machine::processus::Commande;
 use serde_json::{Map, Value, json};
 
 use crate::telechargements::octets_lisibles;
+use crate::visual_cpp::{Pas, VisualCpp};
 
 pub const VERSIONS: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases";
 /// Les builds installés gardés : celui en usage et celui d'avant, pour y revenir.
@@ -544,6 +545,8 @@ pub struct Builds {
     utiles: Mutex<Vec<String>>,
     /// Les moteurs qui tournent à l'instant ailleurs que dans le chat (`demander_qui_tourne`).
     qui_tourne: OnceLock<QuiTourne>,
+    /// Ce qu'il faut à Windows pour les ouvrir ; non dit : celui de cet ordinateur.
+    visual_cpp: OnceLock<VisualCpp>,
 }
 
 /// Les llama-server en marche, demandés au moment d'effacer.
@@ -569,6 +572,7 @@ impl Builds {
             completion: tokio::sync::Mutex::new(()),
             utiles: Mutex::default(),
             qui_tourne: OnceLock::new(),
+            visual_cpp: OnceLock::new(),
         })
     }
 
@@ -1069,12 +1073,15 @@ impl Builds {
             ("state", json!("trying")),
             ("step", json!(format!("Essai de llama.cpp {tag} ({})…", candidat.label))),
         ]);
-        let sortie = match self.essayer_le_serveur(&serveur).await {
+        let mut essai = self.essayer_le_serveur(&serveur).await;
+        // Une bibliothèque lui manque, et Visual C++ avec : un Windows neuf, où aucun des autres ne démarrerait non plus.
+        // Il est posé, puis le même build essayé ; sans lui, l'installation s'arrête là.
+        if matches!(essai, Some((Some(SANS_BIBLIOTHEQUE), _))) && self.visual_cpp().manque() {
+            self.assurer_visual_cpp(annulation).await.map_err(Ok)?;
+            essai = self.essayer_le_serveur(&serveur).await;
+        }
+        let sortie = match essai {
             Some((Some(0), sortie)) => sortie,
-            // Aucun des autres n'y démarrerait : ils sont tous faits avec Visual C++.
-            Some((Some(SANS_BIBLIOTHEQUE), _)) => {
-                return Err(arretee(Probleme::new(Code::VisualCppAbsent)));
-            }
             Some(_) | None => return Err(Err(Inapte(Probleme::new(Code::LlamaNeDemarrePas)))),
         };
         if let Some(attendu) = candidat.attendu
@@ -1248,6 +1255,32 @@ impl Builds {
     /// La dictée et la voix prennent aussi ces builds : celui qui les fait tourner ne s'efface pas sous elles.
     pub fn demander_qui_tourne(&self, qui: QuiTourne) {
         let _ = self.qui_tourne.set(qui);
+    }
+
+    /// Un autre Visual C++ que celui de cet ordinateur : celui de l'installateur, qui a sa propre ligne, ou d'un essai.
+    pub fn poser_visual_cpp(&self, visual_cpp: VisualCpp) {
+        let _ = self.visual_cpp.set(visual_cpp);
+    }
+
+    fn visual_cpp(&self) -> &VisualCpp {
+        self.visual_cpp.get_or_init(VisualCpp::du_systeme)
+    }
+
+    /// Visual C++ posé, en disant où il en est.
+    async fn assurer_visual_cpp(&self, annulation: &Annulation) -> Result<(), Probleme> {
+        let dire = |pas: Pas| {
+            let mut champs = vec![("step", json!(pas.texte()))];
+            match pas {
+                Pas::Telechargement { recus, total } => champs.extend([
+                    ("state", json!("downloading")),
+                    ("received", json!(recus)),
+                    ("total", json!(total)),
+                ]),
+                Pas::Accord => champs.push(("state", json!("trying"))),
+            }
+            self.dire(&champs);
+        };
+        self.visual_cpp().assurer(annulation, &dire).await
     }
 
     fn tournent(&self) -> Vec<String> {

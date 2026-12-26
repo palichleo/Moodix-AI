@@ -14,7 +14,7 @@ mod fabrique;
 
 use std::fs;
 
-use fabrique::{ancien, archive, excel, forme, libre, paragraphe, powerpoint, relations, word};
+use fabrique::{ancien, archive, excel, forme, libre, libre_en_pages, paragraphe, powerpoint, relations, word};
 use futures_util::future::BoxFuture;
 use moodix_core::Annulation;
 use moodix_outils::{Accord, Boite, Contexte, Demande, Limites, Options, Workspace, outils_d_agent};
@@ -547,6 +547,191 @@ Sûr ?"
     assert_eq!(
         texte(presentation).await,
         "[Presentation, slides: 1]\n\n## Slide 1: Bonjour\nLe plan\nSpeaker notes:\nSourire"
+    );
+}
+
+/// Un style de page de LibreOffice : son nom, ce qu'il dit de la suite, et ses en-têtes et pieds de page.
+fn page_de(nom: &str, contenu: &str) -> String {
+    format!(r#"<style:master-page style:name="{nom}">{contenu}</style:master-page>"#)
+}
+
+/// Un en-tête ou un pied de page (`header`, `footer-first`…) fait de ces paragraphes.
+fn bord(genre: &str, paragraphes: &[&str]) -> String {
+    let paragraphes: String = paragraphes.iter().map(|p| format!("<text:p>{p}</text:p>")).collect();
+    format!("<style:{genre}>{paragraphes}</style:{genre}>")
+}
+
+/// Un style (`paragraph`, `table`) qui commence une page de ce style, ou qui hérite d'un autre.
+fn style(famille: &str, nom: &str, suite: &str) -> String {
+    format!(r#"<style:style style:family="{famille}" style:name="{nom}" {suite}/>"#)
+}
+
+/// Comme Word : ceux des styles de page qui servent, une fois chacun, autour du texte de leur partie.
+#[tokio::test]
+async fn un_texte_libreoffice_montre_ses_en_tetes_et_ses_pieds_de_page() {
+    let numero = "<text:page-number>1</text:page-number>";
+    let pages = [
+        // La première : la suite est en « Standard ».
+        format!(
+            r#"<style:master-page style:name="Garde" style:next-style-name="Standard">{}{}</style:master-page>"#,
+            bord("header", &["Page de garde"]),
+            bord("footer", &["Brouillon"])
+        ),
+        page_de(
+            "Standard",
+            &format!(
+                "{}{}{}<style:footer><text:p>{numero}</text:p></style:footer>{}",
+                bord("header", &["ACME", "Confidentiel"]),
+                // Éteint : les pages paires ont le même.
+                r#"<style:header-left style:display="false"><text:p>Pages paires, jamais montré</text:p></style:header-left>"#,
+                bord("header-first", &["Couverture"]),
+                "",
+            ),
+        ),
+        page_de(
+            "Annexe",
+            &format!("{}{}", bord("header", &["ACME", "Confidentiel"]), bord("footer", &["Annexe, page", numero])),
+        ),
+        // L'en-tête éteint l'est aussi pour la première page.
+        page_de(
+            "Muette",
+            &format!(
+                r#"<style:header style:display="false"><text:p>Éteint</text:p></style:header>{}{}"#,
+                bord("header-first", &["Éteint aussi"]),
+                bord("footer", &["12 / 40"])
+            ),
+        ),
+        page_de("Inutile", &bord("header", &["Jamais utilisé"])),
+    ]
+    .concat();
+    let communs = [
+        style("paragraph", "Chapitre", r#"style:master-page-name="Annexe""#),
+        style("paragraph", "Corps", ""),
+    ]
+    .concat();
+    let auto = [
+        style("paragraph", "P1", r#"style:master-page-name="Garde""#),
+        // Il hérite de « Chapitre », qui commence une page « Annexe ».
+        style("paragraph", "P2", r#"style:parent-style-name="Chapitre""#),
+        style(
+            "paragraph",
+            "P3",
+            r#"style:parent-style-name="Corps" style:master-page-name="""#,
+        ),
+        style("table", "T1", r#"style:master-page-name="Muette""#),
+    ]
+    .concat();
+    let corps = r#"<office:text><text:p text:style-name="P1">Titre du document</text:p><text:p text:style-name="P3">Le texte</text:p>
+<text:h text:outline-level="1" text:style-name="P2">Annexes</text:h>
+<table:table table:style-name="T1"><table:table-row><table:table-cell><text:p text:style-name="P1">Cellule</text:p></table:table-cell></table:table-row></table:table></office:text>"#;
+    assert_eq!(
+        texte(libre_en_pages("text", &auto, corps, &communs, &pages)).await,
+        "[Header] Page de garde
+[Header] ACME ; Confidentiel
+[Header] Couverture
+Titre du document
+Le texte
+[Footer] Brouillon
+
+# Annexes
+[Footer] Annexe, page ; 1
+
+| Cellule |
+|---|"
+    );
+    // Sans rien qui en demande un autre, « Standard » ; un document sans texte montre tout de même les siens.
+    let vide = libre_en_pages("text", "", "<office:text><text:p/></office:text>", "", &pages);
+    assert_eq!(texte(vide).await, "[Header] ACME ; Confidentiel\n[Header] Couverture");
+}
+
+#[tokio::test]
+async fn un_classeur_et_une_presentation_libreoffice_aussi() {
+    let cellule = r#"<table:table-row><table:table-cell office:value-type="string"><text:p>a</text:p></table:table-cell></table:table-row>"#;
+    let feuille = |nom: &str, style: &str| {
+        format!(r#"<table:table table:name="{nom}" table:style-name="{style}">{cellule}</table:table>"#)
+    };
+    let pages = [
+        // Ceux que Calc met à chaque classeur neuf : le nom de la feuille n'est pas écrit dans le fichier.
+        page_de(
+            "Default",
+            "<style:header><text:p><text:sheet-name>???</text:sheet-name></text:p></style:header><style:footer><style:region-left><text:p>Bilan 2026</text:p></style:region-left><style:region-right><text:p>Interne</text:p></style:region-right></style:footer>",
+        ),
+        page_de("Autre", &bord("header", &["Prévisions"])),
+    ]
+    .concat();
+    let styles = [
+        style("table", "ta1", r#"style:master-page-name="Default""#),
+        style("table", "ta2", r#"style:master-page-name="Autre""#),
+    ]
+    .concat();
+    let corps = format!(
+        "<office:spreadsheet>{}{}{}</office:spreadsheet>",
+        feuille("Un", "ta1"),
+        feuille("Deux", "ta1"),
+        feuille("Trois", "ta2")
+    );
+    assert_eq!(
+        texte(libre_en_pages("spreadsheet", &styles, &corps, "", &pages)).await,
+        "Workbook with 3 sheets:
+- \"Un\": rows 1-1, columns A-A, shown from line 6
+- \"Deux\": rows 1-1, columns A-A, shown from line 12
+- \"Trois\": rows 1-1, columns A-A, shown from line 17
+
+## Sheet \"Un\"
+|  | A |
+|---|---|
+| 1 | a |
+[Footer] Bilan 2026 ; Interne
+
+## Sheet \"Deux\"
+|  | A |
+|---|---|
+| 1 | a |
+
+[Header] Prévisions
+## Sheet \"Trois\"
+|  | A |
+|---|---|
+| 1 | a |"
+    );
+
+    let declare = |genre: &str, nom: &str, texte: &str| {
+        format!(r#"<presentation:{genre}-decl presentation:name="{nom}">{texte}</presentation:{genre}-decl>"#)
+    };
+    let diapositive = |style: &str, pied: &str, titre: &str| {
+        format!(
+            r#"<draw:page draw:style-name="{style}" presentation:use-footer-name="{pied}"><draw:frame presentation:class="title"><draw:text-box><text:p>{titre}</text:p></draw:text-box></draw:frame></draw:page>"#
+        )
+    };
+    let drawing = |nom: &str, affiche: bool| {
+        format!(
+            r#"<style:style style:name="{nom}" style:family="drawing-page"><style:drawing-page-properties presentation:display-footer="{affiche}"/></style:style>"#
+        )
+    };
+    let corps = [
+        declare("footer", "f1", "Congrès 2026"),
+        declare("footer", "f2", "Caché"),
+        declare("footer", "f3", "3"),
+        diapositive("dp1", "f1", "Bonjour"),
+        diapositive("dp1", "f1", "Plan"),
+        diapositive("dp2", "f2", "Suite"),
+        diapositive("dp1", "f3", "Fin"),
+    ]
+    .concat();
+    let styles = drawing("dp1", true) + &drawing("dp2", false);
+    let corps = format!("<office:presentation>{corps}</office:presentation>");
+    assert_eq!(
+        texte(libre("presentation", &styles, &corps)).await,
+        "[Presentation, slides: 4]
+
+## Slide 1: Bonjour
+[Footer] Congrès 2026
+
+## Slide 2: Plan
+
+## Slide 3: Suite
+
+## Slide 4: Fin"
     );
 }
 

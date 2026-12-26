@@ -41,13 +41,13 @@ const AIDE_PLACES: &str = "\n\
     --kv-unified-preempt, --no-kv-unified-preempt\n\
     \x20                                       when the unified KV cache is full, pause the newest request";
 
-/// Un modèle de quatre couches, dont la conversation de 8 192 jetons prend 3 000 Mio en 8 bits, et 1 000 de plus par place ; son moteur
+/// Un modèle de quatre couches, dont la conversation de 8 192 jetons prend 3 000 Mio, et 1 000 de plus par place ; son moteur
 /// sait en tenir plusieurs. Compté à plusieurs places, ses tampons de calcul paraissent trop grands : ce sont ceux d'une.
 fn lieu(nom: &str, plus: &Value) -> Lieu {
     let mut reglage = json!({
         "aide": format!("{}{}", faux::AIDE_DFLASH, AIDE_PLACES),
-        "mesure": { "f16": ["CUDA0 7000 5647 300"], "q8_0": ["CUDA0 7000 3000 300"] },
-        "mesurePlaces": { "f16": ["CUDA0 7000 11294 1100"], "q8_0": ["CUDA0 7000 6000 1100"] },
+        "mesure": { "q8_0": ["CUDA0 7000 3000 300"] },
+        "mesurePlaces": { "q8_0": ["CUDA0 7000 6000 1100"] },
     });
     for (cle, valeur) in plus.as_object().unwrap() {
         reglage[cle] = valeur.clone();
@@ -141,11 +141,11 @@ async fn plusieurs_places_dans_ce_qui_reste() {
         }
         assert_eq!(args, attendu, "{reste}");
     }
-    // Le compte à quatre places n'est demandé qu'au moteur qui sait en tenir plusieurs : en 16 bits et en 8.
-    for (lieu, genres) in [(&lieu, 2), (&ancien, 0)] {
+    // Le compte à quatre places n'est demandé qu'au moteur qui sait en tenir plusieurs, et une seule fois.
+    for (lieu, fois) in [(&lieu, 1), (&ancien, 0)] {
         let mesures = std::fs::read_to_string(lieu.dossier.join("mesures.jsonl")).unwrap();
         let a_quatre = |ligne: &&str| ligne.contains(r#""-c","32768""#) && ligne.contains(r#""--parallel","4""#);
-        assert_eq!(mesures.lines().filter(a_quatre).count(), genres * cas.len());
+        assert_eq!(mesures.lines().filter(a_quatre).count(), fois * cas.len());
     }
     // Son DFLASH passe avant elles, et il y en a une de moins quand il prend ce qui restait.
     let lancement = avec_dflash(&lieu);
@@ -163,14 +163,8 @@ async fn plusieurs_places_sur_deux_cartes() {
     let reglage = json!({
         "version": "version: 13689 (faux)",
         "aide": format!("{RESERVE}{}", AIDE_PLACES),
-        "mesure": {
-            "f16": ["CUDA0 13000 6024 500", "CUDA1 7000 3012 500"],
-            "q8_0": ["CUDA0 13000 3200 500", "CUDA1 7000 1600 500"],
-        },
-        "mesurePlaces": {
-            "f16": ["CUDA0 13000 8282 500", "CUDA1 7000 4141 500"],
-            "q8_0": ["CUDA0 13000 4400 500", "CUDA1 7000 2200 500"],
-        },
+        "mesure": { "q8_0": ["CUDA0 13000 3200 500", "CUDA1 7000 1600 500"] },
+        "mesurePlaces": { "q8_0": ["CUDA0 13000 4400 500", "CUDA1 7000 2200 500"] },
     });
     for (petite, attendues) in [(12_282.0, 9), (4000.0, 1)] {
         let lieu = lieu("places-deux", &reglage);
@@ -457,8 +451,8 @@ async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
     for (place, occupee, reste, attendu) in cas {
         let reglage = json!({
             "aide": format!("{}{}\n--slot-save-path PATH   path to save slot kv cache", faux::AIDE_DFLASH, AIDE_PLACES),
-            "mesure": { "f16": ["CUDA0 7000 56 300"], "q8_0": ["CUDA0 7000 30 300"] },
-            "mesurePlaces": { "f16": ["CUDA0 7000 113 300"], "q8_0": ["CUDA0 7000 60 300"] },
+            "mesure": { "q8_0": ["CUDA0 7000 30 300"] },
+            "mesurePlaces": { "q8_0": ["CUDA0 7000 60 300"] },
             "jetons": 5000,
         });
         let lieu = lieu("places-reprise", &reglage);

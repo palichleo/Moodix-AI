@@ -17,7 +17,7 @@ pub struct ConfigLlm {
     pub context_size: u32,
     pub max_output_tokens: Sortie,
     pub gpu_layers: u32,
-    /// La mémoire de la conversation, les mots devinés et la température de ce modèle.
+    /// Les mots devinés et la température de ce modèle.
     #[serde(flatten)]
     pub options: Options,
 }

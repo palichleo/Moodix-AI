@@ -218,7 +218,8 @@ function page({ cloud, remote = emptyRemote(), hf = false, remoteUI = null, onGo
       if (route === 'cloud') return Response.json(state.cloud);
       if (route === 'remote') return Response.json(state.remote);
       if (route === 'downloads') return Response.json({ hasToken: state.hf });
-      if (route === 'cloud/spent') return Response.json({ reads: { today: 1, week: 2, month: 3, limitRemaining: 7 } });
+      if (route === 'cloud/spent' && !routes[route])
+        return Response.json({ reads: { today: 1, week: 2, month: 3, limitRemaining: 7 } });
       if (route === 'cloud/creations') {
         // Le serveur du contrat : l'accord exigé la première fois.
         const target = state.cloud.accounts.find(item => item.id === body.account);
@@ -266,7 +267,7 @@ test('l’interrupteur des créations ne s’allume pas sans l’accord complet'
   assert.ok(ui.accord());
   assert.match(pages.account.textContent, /Une vidéo lancée ne peut plus être arrêtée/);
   assert.equal(calls.filter(call => call.route === 'cloud/creations').length, 0);
-  const agree = () => find(pages.account, 'Activer les créations cloud');
+  const agree = () => find(pages.account, 'Activer les créations en ligne');
   assert.equal(agree().getAttribute('aria-disabled'), 'true');
   assert.match(agree().title, /18 ans.*plafond/);
   agree().click();
@@ -301,6 +302,33 @@ test('l’interrupteur des créations ne s’allume pas sans l’accord complet'
     calls.filter(call => call.route === 'cloud/creations').map(call => call.body.on),
     [true, false, true],
   );
+});
+
+test('OpenRouter connecté dit quel compte, par l’étiquette de sa clé : la liste et sa page (lot 286)', async () => {
+  const cloud = emptyCloud();
+  cloud.accounts[0] = account('openrouter', 'OpenRouter', { connected: true });
+  const remote = {
+    ...emptyRemote(),
+    connections: [
+      { id: 'c1', preset: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', hasKey: true },
+    ],
+  };
+  let label = 'sk-or-v1-abc...789';
+  const routes = { 'cloud/spent': () => Response.json({ reads: { label, today: 1, week: 2, month: 3 } }) };
+  const { ui, pages, calls } = page({ cloud, remote, routes });
+  await ui.load();
+  await settle();
+  assert.match(pages.home.textContent, /Compte · connecté · sk-or-v1-abc\.\.\.789/);
+  ui.open('openrouter');
+  await settle();
+  assert.match(pages.account.textContent, /Connecté · sk-or-v1-abc\.\.\.789/);
+  assert.equal(calls.filter(call => call.route === 'cloud/spent').length, 1, 'une seule lecture');
+  // Une autre clé connectée : relue, jamais l'étiquette d'avant.
+  label = 'sk-or-v1-def...012';
+  ui.changed();
+  await settle();
+  assert.match(pages.account.textContent, /Connecté · sk-or-v1-def\.\.\.012/);
+  assert.ok(!/abc\.\.\.789/.test(pages.account.textContent));
 });
 
 test('la page d’OpenRouter : ses dépenses, ce que dit OpenRouter à part, « Vos données »', async () => {
@@ -420,8 +448,8 @@ test('(D-1) le registre mis de côté : une ligne dans Cloud, « J’ai vu », e
     file: 'cloud-spending.bad-2026-12-05.json',
     at: '2026-12-05T10:00:00Z',
     said:
-      'Le registre des dépenses CLOUD ne se lisait plus : il est gardé de côté (data/cloud-spending.bad-2026-12-05' +
-      '.json). Les créations CLOUD attendent que vous l’ayez vu, dans Paramètres › Cloud.',
+      'Le registre des dépenses en ligne ne se lisait plus : il est gardé de côté (data/cloud-spending.bad-2026-12-05' +
+      '.json). Les créations en ligne attendent que vous l’ayez vu, dans Paramètres › Cloud.',
   };
   const { ui, pages, calls } = page({
     cloud,
@@ -450,7 +478,7 @@ test('(D-1) le registre mis de côté : une ligne dans Cloud, « J’ai vu », e
 test('(D-2) une création perdue de vue : sa phrase, « Retrouver » (dit sur sa ligne), « J’ai vu »', async () => {
   const cloud = emptyCloud();
   cloud.accounts[0] = account('openrouter', 'OpenRouter', { connected: true });
-  const said = 'Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée.',
+  const said = 'Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée.',
     lost = id => ({
       id,
       at: '2026-12-05T10:00:00Z',
@@ -481,7 +509,7 @@ test('(D-2) une création perdue de vue : sa phrase, « Retrouver » (dit sur sa
   await ui.load();
   const first = lineOf(pages.home, 'l1');
   assert.ok(first, 'la ligne de la création perdue de vue');
-  assert.match(first.textContent, /Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée\./);
+  assert.match(first.textContent, /Une vidéo demandée en ligne était en cours quand Moodix s’est arrêté : elle a pu être payée\./);
   assert.match(first.textContent, /Seedance 2\.0 Mini · OpenRouter · 0,38 \$/);
   assert.ok(find(first, 'Retrouver') && find(first, 'J’ai vu'));
   // « Retrouver » : où elle en est, sur sa ligne ; rien d'autre ne part.
@@ -561,7 +589,7 @@ test('(0.6.784) amené depuis Modèles : la liste, la raison dite, la ligne du c
   assert.deepEqual([note(some.pages.home), lit(some.pages.home)], [null, []]);
 
   // « Modèles cloud » sans compte qui crée : la raison, et « Ajouter un compte » en surbrillance, le focus dessus.
-  const account2 = 'Les modèles cloud demandent un compte qui crée : OpenRouter ou Runware.';
+  const account2 = 'Les modèles en ligne demandent un compte qui crée : OpenRouter ou Runware.';
   await some.ui.light('add', account2);
   await settle();
   assert.equal(note(some.pages.home).text, account2);

@@ -5,14 +5,14 @@
 import { noeud, icone } from '../../composants/noeud.mjs';
 import { signe } from '../../composants/signe.mjs';
 import { aSesConversations, contenuDit } from './contenu.mjs';
-import { ligneDite, motifDit } from './etapes.mjs';
+import { effacee, ligneDite, motifDit } from './etapes.mjs';
 import { puits } from './puits.mjs';
 import { estUnePage, estUneRecherche } from './web.mjs';
 
 /** Y a-t-il à lire derrière cette ligne ? */
 export function seLit(etape) {
   if (etape.genre === 'rappelle' || etape.genre === 'retient') return true;
-  if (aSesConversations(etape)) return Boolean(etape.conversation || etape.conversations.length);
+  if (aSesConversations(etape)) return Boolean(etape.conversation ? !effacee(etape) : etape.conversations.length);
   if (etape.issue === 'refuse') return false;
   if (etape.genre === 'pense') return Boolean(etape.texte);
   if (etape.genre === 'allege') return Boolean(etape.compact);
@@ -141,7 +141,7 @@ export function ligneDEtape({ outils, clic = null }) {
         bout.replaceChildren(mot, ...temps.map(un => noeud('span', { classe: 'ligne-temps', texte: ' · ' + un })));
         motif = motifDit(etape);
         sousLaSouris();
-        element.className = ['etape', etape.vivante && 'vive', dite.fort && 'forte', dite.barre && 'barree'].filter(Boolean).join(' ');
+        element.className = ['etape', etape.vivante && 'vive', dite.fort && 'forte', dite.barre && 'barree', dite.parti && 'partie'].filter(Boolean).join(' ');
         bouton.disabled = !clic && !ouvrante();
       }
       montrer();

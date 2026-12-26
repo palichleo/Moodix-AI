@@ -28,10 +28,10 @@ const CHERCHER: Duration = Duration::from_secs(10 * 60);
 /// Ce qui est dit d'une création perdue de vue, selon sa sorte ; `arret` : Moodix s'est arrêté pendant qu'elle se faisait.
 pub fn phrase(media: Option<&str>, arret: bool) -> String {
     let sorte = match media {
-        Some("video") => "Une vidéo",
-        Some("image") => "Une image",
-        Some("audio") => "Un son",
-        Some(_) | None => "Une création",
+        Some("video") => "Une vidéo demandée",
+        Some("image") => "Une image demandée",
+        Some("audio") => "Un son demandé",
+        Some(_) | None => "Une création demandée",
     };
     let payee = if media == Some("audio") {
         "il a pu être payé"
@@ -39,11 +39,11 @@ pub fn phrase(media: Option<&str>, arret: bool) -> String {
         "elle a pu être payée"
     };
     if arret {
-        format!("{sorte} CLOUD était en cours quand Moodix s’est arrêté : {payee}.")
+        format!("{sorte} en ligne était en cours quand Moodix s’est arrêté : {payee}.")
     } else if media == Some("audio") {
-        format!("{sorte} CLOUD n’a pas été suivi jusqu’à sa fin : {payee}.")
+        format!("{sorte} en ligne n’a pas été suivi jusqu’à sa fin : {payee}.")
     } else {
-        format!("{sorte} CLOUD n’a pas été suivie jusqu’à sa fin : {payee}.")
+        format!("{sorte} en ligne n’a pas été suivie jusqu’à sa fin : {payee}.")
     }
 }
 

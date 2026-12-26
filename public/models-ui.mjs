@@ -798,7 +798,7 @@ export function setupModelsUI(kit) {
         renderTable();
         renderAdd();
       }, 'mx-btn bouton doux mx-group-action');
-    take.title = 'Il reste au catalogue de son compte : « Modèles cloud » le remet.';
+    take.title = 'Il reste au catalogue de son compte : « Modèles en ligne » le remet.';
     card.append(...lines);
     title.append(take);
     block.append(title, card);
@@ -1049,7 +1049,7 @@ export function setupModelsUI(kit) {
       .filter(Boolean)
       .join(' · ');
     does.hidden = true;
-    const origin = versions ? name : back.from?.page === 'ajouter' ? 'Modèles cloud' : 'Création';
+    const origin = versions ? name : back.from?.page === 'ajouter' ? 'Modèles en ligne' : 'Création';
     kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', origin));
     kit.el.modelBack().setAttribute('aria-label', 'Revenir à ' + origin);
     page.dataset.model = entry.id;
@@ -1460,7 +1460,7 @@ export function setupModelsUI(kit) {
       open.onclick = () => kit.goAccounts(NO_ACCOUNT);
     }
   }
-  const NO_ACCOUNT = 'Les modèles cloud demandent un compte qui crée : OpenRouter ou Runware.';
+  const NO_ACCOUNT = 'Les modèles en ligne demandent un compte qui crée : OpenRouter ou Runware.';
   function renderAdd() {
     const holder = kit.el.add();
     if (!holder) return;

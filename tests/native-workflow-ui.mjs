@@ -340,8 +340,8 @@ test('every static control used during settings initialization exists in the shi
   // asked for by the download that needs it (Paramètres › Cloud), and the button of the head is « Modèles cloud ».
   const tab = page.slice(0, page.indexOf('id="settings-panel-cloud"'));
   assert.doesNotMatch(tab, /Hugging Face|hf-token|Coller un jeton|Ajouter un modèle|Un fichier sur cet ordinateur|Un LoRA/);
-  assert.match(page, /<button type="button" id="models-cloud-open" class="bouton creux settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles cloud<\/button>/);
-  assert.match(page, /data-settings-page="ajouter"[^>]*>.*<h2 class="settings-panel-title">Modèles cloud<\/h2>/s);
+  assert.match(page, /<button type="button" id="models-cloud-open" class="bouton creux settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles en ligne<\/button>/);
+  assert.match(page, /data-settings-page="ajouter"[^>]*>.*<h2 class="settings-panel-title">Modèles en ligne<\/h2>/s);
   assert.match(html, /<symbol id="i-sliders"/);
   assert.doesNotMatch(
     html,
@@ -1163,7 +1163,7 @@ test('a model behind a Hugging Face account: three steps, the token at the first
   assert.equal(f.$('workflow-editor').dataset.part, 'files');
 });
 
-test('« Modèles cloud » without an account that creates: greyed with why, leads to Cloud, nothing asked of a service; « Réafficher les modèles retirés » (0.6.784)', async t => {
+test('« Modèles en ligne » without an account that creates: greyed with why, leads to Cloud, nothing asked of a service; « Réafficher les modèles retirés » (0.6.784)', async t => {
   const base = await setup(t);
   const f = await modelsPage(t, {
     table: {
@@ -1179,7 +1179,7 @@ test('« Modèles cloud » without an account that creates: greyed with why, lea
   // to the models of an account. None that creates: greyed, in sight, why under the pointer; it opens no sub-page
   // (nothing for the frame of the settings to open) and its click leads to the list of Paramètres › Cloud.
   const open = f.$('models-cloud-open'),
-    why = 'Les modèles cloud demandent un compte qui crée : OpenRouter ou Runware.';
+    why = 'Les modèles en ligne demandent un compte qui crée : OpenRouter ou Runware.';
   assert.deepEqual([open.dataset.off, open.dataset.settingsOpen, open.title], ['true', undefined, 'Aucun compte qui crée n’est connecté : ajoutez-en un dans l’onglet Cloud.']);
   open.onclick();
   assert.deepEqual([f.accounts, f.whys, f.pages], [1, [why], []]);
@@ -1314,7 +1314,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   // says so: never to the table, where one did not go through.
   again.focused = false;
   await again.onclick();
-  assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, words(f.$('model-page-back')).join('')], ['modele', 'Veo 3.1 Lite', 'Modèles cloud']);
+  assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, words(f.$('model-page-back')).join('')], ['modele', 'Veo 3.1 Lite', 'Modèles en ligne']);
   f.$('model-page-back').onclick();
   assert.equal(f.pages.at(-1), 'ajouter');
   assert.equal(find(f.$('model-add-list'), 'mx-chip').find(item => item.dataset.model === 'cloud:veo').focused, true);

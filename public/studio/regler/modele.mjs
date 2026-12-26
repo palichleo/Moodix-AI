@@ -2,9 +2,11 @@
  * Le modèle en main : ceux que la sorte choisie propose, celui qui sert, en choisir un autre.
  */
 import { icone } from '../../composants/noeud.mjs';
+import { formatOf } from '../../formats.mjs';
 import * as cloudStudio from '../../studio-cloud.mjs';
 import { ICONES, MODES } from '../mots.mjs';
 import { mediaOf, modeOf } from '../valeurs.mjs';
+import { noterLArrivee, rendreLesSiens, retenir } from './par-modele.mjs';
 
 export function modeleEnMain(studio) {
   const {
@@ -117,8 +119,10 @@ export function modeleEnMain(studio) {
       return render();
     }
     const draft = drafts[etat.mode],
-      from = current()?.family,
+      quitte = current(),
+      from = quitte?.family,
       to = offered().find(item => item.id === id)?.family;
+    if (quitte) retenir(draft, quitte.id, Boolean(etat.extending));
     if (from !== to) {
       draft.shelved[from] = draft.styles;
       draft.styles = draft.shelved[to] ?? [];
@@ -129,8 +133,22 @@ export function modeleEnMain(studio) {
     studio.telechargement.oublierErreur();
     // Its saved settings come back with it (« Enregistrer »), those its workflow leaves free.
     const chosen = current();
-    if (chosen) studio.applyPreset(chosen);
+    if (chosen) {
+      studio.applyPreset(chosen);
+      rendreLesSiens(draft, chosen.id, Boolean(etat.extending));
+      suivreLImage(draft);
+    }
     render();
+  }
+  /** L'image de début a pu changer depuis : un format jamais choisi à la main la suit toujours. */
+  function suivreLImage(draft) {
+    const image = draft.inputs.start_image?.[0];
+    if (image?.width && formatOf(image.width, image.height)?.id !== draft.format) studio.followFormat('start_image');
+  }
+  /** Le Studio vient d'être dessiné : le modèle en main est noté tel qu'il arrive (par-modele.mjs). */
+  function noterLeModele() {
+    const tenu = etat.bound || finishOn() ? null : current();
+    if (tenu) noterLArrivee(drafts[etat.mode], tenu.id);
   }
   const kindsBar = () => (kindsEl ??= $('studio-kinds'));
   /** Le modèle prêt qui sait le faire : celui que l'utilisateur a en main dans ce mode, sinon le premier. */
@@ -234,6 +252,6 @@ export function modeleEnMain(studio) {
   }
   return {
     refilming, finishOn, offered, verbOf, current, enChemin, choose, kindsBar, modeleQui, kinds, keepKinds, chooseMode,
-    setMode,
+    setMode, noterLeModele,
   };
 }

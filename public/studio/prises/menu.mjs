@@ -51,11 +51,12 @@ export function menuDesPrises(studio) {
    * faire un lieu » of an image, the actions of the Studio, « Ouvrir », « Supprimer ». (0.6.928, Léo le 14/12 : « il
    * faut que ce soit homogène ») The same menu from the Archives (app.js): `act(run)` runs an action of the Studio where
    * it belongs (the Studio of the conversation of the take, brought on screen first); `gone(record)` is told once
-   * « Supprimer » took it away.
+   * « Supprimer » took it away; `lay()`: « Mettre dans la bobine ».
    */
-  function takeMenu(record, anchor, focus = anchor, { act = run => run(), gone = () => {} } = {}) {
+  function takeMenu(record, anchor, focus = anchor, { act = run => run(), gone = () => {}, lay = () => act(() => void montage.lay(record)) } = {}) {
     const output = record.outputs?.[record.outputIndex ?? 0] ?? {},
       take = output.take,
+      projet = montage.projetDe(record),
       prompt = layoutCaption(String(record.prompt ?? '')).trim(),
       entries = [];
     // (0.6.690, maquette « Distribution », D4) Une image : un personnage ou un lieu du projet.
@@ -87,7 +88,7 @@ export function menuDesPrises(studio) {
       entries.push({ id, label, title: why || ACTION_TIPS[id], off: Boolean(why), run: () => act(() => takeAction(record, id)) });
     }
     if (mediaOf(record) !== 'object')
-      entries.push({ id: 'reel', label: 'Mettre dans la bobine', title: 'Au bout de la bobine ouverte', run: () => act(() => void montage.lay(record)) });
+      entries.push({ id: 'reel', label: 'Mettre dans la bobine', title: 'Au bout de la bobine ouverte', run: () => lay() });
     if (mediaOf(record) !== 'object') {
       const why = remakeHeld(record) || (record.conversationId ? pageHeld() : 'Cette prise n’est dans aucune conversation.');
       entries.push({
@@ -117,7 +118,7 @@ export function menuDesPrises(studio) {
       const shown = group.flatMap(id => entries.filter(entry => entry.id === id));
       if (shown.length) lines.push(...(lines.length ? [null] : []), ...shown);
     }
-    glassMenu(anchor, focus, 'Actions · ' + (Number.isInteger(take) ? 'Prise ' + take : 'Création'), lines);
+    glassMenu(anchor, focus, 'Actions · ' + (Number.isInteger(take) ? 'Prise ' + take : 'Création') + (projet ? ' (' + projet + ')' : ''), lines);
   }
   /** Le fichier d'une prise, enregistré par la page sous son nom. */
   function saveFile({ originalUrl, source }) {

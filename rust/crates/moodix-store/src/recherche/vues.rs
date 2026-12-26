@@ -13,7 +13,7 @@ pub const TROUVEES_MAX: usize = 5;
 const TITRE_MAX: usize = 120;
 const EXTRAIT_MAX: usize = 300;
 
-/// Une conversation dans une étape : un clic sur son nom l'ouvre.
+/// Une conversation dans une étape : un clic sur son nom l'ouvre. Effacée depuis, elle n'a plus rien à elle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vue {
     pub id: String,
@@ -32,12 +32,28 @@ impl Vue {
         }
     }
 
+    pub fn effacee() -> Vue {
+        let vide = String::new;
+        Vue {
+            id: vide(),
+            titre: vide(),
+            le: vide(),
+            extrait: vide(),
+        }
+    }
+
     pub fn json(&self) -> Value {
+        if self.id.is_empty() {
+            return json!({"effacee": true});
+        }
         json!({"id": self.id, "titre": self.titre, "le": self.le, "extrait": self.extrait})
     }
 
     /// Relue ; rien quand elle ne désigne pas une conversation.
     pub fn lire(valeur: &Value) -> Option<Vue> {
+        if valeur.get("effacee") == Some(&Value::Bool(true)) {
+            return Some(Vue::effacee());
+        }
         let texte = |cle: &str| valeur.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
         let fiche = Fiche {
             id: texte("id"),

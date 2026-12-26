@@ -11,6 +11,7 @@ use std::time::Duration;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_engines::python::environnement::{Environnement, EtatPreparation, OptionsEnvironnement};
 use moodix_models::llama::{Builds, Systeme, VERSIONS};
+use moodix_models::visual_cpp::{Pas, VisualCpp};
 use serde_json::Value;
 
 /// Un pas de l'avancée : reçus, total (0 : inconnu), ce qui se fait.
@@ -48,13 +49,32 @@ async fn suivre<T: Send + 'static>(
     Ok(fini)
 }
 
+/// Microsoft Visual C++, posé s'il manque (Windows demande l'accord).
+pub async fn installer_visual_cpp(
+    visual_cpp: &VisualCpp,
+    annulation: &Annulation,
+    avancee: Avancee<'_>,
+) -> Result<(), Probleme> {
+    let dire = |pas: Pas| match pas {
+        Pas::Telechargement { recus, total } => avancee(recus, total, String::new()),
+        Pas::Accord => avancee(0, 0, String::new()),
+    };
+    let fait = visual_cpp.assurer(annulation, &dire).await;
+    if annulation.est_annulee() {
+        return Err(Probleme::new(Code::InstallationArretee));
+    }
+    fait
+}
+
 /// llama.cpp : le build qui convient, téléchargé, vérifié, essayé. Rend son nom et le chemin de `llama-server`.
 pub async fn installer_llama(
     donnees: &Path,
+    visual_cpp: VisualCpp,
     annulation: &Annulation,
     avancee: Avancee<'_>,
 ) -> Result<(String, PathBuf), Probleme> {
     let builds = Builds::new(dossier_llama(donnees), VERSIONS.into(), Arc::new(Systeme));
+    builds.poser_visual_cpp(visual_cpp);
     let travail = {
         let builds = builds.clone();
         tokio::spawn(async move { builds.installer("").await })
@@ -102,6 +122,7 @@ pub async fn installer_dictee(
     version: &Path,
     donnees: &Path,
     modeles: &Path,
+    visual_cpp: VisualCpp,
     annulation: &Annulation,
     avancee: Avancee<'_>,
 ) -> Result<(), Probleme> {
@@ -110,16 +131,18 @@ pub async fn installer_dictee(
         version.join("runner").join("downloads.json"),
     ));
     let modeles = modeles.to_path_buf();
+    let builds = Builds::new(
+        donnees.join("engines").join("dictation"),
+        VERSIONS.into(),
+        moodix_engines::builds::processeur_seul(),
+    );
+    builds.poser_visual_cpp(visual_cpp);
     let dictee = Dictee::new(dictee::Options {
         modeles: Arc::new(move || modeles.clone()),
         modeles_d_avant: None,
         catalogue,
         builds_du_chat: dossier_llama(donnees),
-        builds: Builds::new(
-            donnees.join("engines").join("dictation"),
-            VERSIONS.into(),
-            moodix_engines::builds::processeur_seul(),
-        ),
+        builds,
         noms: Arc::new(|| Box::pin(async { Vec::new() })),
         voisin: Arc::new(|| dictee::allure::Voisin::Aucun),
         cartes: None,
@@ -160,13 +183,13 @@ pub async fn installer_dictee(
 pub async fn preparer_python(
     version_installee: &Path,
     donnees: &Path,
+    visual_cpp: VisualCpp,
     annulation: &Annulation,
     avancee: Avancee<'_>,
 ) -> Result<(), Probleme> {
-    let environnement = Arc::new(Environnement::new(OptionsEnvironnement::new(
-        version_installee.to_path_buf(),
-        donnees.join("runtime"),
-    )));
+    let mut options = OptionsEnvironnement::new(version_installee.to_path_buf(), donnees.join("runtime"));
+    options.visual_cpp = visual_cpp;
+    let environnement = Arc::new(Environnement::new(options));
     let travail = tokio::spawn(environnement.assurer(false));
     let mut arrete = false;
     // uv ne dit pas où il en est : la place prise sur le disque depuis le départ le dit pour lui. Elle ne recule jamais,

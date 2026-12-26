@@ -338,7 +338,8 @@ pub fn apres_un_telechargement(moteur: &moodix_engines::python::MoteurPython) {
     let moteur = moteur.clone();
     let actuel = moteur.etat();
     let active = moteur.reglages_actuels().active;
-    if active && actuel.state != EtatMoteur::Ready && !actuel.recovering && !moteur.pas_encore_prepare() {
+    let pret_ou_en_route = actuel.state == EtatMoteur::Ready || actuel.recovering;
+    if active && !pret_ou_en_route && !moteur.pas_encore_prepare() && !moteur.demanderait_windows() {
         tokio::spawn(async move {
             if let Err(erreur) = moteur.demarrer().await {
                 tracing::warn!("moteur Python après un téléchargement : {erreur}");
@@ -882,7 +883,9 @@ pub(crate) async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(
     // environnement là : enregistrer d'autres réglages ne télécharge jamais rien.
     let environnement = etat.moteur_python.environnement().existe().unwrap_or(false);
     let pas_pret = etat.moteur_python.etat().state != EtatMoteur::Ready;
-    if active && (change || allume || (pas_pret && (python.is_some() || environnement))) {
+    // Enregistrer d'autres réglages ne fait rien demander à Windows.
+    let de_nouveau = pas_pret && (python.is_some() || environnement) && !etat.moteur_python.demanderait_windows();
+    if active && (change || allume || de_nouveau) {
         demarrer(etat);
     }
     Ok(())

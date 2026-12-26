@@ -271,6 +271,10 @@ pub fn au_lancement(etat: &Etat) {
         if config.engine_path.is_empty() || config.model_path.is_empty() || !crate::routes::cartes::local(&lui) {
             return;
         }
+        // Personne n'a rien demandé : le premier message l'ouvrira.
+        if lui.moteurs.chat.demanderait_windows() {
+            return;
+        }
         if let Err(probleme) = lui
             .moteurs
             .chat

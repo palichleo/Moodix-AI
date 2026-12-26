@@ -95,14 +95,17 @@ impl Chez {
         commande.arg("--appliquer-maj").arg(plan).spawn().unwrap()
     }
 
+    fn plan(&self) -> Plan {
+        lire_json(&mise_a_jour::dossier(&self.donnees).join("plan.json")).unwrap()
+    }
+
     /// Le serveur que le lanceur a laissé tourner, tué comme par le courant (aucun : rien).
     fn tuer_le_serveur(&self) {
         let instance: Option<serde_json::Value> = lire_json(&self.donnees.join("moodix.instance"));
-        if let Some(pid) = instance.and_then(|dite| dite["pid"].as_u64()) {
-            let _ = Command::new("taskkill")
-                .args(["/F", "/PID", &pid.to_string()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
+        let pid = instance.and_then(|dite| u32::try_from(dite["pid"].as_u64()?).ok());
+        if let Some(pid) = pid {
+            // Un faux Moodix de cette installation seulement : un numéro redonné à un autre programme n'est pas visé.
+            moodix_machine::processus::arreter_de_force(pid, &self.disposition.versions());
         }
     }
 
@@ -282,4 +285,101 @@ fn une_mise_a_jour_finie_ou_en_cours_n_est_jamais_defaite() {
         assert_eq!(chez.double_clic(), format!("0.7.1 · {CHANGEES}"));
         assert_eq!(chez.statut().unwrap().state, etat);
     }
+}
+
+/// Un Moodix resté pris en s'arrêtant, lancé depuis `place` : les données tenues, `moodix.instance` écrit, le port fermé.
+fn pris(chez: &Chez, place: &Path) -> Child {
+    let programme = place.join(disposition::nom_programme());
+    if !programme.is_file() {
+        fs::create_dir_all(place).unwrap();
+        let faux = chez.disposition.version("0.7.1").join(disposition::nom_programme());
+        fs::copy(faux, &programme).unwrap();
+    }
+    fs::write(place.join("bloque"), b"").unwrap();
+    let mut commande = Command::new(programme);
+    commande
+        .args(["serve", "--port", &chez.plan().port.to_string(), "--data-dir"])
+        .arg(&chez.donnees)
+        .creation_flags(CREATE_NO_WINDOW);
+    let lance = commande.spawn().unwrap();
+    moodix_essais::attendre_ici("le Moodix bloqué", || {
+        let dite: Option<serde_json::Value> = lire_json(&chez.donnees.join("moodix.instance"));
+        match dite.and_then(|dite| dite["pid"].as_u64()) {
+            Some(pid) if pid == u64::from(lance.id()) => Ok(()),
+            autre => Err(format!("{autre:?}")),
+        }
+    });
+    lance
+}
+
+/// Bloqué et de cette installation : arrêté, et la mise à jour se fait.
+#[test]
+fn un_moodix_bloque_est_arrete_et_la_mise_a_jour_se_fait() {
+    let chez = preparee(false);
+    let mut ancien = pris(&chez, &chez.disposition.version("0.7.0"));
+    let statut = mise_a_jour::appliquer_apres(&chez.plan(), Duration::from_secs(2));
+    let arrete = ancien.try_wait().unwrap().is_some();
+    let _ = ancien.kill();
+    assert!(arrete, "{statut:?}");
+    chez.finie();
+}
+
+/// Son programme n'est pas de cette installation : il n'est jamais arrêté. La mise à jour l'attend, et se fait dès qu'il
+/// est parti.
+#[test]
+fn un_programme_d_ailleurs_n_est_jamais_arrete_il_est_attendu() {
+    let chez = preparee(false);
+    let mut ancien = pris(&chez, &chez._ici.path().join("ailleurs"));
+    let plan = chez.plan();
+    let attente = std::thread::spawn(move || mise_a_jour::appliquer_apres(&plan, Duration::from_secs(1)));
+    std::thread::sleep(Duration::from_secs(4));
+    let laisse = ancien.try_wait().unwrap().is_none() && !attente.is_finished();
+    let _ = ancien.kill();
+    let _ = ancien.wait();
+    let statut = attente.join().unwrap();
+    assert!(laisse, "{statut:?}");
+    chez.finie();
+}
+
+/// L'ancien est parti et un autre Moodix tient déjà les données : rien n'est lancé à côté de lui.
+#[test]
+fn un_moodix_deja_rouvert_n_en_recoit_pas_un_second() {
+    let chez = preparee(false);
+    let mut fini = Command::new("cmd")
+        .args(["/C", "exit"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .unwrap();
+    fini.wait().unwrap();
+    let dit = format!(r#"{{"pid":{},"port":{}}}"#, fini.id(), chez.plan().port);
+    fs::write(chez.donnees.join("moodix.instance"), dit).unwrap();
+    let autre = fs::File::create(chez.donnees.join("moodix.verrou")).unwrap();
+    autre.try_lock().unwrap();
+    let statut = mise_a_jour::appliquer_apres(&chez.plan(), Duration::from_secs(1));
+    assert_eq!(statut.state, "rolled-back", "{statut:?}");
+    assert_eq!(statut.pid, None, "rien de lancé");
+    assert_eq!(chez.disposition.actuelle().unwrap().version, "0.7.0");
+    assert_eq!(chez.base(), CONVERSATIONS);
+}
+
+/// Le numéro laissé par un Moodix planté a été redonné à un autre programme : passé le délai, seules les données comptent.
+/// Ce programme n'est pas touché.
+#[test]
+fn un_numero_redonne_ne_bloque_pas_la_mise_a_jour() {
+    let chez = preparee(false);
+    let mut etranger = Command::new("ping")
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .unwrap();
+    let dit = format!(r#"{{"pid":{},"port":{}}}"#, etranger.id(), chez.plan().port);
+    fs::write(chez.donnees.join("moodix.instance"), dit).unwrap();
+    let statut = mise_a_jour::appliquer_apres(&chez.plan(), Duration::from_secs(1));
+    let laisse = etranger.try_wait().unwrap().is_none();
+    let _ = etranger.kill();
+    let _ = etranger.wait();
+    assert_eq!(statut.state, "done", "{statut:?}");
+    assert!(laisse, "un programme étranger arrêté");
+    chez.finie();
 }

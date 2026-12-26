@@ -1,4 +1,4 @@
-//! Un film demandé dans le Chat, écrit par le serveur : ses plans se posent un à un dans une bobine du projet pendant
+//! Un film demandé dans le Chat, écrit par le serveur : ses plans se posent un à un dans une bobine pendant
 //! que le modèle les écrit. Ici ce que la boucle et le serveur se disent ; l'écriture est au serveur (`Creations`).
 
 use moodix_core::{Annulation, Code, Probleme, textes};

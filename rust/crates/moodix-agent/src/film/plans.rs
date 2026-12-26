@@ -165,7 +165,14 @@ impl<'a> Projet<'a> {
     /// La ligne « Toujours » des membres qu'un plan contient (`castOf`, `castArgs`) : nommés dans son texte ou posés à la
     /// main, jamais ceux retirés à la main, les personnages avant les lieux.
     fn distribution(&self, plan: &Value) -> Vec<Value> {
-        let dit = format!(" {} ", replie(prompt_de(plan)));
+        // La Distribution d'un autre projet y a mis ses images : les noms de son texte sont ceux de là-bas (`castDe`).
+        let donnees = plan.pointer("/todo/cast/given").and_then(Value::as_array);
+        let d_ailleurs = donnees.into_iter().flatten().any(|image| {
+            self.prise(image)
+                .is_some_and(|fiche| fiche.get("autreProjet").is_some())
+        });
+        let texte_lu = if d_ailleurs { "" } else { prompt_de(plan) };
+        let dit = format!(" {} ", replie(texte_lu));
         let place_de = |membre: &Value| -> Option<usize> {
             let noms = std::iter::once(membre.get("name")).chain(
                 membre

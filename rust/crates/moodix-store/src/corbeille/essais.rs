@@ -193,29 +193,17 @@ impl Monde {
         let resume = match self.enregistrer(&entree) {
             Ok(resume) => resume,
             Err(probleme) if probleme.code == Code::ConversationPerimee => {
+                // Sortie de la corbeille, entière : la fenêtre la relit.
+                self.places.insert(id.into(), Place::Vivante);
                 self.ouvrir(fenetre, id);
                 return Ok(());
             }
             Err(probleme) => return Err(format!("enregistrement refusé : {probleme}")),
         };
-        // Ce que l'autre fenêtre y avait écrit entre-temps ne disparaît jamais sans qu'une version le garde.
+        // Ce que l'autre fenêtre y avait écrit entre-temps ne disparaît jamais, à la corbeille ou non.
         let avant = self.messages.get(id).cloned().unwrap_or_default();
         if !tenue.messages.starts_with(&avant) {
-            if self.places.get(id) == Some(&Place::Vivante) {
-                return Err("une fenêtre qui ne l'avait pas relue a écrit par-dessus l'autre".into());
-            }
-            let gardees: i64 = self
-                .base
-                .tenir()
-                .query_row(
-                    "SELECT COUNT(*) FROM versions_conversation WHERE conversation = ?1",
-                    [id],
-                    |ligne| ligne.get(0),
-                )
-                .unwrap();
-            if gardees == 0 {
-                return Err("des messages remplacés, aucune version gardée".into());
-            }
+            return Err("une fenêtre qui ne l'avait pas relue a écrit par-dessus l'autre".into());
         }
         self.places.insert(id.into(), Place::Vivante);
         self.messages.insert(id.into(), tenue.messages.clone());
@@ -225,7 +213,7 @@ impl Monde {
         Ok(())
     }
 
-    fn effacer(&mut self, id: &str) {
+    fn effacer(&mut self, id: &str, raison: &str) {
         let (historique, sorties, donnees) = (
             self.historique(),
             self.dossier.path().join("output"),
@@ -237,7 +225,7 @@ impl Monde {
             donnees: &donnees,
         };
         let pourquoi = Pourquoi {
-            raison: "user",
+            raison,
             evenement: "effacée",
             onglet: "",
         };
@@ -314,7 +302,7 @@ impl Monde {
                     (autre, etait) => return Err(format!("restaurée alors qu'elle était {etait:?} : {autre:?}")),
                 }
             }
-            Action::Effacer(rang) => self.effacer(&conversation(rang)),
+            Action::Effacer(rang) => self.effacer(&conversation(rang), "user"),
             Action::LancerUnSousAgent(rang) => {
                 let parent = conversation(rang);
                 if place(self, &parent) == Some(Place::Vivante) {
@@ -575,9 +563,23 @@ fn raccourcir(mut actions: Vec<Action>) -> (Vec<Action>, String) {
 }
 
 /// « Il faut pas une seule trace de ce qui a été supprimé » : aucune table ne la nomme plus, ni elle ni son sous-agent, et
-/// leurs dossiers sont partis ; le journal ne garde que son effacement.
+/// leurs dossiers sont partis ; le journal ne garde que son effacement. Effacée par l'utilisateur, les souvenirs qui en viennent
+/// partent aussi ; après ses 30 jours, ce qui vaut ailleurs reste.
 #[test]
 fn effacee_pour_de_bon_une_conversation_ne_laisse_rien_dans_aucune_table() {
+    assert!(ce_qui_en_reste("user").is_empty());
+    let restes = ce_qui_en_reste(conversations::EXPIREE);
+    // Sans la phrase ni le lien vers elle.
+    assert_eq!(restes.len(), 2);
+    assert!(
+        restes
+            .iter()
+            .all(|un| un.texte == "végétarien" && un.dit.is_empty() && un.conversation.is_none())
+    );
+}
+
+/// Les souvenirs qui restent d'une conversation effacée pour cette raison ; plus rien d'autre n'en reste.
+fn ce_qui_en_reste(raison: &str) -> Vec<souvenirs::Souvenir> {
     let mut monde = Monde::new();
     let id = conversation(0);
     for action in [Action::Ecrire(0, 0), Action::LancerUnSousAgent(0), Action::Prise(0)] {
@@ -608,8 +610,7 @@ fn effacee_pour_de_bon_une_conversation_ne_laisse_rien_dans_aucune_table() {
         let connexion = monde.base.tenir();
         connexion
             .execute_batch(&format!(
-                "INSERT INTO versions_conversation (conversation, garde_le, json) VALUES ('{une}', 'x', '{{}}');
-                 INSERT INTO journal (le, evenement, conversation, json) VALUES ('x', 'essai', '{une}', '{{}}');
+                "INSERT INTO journal (le, evenement, conversation, json) VALUES ('x', 'essai', '{une}', '{{}}');
                  INSERT INTO tours VALUES ('t{rang}', '{une}', 'fini', 'x', 'x', NULL, '{{\"texte\":\"secret\"}}');
                  INSERT INTO traces (conversation, projet, lieu, existait, media, prompt, appel, cree_le)
                     VALUES ('{une}', 'inbox', 'studio', 1, 'image', 'secret', '{{}}', 'x');
@@ -649,20 +650,14 @@ fn effacee_pour_de_bon_une_conversation_ne_laisse_rien_dans_aucune_table() {
         "une table neuve : l'essai doit la remplir. {avant:?}"
     );
     monde.jouer(Action::Supprimer(0)).unwrap();
-    monde.jouer(Action::Effacer(0)).unwrap();
+    monde.effacer(&id, raison);
+    monde.verifier().unwrap();
     let restent: Vec<_> = nommees(&monde).into_iter().filter(|une| !attendues(1)(une)).collect();
     assert!(restent.is_empty(), "il en reste : {restent:?}");
-    // Ce qui vaut ailleurs reste, sans la phrase ni le lien vers elle.
-    let restes = souvenirs::liste(&monde.base.tenir()).unwrap();
-    assert_eq!(restes.len(), 2);
-    assert!(
-        restes
-            .iter()
-            .all(|un| un.texte == "végétarien" && un.dit.is_empty() && un.conversation.is_none())
-    );
     for une in &siennes {
         assert!(!monde.historique().join(une).exists());
     }
+    souvenirs::liste(&monde.base.tenir()).unwrap()
 }
 
 /// Un déplacement, un projet supprimé ne sont pas une activité : les conversations gardent la date que le panneau et

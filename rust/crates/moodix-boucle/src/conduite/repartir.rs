@@ -1,6 +1,6 @@
 //! Repartir du dernier message de l'utilisateur : « Régénérer » le renvoie tel quel (`Nouveau::regenerer`), « Modifier » le rend à
 //! la saisie (`Boucle::modifier`). Ce que la conversation en garde se décide ici, une seule fois (`couper`) ; la page montre ce
-//! qu'elle reçoit. Ce qui part reste dans les versions gardées de la conversation (`moodix_store::conversations`).
+//! qu'elle reçoit. De ce qui part, rien ne reste nulle part (`moodix_store::conversations::partis`).
 
 use serde_json::{Map, Value, json};
 
@@ -40,7 +40,8 @@ pub(super) fn perimee(code: Code) -> Probleme {
 }
 
 /// Repart du dernier message de l'utilisateur. Ce qui le suit part, sauf ce qui reste vrai sans la réponse où c'est arrivé : ce que
-/// l'utilisateur a remis comme avant, la fin d'un programme ou d'une lecture, le rapport d'un agent. Le modèle le lira encore.
+/// l'utilisateur a remis comme avant, la fin d'un programme ou d'une lecture, le rapport d'un agent, lancés plus tôt. Le modèle
+/// le lira encore.
 ///
 /// `voulu` : le message que la page montre (sans mots ni image : le dernier, quel qu'il soit). Un autre est venu : rien ne part.
 /// `incomplete` : le dernier n'est jamais parti ; effacé de la saisie, on peut repartir de celui d'avant.
@@ -64,12 +65,47 @@ pub(super) fn couper(mut messages: Vec<Value>, incomplete: bool, voulu: &Value) 
     if suite.iter().any(est_une_creation_du_studio) {
         return Err(rien());
     }
-    suite.retain(|message| est_une_note(message) || est_un_avis(message));
+    let lances: Vec<String> = suite.iter().filter_map(lance).flatten().collect();
+    suite.retain(|message| est_une_note(message) || (est_un_avis(message) && !annonce_un_de(message, &lances)));
     messages.extend(suite);
     Ok(Depart {
         restent: messages,
         message,
     })
+}
+
+/// Ce qu'un résultat d'outil dit avoir lancé, tel que son avis le nommera en tête : un programme, une lecture, un sous-agent.
+fn lance(message: &Value) -> Option<Vec<String>> {
+    let dit = message["content"].as_str().filter(|_| message["role"] == "tool")?;
+    let numero = |reste: &str| -> Option<u32> {
+        let fin = reste
+            .find(|lettre: char| !lettre.is_ascii_digit())
+            .unwrap_or(reste.len());
+        reste[..fin].parse().ok()
+    };
+    let mut lances = Vec::new();
+    let programme = dit
+        .strip_prefix("Program ")
+        .filter(|dit| dit.contains(" is running in the background"));
+    let programme = programme.or_else(|| Some(dit.rsplit_once("in the background as program ")?.1));
+    lances.extend(programme.and_then(numero).map(|numero| format!("rogram {numero} (")));
+    let lecture = dit.strip_prefix("Reading ").filter(|dit| dit.contains(" has started"));
+    lances.extend(
+        lecture
+            .and_then(numero)
+            .map(|numero| format!("<moodix_reading number=\"{numero}\"")),
+    );
+    if let Some((id, _)) = dit.strip_prefix("<task id=\"").and_then(|reste| reste.split_once('"')) {
+        lances.push(format!("<task id=\"{id}\""));
+    }
+    Some(lances)
+}
+
+/// Cet avis annonce la fin de l'un de ceux-là. (Sa troisième ligne nomme un programme.)
+fn annonce_un_de(avis: &Value, lances: &[String]) -> bool {
+    let dit = avis["content"].as_str().unwrap_or_default();
+    let tete: String = dit.lines().take(3).collect::<Vec<_>>().join("\n");
+    lances.iter().any(|lance| tete.contains(lance))
 }
 
 /// La conversation de l'historique ; rien quand elle n'y est pas. `rendre` : à la corbeille (une autre fenêtre), elle en sort

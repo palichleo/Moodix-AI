@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::assemblage::{Cadre, Demande, Filigrane, GenrePlan, PlanDemande, SonDemande};
 
-/// Ce qu'une prise de la bobine montre : une prise du projet, ou un son apporté de l'ordinateur.
+/// Ce qu'une prise de la bobine montre : une prise, ou un son apporté de l'ordinateur.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Prise {
@@ -25,7 +25,7 @@ pub enum Source {
         creation: String,
         sortie: u64,
     },
-    /// `<id>.wav` des sons apportés du projet (`sons`).
+    /// `<id>.wav` des sons apportés (`sons`).
     Importe { fichier: String },
 }
 
@@ -253,7 +253,7 @@ pub fn nom_de_dossier(nom: &str) -> String {
     if propre.is_empty() { "Bobine".to_owned() } else { propre }
 }
 
-/// Ce qui trouve le fichier d'une source : le fichier d'une prise du projet (et s'il porte un filigrane : un film
+/// Ce qui trouve le fichier d'une source : le fichier d'une prise (et s'il porte un filigrane : un film
 /// exporté avec un), ou celui d'un son apporté ; un refus dit avec l'étiquette du plan.
 pub trait Fichiers: Send + Sync {
     fn fichier(

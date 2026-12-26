@@ -72,7 +72,7 @@ Chaque modèle garde sa licence. Certaines limitent l'usage commercial ou les pa
 
 **Ce qui peut partir, selon vos choix :**
 
-- Un chat distant (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, une copie réduite de vos créations s'il voit les images, les consignes du projet (`AGENTS.md`), ce que l'agent lit dans vos fichiers, les souvenirs utiles et ce qu'il retrouve dans vos anciennes conversations.
+- Un modèle en ligne (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, une copie réduite de vos créations s'il voit les images, les consignes du projet (`AGENTS.md`), ce que l'agent lit dans vos fichiers, les souvenirs utiles et ce qu'il retrouve dans vos anciennes conversations.
 - La création en ligne (OpenRouter, Runware) reçoit la demande. Elle est payante. Elle n'a été essayée que contre de faux services.
 - La recherche web de l'agent passe par le service Exa. Une clé Exa est facultative.
 - Les pages que l'agent lit et les commandes qu'il lance peuvent aussi accéder au réseau.
@@ -81,7 +81,7 @@ Les clés et les comptes sont gardés dans le coffre du système.
 
 **Ce qui demande votre accord.** Vous choisissez un niveau pour chaque fournisseur de chat :
 
-- « Toujours demander » : seule la lecture dans le dossier du projet est libre. C'est le réglage de départ d'un service distant.
+- « Toujours demander » : seule la lecture dans le dossier du projet est libre. C'est le réglage de départ d'un modèle en ligne.
 - « Dans le Workspace » : lire est libre, écrire l'est dans le dossier du projet, une commande qui modifie demande. C'est le réglage de départ d'un modèle local.
 - « Tout autoriser » : l'agent ne demande plus rien. À choisir en connaissance de cause.
 

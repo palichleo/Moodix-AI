@@ -23,10 +23,10 @@ async fn les_bobines_de_la_corbeille_partent_avec_le_reste() {
     for nom in ["Ancienne", "Récente"] {
         let id = uuid::Uuid::new_v4().to_string();
         let vide = bobines::modele::nouvelle(nom, "16:9", &id, &maintenant).unwrap();
-        bobines::enregistrer(&etat.base, "inbox", &Value::Object(vide), false)
+        bobines::enregistrer(&etat.base, &Value::Object(vide), false)
             .await
             .unwrap();
-        bobines::retirer(&etat.base, "inbox", &id).await.unwrap();
+        bobines::retirer(&etat.base, &id).await.unwrap();
         ids.push(id);
     }
     let ancienne = ids[0].clone();

@@ -8,16 +8,19 @@
 //! héritables et ne rend héritables, sous son verrou de création, que celles de l'enfant qu'elle lance (un essai
 //! le vérifie). Moodix ne crée aucune poignée héritable.
 
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::io;
 use std::mem;
+use std::os::windows::ffi::OsStringExt;
+use std::path::Path;
 use std::process::Stdio;
 use std::ptr;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{GetErrorMode, SEM_FAILCRITICALERRORS, SetErrorMode};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -32,8 +35,8 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, GetCurrentProcess, GetProcessTimes, IDLE_PRIORITY_CLASS,
-    OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread,
-    THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
 };
 
 use super::{Commande, Enfant, GARDIEN, agent};
@@ -343,6 +346,29 @@ pub(super) fn borner_ma_memoire(octets: u64) -> io::Result<()> {
     limites.ProcessMemoryLimit = usize::try_from(octets).map_err(io::Error::other)?;
     // SAFETY: la poignée de ce processus lui-même, toujours valide, jamais à fermer.
     Travail::avec(&limites)?.prendre(unsafe { GetCurrentProcess() })
+}
+
+/// Arrête le processus `pid` si `voulu` accepte le chemin de son programme ; attendu dix secondes. La poignée tenue, son
+/// numéro ne peut pas passer à un autre entre la question et l'arrêt.
+pub(super) fn arreter_si(pid: u32, voulu: impl FnOnce(&Path) -> bool) -> bool {
+    let droits = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
+    // SAFETY: ouvrir un processus par son numéro ; la poignée est fermée par `Poignee`.
+    let Some(processus) = Poignee::de(unsafe { OpenProcess(droits, 0, pid) }) else {
+        return false;
+    };
+    // Le plus long chemin que Windows donne.
+    let mut chemin = vec![0u16; 32_768];
+    let mut longueur = chemin.len() as u32;
+    // SAFETY: une poignée valide, ouverte pour lire ; le tampon est donné avec sa taille, que le système ne dépasse pas.
+    if unsafe { QueryFullProcessImageNameW(processus.0, 0, chemin.as_mut_ptr(), &raw mut longueur) } == 0 {
+        return false;
+    }
+    chemin.truncate(longueur as usize);
+    if !voulu(Path::new(&OsString::from_wide(&chemin))) {
+        return false;
+    }
+    // SAFETY: la même poignée, ouverte avec le droit d'arrêter et d'attendre.
+    unsafe { TerminateProcess(processus.0, 1) != 0 && WaitForSingleObject(processus.0, 10_000) == WAIT_OBJECT_0 }
 }
 
 pub(super) fn vivant(pid: u32) -> bool {

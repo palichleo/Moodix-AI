@@ -47,6 +47,9 @@ pub mod motifs {
     motif!(image_ancienne, r"^image-([0-9a-f]{64})\.(png|jpg)$");
     // Les pièces jointes telles que l'utilisateur les a données.
     motif!(original, r"^original-([0-9a-f]{64})\.(png|jpg|webp)$");
+    // Les mêmes, nommées dans un message ; et le résultat d'un outil gardé entier (`moodix_outils::taille`).
+    motif!(piece_nommee, r"original-[0-9a-f]{64}\.(?:png|jpg|webp)");
+    motif!(resultat_entier, r"tool_[0-9a-f]+\.txt");
     motif!(appel_id, r"^[-A-Za-z0-9_]{1,128}$");
     motif!(workflow, r"^[A-Za-z0-9_-]{1,128}$");
     motif!(appel_galerie, r"^[\x21-\x7e]{1,256}$");
@@ -236,6 +239,8 @@ mod essais {
             motifs::uuid(),
             motifs::image_ancienne(),
             motifs::original(),
+            motifs::piece_nommee(),
+            motifs::resultat_entier(),
             motifs::appel_id(),
             motifs::workflow(),
             motifs::appel_galerie(),

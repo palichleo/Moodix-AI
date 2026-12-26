@@ -10,6 +10,7 @@ use moodix_core::disque::{self, Place};
 use moodix_machine::affectation::Peripheriques;
 use moodix_machine::processus;
 use moodix_models::reglages as reglages_llm;
+use moodix_models::visual_cpp::VisualCpp;
 
 use super::carte::{self, LireCarte, LireMemoire};
 use super::choix;
@@ -31,7 +32,9 @@ pub struct Lancement {
     /// Le modèle de chat : trop gros pour la carte, il s'ouvre avec une partie sur le processeur. La dictée et la
     /// voix, elles, comptent sur le refus de la carte pour passer au processeur.
     pub chat: bool,
-    /// Ce que l'utilisateur a réglé pour ce modèle : la mémoire de la conversation, les mots devinés.
+    /// Son contexte en 16 bits : ce qu'il donne en 8 n'a pas été mesuré (la voix).
+    pub seize: bool,
+    /// Ce que l'utilisateur a réglé pour ce modèle : les mots devinés.
     pub options: reglages_llm::Options,
 }
 
@@ -47,6 +50,7 @@ impl Lancement {
             threads_batch: None,
             cache_des_prompts: true,
             chat: true,
+            seize: false,
             options: config.options.du_lancement(),
         }
     }
@@ -104,6 +108,8 @@ pub struct Options {
     /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur. Un fichier DFLASH,
     /// lui, est essayé.
     pub mtp_essaye: bool,
+    /// Ce que llama.cpp demande à Windows, posé s'il manque avant de lancer un modèle.
+    pub visual_cpp: VisualCpp,
 }
 
 impl Options {
@@ -127,6 +133,7 @@ impl Options {
             reprise: None,
             places_vides: None,
             mtp_essaye: false,
+            visual_cpp: VisualCpp::du_systeme(),
         }
     }
 }

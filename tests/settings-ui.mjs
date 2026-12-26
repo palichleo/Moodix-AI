@@ -1845,12 +1845,12 @@ test('(22/12) une bobine supprimée attend dans la Corbeille, avec les conversat
   const demandes = route => ui.calls.filter(call => call.route === route).map(call => call.body);
   list.children[0].children[1].onclick();
   for (let turn = 0; turn < 5; turn++) await tick();
-  assert.deepEqual(demandes('montages/restore'), [{ project: 'phare', id: 'b1' }]);
+  assert.deepEqual(demandes('montages/restore'), [{ id: 'b1' }]);
   const derniere = list.children.at(-1);
   derniere.remove = () => {};
   derniere.children[2].onclick();
   for (let turn = 0; turn < 5; turn++) await tick();
-  assert.deepEqual(demandes('montages/erase'), [{ project: 'phare', id: 'b2', confirm: true }]);
+  assert.deepEqual(demandes('montages/erase'), [{ id: 'b2', confirm: true }]);
   assert.deepEqual(lignes().map(([nom]) => nom), ['Un phare', 'Prise 65']);
 });
 

@@ -39,6 +39,25 @@ fn ce_qui_reste_vrai_reste_la_reponse_et_ses_copies_partent() {
     }
 }
 
+/// Ce que la réponse partie avait lancé elle-même : sa fin n'a plus rien à dire. Un programme d'avant, au même mot près, reste.
+#[test]
+fn la_fin_de_ce_que_la_reponse_partie_avait_lance_part_avec_elle() {
+    const FINI: &str = "<moodix_program>\nAdded by Moodix, not written by the user.\nProgram 1 (`npm test`) ended by itself.\n</moodix_program>";
+    let avec = |lance: &str| {
+        let outil = json!({"role": "tool", "tool_call_id": "a", "content": lance});
+        let mut messages = vec![vous("Un ?"), outil];
+        messages.extend([FINI, LECTURE, RAPPORT].map(interne));
+        coupee(&messages, false, &Value::Null).unwrap().0
+    };
+    assert_eq!(
+        avec("Program 17 is running in the background."),
+        [FINI, LECTURE, RAPPORT]
+    );
+    assert_eq!(avec("Program 1 is running in the background."), [LECTURE, RAPPORT]);
+    assert_eq!(avec("Reading 1 has started: 3 files."), [FINI, RAPPORT]);
+    assert_eq!(avec("<task id=\"x\" state=\"running\">"), [FINI, LECTURE]);
+}
+
 #[test]
 fn un_autre_message_que_celui_de_la_page_ne_fait_rien_partir() {
     let messages = [vous("Un ?"), moodix("Un."), vous("Deux ?"), moodix("Deux.")];

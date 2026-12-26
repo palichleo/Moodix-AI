@@ -28,6 +28,7 @@ export function barreDeLEcran(studio) {
       media: mediaOf(record),
       take: Number.isInteger(take) ? take : null,
       id: record.id,
+      projet: montage.projetDe(record),
       // (0.6.811) An image whose thumbnail is not kept yet: the image itself (the screen shows it, already read).
       thumb: output.thumbUrl || output.previewUrl || (mediaOf(record) === 'image' ? output.originalUrl : '') || '',
     };

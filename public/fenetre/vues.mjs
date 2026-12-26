@@ -98,37 +98,18 @@ export function vues(moodix) {
     moodix.studioUI.lookAtBobine();
     showStudio();
   }
-  /**
-   * La page dans le projet `project`, par une nouvelle conversation si elle est dans un autre. Faux quand le Studio travaille dans
-   * un autre projet (dit, avec ce qu'il faut faire : `suite`), ou quand elle n'a pas pu y aller.
-   */
-  async function allerAuProjet(project, suite) {
-    const held = moodix.studioUI.heldProject();
-    if (held && held !== project) return void notice('Une création est en cours dans un autre projet : ' + suite);
-    if ((state.projectId || 'inbox') !== project) await newConversation(project);
-    return (state.projectId || 'inbox') === project;
-  }
-  /**
-   * (0.6.154) A bobine of the Archives opened again in the Bobine (the Studio since 0.6.600), in its project: a new
-   * conversation there first when the page is in another one, as the fil does when another project is chosen.
-   */
-  async function openBobine(project, id) {
+  /** (0.6.154) A bobine of the Archives opened again in the Bobine (the Studio since 0.6.600); the page stays in its project. */
+  function openBobine(id) {
     if (occupee()) return;
-    // (0.6.160) A work holds the Studio in another project (0.6.81), and the Bobine with it: this bobine
-    // was asked there, and « Bobine illisible : Cette bobine n’existe plus. » was said of one that exists.
-    if (!(await allerAuProjet(project, 'cette bobine s’ouvrira après elle, d’un nouveau clic.'))) return;
     moodix.studioUI.bobine().wanted(id);
     showBobine();
   }
   /**
-   * (0.6.623) « Mettre dans une bobine », in the bar of the choice of the Archives: the takes chosen (of one project) at
-   * the end of the bobine of the Studio in their project, the Studio shown on it; a new conversation there first when the
-   * page is in another project, as a bobine of the Archives opens (openBobine).
+   * (0.6.623) « Mettre dans une bobine », in the bar of the choice of the Archives: the takes chosen, of any project, at the
+   * end of the bobine of the Studio, the Studio shown on it.
    */
-  async function bobineFromArchives(records) {
-    const project = records[0]?.projectId || 'inbox';
+  function bobineFromArchives(records) {
     if (!records.length || occupee()) return;
-    if (!(await allerAuProjet(project, 'attendez sa fin.'))) return;
     moodix.studioUI.bobine().bring(records);
     showBobine();
   }

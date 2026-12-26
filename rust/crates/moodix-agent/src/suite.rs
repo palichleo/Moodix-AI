@@ -178,7 +178,14 @@ pub fn nouvelle_video(
     let cadence = fini(champ(parametres, "fps"));
     let chronometre = vaut(champ(champ(Some(workflow), "parameters"), "frames"), "policy", "model");
     let garde = chronometre && !longueur_dite && images_par.zip(cadence).is_some_and(|(n, f)| n > 0.0 && f > 0.0);
-    let mut arguments = Map::new();
+    // Ce que l'appel disait d'autre que ses images (sa graine, ses LoRA) vaut pour la nouvelle vidéo.
+    let mut arguments: Map<String, Value> = demande
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(cle, _)| cle.as_str() != "source" && champ(Some(pris), cle).is_none())
+        .map(|(cle, valeur)| (cle.clone(), valeur.clone()))
+        .collect();
     arguments.insert("prompt".into(), json!(prompt));
     let duree = match (garde, images_par.zip(cadence)) {
         (true, Some((n, f))) => crate::json::nombre(moodix_store::js::au_centieme(n / f)),
@@ -188,9 +195,6 @@ pub fn nouvelle_video(
         },
     };
     arguments.insert("duration".into(), duree);
-    if let Some(intention) = texte(Some(demande), "intention") {
-        arguments.insert("intention".into(), json!(intention));
-    }
     arguments.insert(
         "workflow".into(),
         champ(Some(workflow), "id").cloned().unwrap_or(Value::Null),

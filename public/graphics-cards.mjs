@@ -41,11 +41,11 @@ export const REASONS = Object.freeze({
   generationCpu: 'Les modèles d’image et de vidéo ont besoin d’une carte graphique.',
   generationCard: 'Le moteur de génération ne prend pas cette carte en charge : il lui faut une RTX 20 ou plus récente.',
   missing: 'Cette carte n’est plus détectée. En attendant, Moodix fait comme en Automatique.',
-  cloud: 'Moodix AI passe par un LLM cloud : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
+  cloud: 'Moodix AI passe par un modèle en ligne : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
   address:
     'Moodix AI passe par un serveur à une adresse, qui choisit lui-même où il tourne. Votre choix est gardé pour le retour à un LLM local.',
   generationCloud:
-    'Vos créations passent par défaut par des modèles cloud, qui ne prennent aucune carte : aucune ne leur est réservée. Ce réglage vaut pour un modèle de cet ordinateur choisi pour une création.',
+    'Vos créations passent par défaut par des modèles en ligne, qui ne prennent aucune carte : aucune ne leur est réservée. Ce réglage vaut pour un modèle de cet ordinateur choisi pour une création.',
 });
 
 /**

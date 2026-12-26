@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { demarrage } from '../public/page/demarrage.mjs';
-import { modelesLocaux } from '../public/parametres/llm/modele.mjs';
+import { memoryOf, modelesLocaux } from '../public/parametres/llm/modele.mjs';
 import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
@@ -51,4 +51,24 @@ test('les Paramètres ouverts entre-temps la lisent eux-mêmes', async t => {
   page.etat.settingsSession = 1;
   await page.repos();
   assert.deepEqual([page.lues, page.mises], [[], []]);
+});
+
+test('la page d’un LLM : le bloc « Contexte », trouvé aussi par « mémoire », sans réglage de ses bits', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    page = html.slice(html.indexOf('data-settings-page="llm"'), html.indexOf('data-settings-page="ajout"')),
+    blocs = [...page.matchAll(/data-settings-section="([^"]*)"/g)].map(([, nom]) => nom);
+  assert.ok(blocs.includes('Contexte') && !blocs.includes('Mémoire'), blocs.join());
+  const bloc = page.slice(page.indexOf('data-settings-section="Contexte"')).split('</section>')[0];
+  assert.match(bloc, /<h3>Contexte<\/h3>/);
+  assert.match(bloc, /data-settings-keywords="[^"]*mémoire/);
+  assert.match(bloc, />Contexte total<[^]*>Sortie maximale</);
+  assert.doesNotMatch(page, /Mémoire de la conversation|llm-kv/);
+  assert.match(html, /data-settings-section="Mémoire"><h3>Mémoire</, 'le bloc des souvenirs garde son nom');
+  // Gardé par une version d'avant : ni montré, ni renvoyé.
+  assert.deepEqual(memoryOf({ contextSize: 8192, gpuLayers: 999, kvCache: 'f16', mtp: 'never' }), {
+    contextSize: 8192,
+    maxOutputTokens: null,
+    gpuLayers: 999,
+    mtp: 'never',
+  });
 });

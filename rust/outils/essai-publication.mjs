@@ -3,8 +3,9 @@
 //   node rust/outils/essai-publication.mjs <dossier de installer-moodix.exe, moodix-lanceur.exe, moodix-publier.exe et moodix.exe>
 //
 // La clé, deux versions fabriquées, « publiées » par un petit serveur de cet ordinateur, signées par publier.mjs sur la
-// branche `canal` d'un dépôt d'essai ; une copie installée, ouverte, voit la nouvelle, la télécharge (coupée une fois), la
-// pose, redémarre seule, garde ses données. Puis une version qui ne démarre pas : celle d'avant revient.
+// branche `canal` d'un dépôt d'essai (`main` avance jusqu'à la balise de la version) ;
+// une copie installée, ouverte, voit la nouvelle, la télécharge (coupée une fois), la pose, redémarre seule, garde ses
+// données. Puis une version qui ne démarre pas : celle d'avant revient.
 // La « nouvelle » version est le même programme, son numéro réécrit sur place.
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -147,12 +148,20 @@ try {
   const travail = join(bac, 'travail');
   commande('git', ['init', '--quiet', travail]);
   for (const [nom, valeur] of [['user.name', 'essai'], ['user.email', 'essai@exemple.invalid']]) commande('git', ['config', nom, valeur], { cwd: travail });
+  // `main` un enregistrement derrière la balise de la nouvelle version.
+  const git = (...args) => commande('git', args, { cwd: travail }).trim();
+  git('commit', '--quiet', '--allow-empty', '-m', 'avant');
+  git('push', '--quiet', origine, 'HEAD:refs/heads/main');
+  git('commit', '--quiet', '--allow-empty', '-m', 'la version');
+  git('tag', `v${VERS}`);
+  git('push', '--quiet', origine, `v${VERS}`);
   writeFileSync(join(travail, 'en-cours.txt'), 'x');
   commande('git', ['add', 'en-cours.txt'], { cwd: travail });
   const signer = version => publier('signer', version, '--adresse', adresse, '--distant', origine, '--depot', travail);
   await signer(VERS);
   assert.equal(commande('git', ['status', '--porcelain'], { cwd: travail }).trim(), 'A  en-cours.txt', 'les fichiers de travail ne bougent pas');
-  assert.deepEqual(commande('git', ['--git-dir', origine, 'branch', '--format=%(refname:short)']).trim(), 'canal');
+  assert.deepEqual(commande('git', ['--git-dir', origine, 'branch', '--format=%(refname:short)']).trim().split('\n'), ['canal', 'main']);
+  assert.equal(commande('git', ['--git-dir', origine, 'rev-parse', 'main']).trim(), git('rev-parse', `v${VERS}`), 'main suit la version signée');
   await assert.rejects(signer(VERS), 'la même version ne se signe pas deux fois');
   dit('publiée et signée');
 

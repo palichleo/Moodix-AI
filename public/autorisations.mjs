@@ -30,7 +30,7 @@ export const NIVEAUX_CREATION = Object.freeze([
   { id: 'tout-autoriser', nom: 'Tout autoriser', aide: 'Il lance ses créations sans attendre', signe: 'non-vu' },
 ]);
 /** Pourquoi un compte qui crée n'a pas de menu. */
-export const TOUJOURS = 'Une création cloud vous demande toujours, avec son prix.';
+export const TOUJOURS = 'Une création en ligne vous demande toujours, avec son prix.';
 
 /** Le niveau d'un fournisseur jamais réglé. */
 export const niveauParDefaut = proche => (proche ? 'workspace' : 'toujours-demander');

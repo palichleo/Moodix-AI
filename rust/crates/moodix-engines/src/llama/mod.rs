@@ -186,6 +186,10 @@ struct Contexte {
     directe: bool,
     /// Ses couches (`block_count` de l'en-tête), quand il les dit.
     blocs: Option<u32>,
+    /// Son moteur refuse ce modèle avec un contexte en 8 bits : il s'ouvre en 16.
+    seize: bool,
+    /// Son moteur sait tenir plusieurs places.
+    plusieurs_places: bool,
     /// Ce que son moteur a compté.
     comptes: Comptes,
     /// De quoi deviner les mots suivants, que son moteur sait faire ; rien : toujours lancé sans.

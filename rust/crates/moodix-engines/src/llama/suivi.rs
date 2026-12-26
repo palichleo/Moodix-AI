@@ -23,6 +23,7 @@ const RELANCES_PORT: u32 = 2;
 /// Les ouvertures arrêtées avant leur fin parce que la place est partie (veille.rs) ; la suivante va au bout.
 const ARRETS_AVANT_LA_FIN: u32 = 2;
 const DIT_MEMOIRE: &str = "Mémoire insuffisante : nouvel essai avec une plus grande part du modèle sur le processeur.";
+const DIT_SEIZE: &str = "Ce moteur n’ouvre pas ce modèle avec un contexte en 8 bits : il s’ouvre en 16 bits.";
 const DIT_CARTE: &str = "Erreur de la carte graphique : un seul nouvel essai, avec une plus grande marge.";
 const DIT_PLACE: &str = "Un autre programme a pris la place pendant l’ouverture : nouvel essai avec celle qui reste, \
                          sans attendre l’échec.";
@@ -49,7 +50,7 @@ impl Moteur {
             for lecteur in lance.lecteurs.drain(..) {
                 let _ = tokio::time::timeout(Duration::from_secs(1), lecteur).await;
             }
-            let (manque, port_pris, chargeait, sur_la_carte, refuse, a_l_etroit, erreur_de_carte, lecture) = {
+            let (manque, port_pris, chargeait, sur_la_carte, refuse, sans_8_bits, a_l_etroit, erreur_de_carte, lecture) = {
                 let mut interieur = self.verrou();
                 if !interieur.est_le_sien(lance.id) {
                     break;
@@ -69,16 +70,28 @@ impl Moteur {
                     interieur.etat == EtatModele::Loading && !contexte.arret.est_annulee(),
                     interieur.pose.as_ref().is_some_and(|pose| pose.couches_gpu > 0),
                     dites > 0 && profils::cause_dite(&recentes).is_some(),
+                    !contexte.seize && dites > 0 && profils::refuse_les_8_bits(&recentes),
                     a_l_etroit,
                     profils::erreur_de_la_carte(&recentes).filter(|_| dites > 0),
                     interieur.lecture.take(),
                 )
             };
+            // Son moteur refuse un contexte en 8 bits pour ce modèle : c'est retenu, et il s'ouvre en 16.
+            if sans_8_bits && chargeait {
+                self.ecrire(DIT_SEIZE);
+                self.options
+                    .sondes
+                    .retenir_le_refus(Path::new(&contexte.lancement.moteur), Path::new(&contexte.modele));
+                contexte.seize = true;
+                // Arrêté pendant ce compte, il ne se relance pas : `lancer` le voit.
+                contexte.comptes = self.faire_compter(&contexte).await.unwrap_or_default();
+            }
             // Il s'est arrêté en lisant son fichier directement du disque : refait aussitôt par le cache, au même endroit. Ce qui
             // l'arrête encore suit son chemin de toujours.
-            let directe = lecture.filter(|(_, facon)| *facon != Facon::Cache && !a_l_etroit && !port_pris);
-            // Arrêté ici même : ni le modèle ni le moteur n'y sont pour rien.
-            if (a_l_etroit || directe.is_some()) && chargeait {
+            let directe =
+                lecture.filter(|(_, facon)| *facon != Facon::Cache && !a_l_etroit && !sans_8_bits && !port_pris);
+            // Rouvert au même endroit : la place n'y est pour rien, ou c'est Moodix qui l'a arrêté.
+            if (a_l_etroit || sans_8_bits || directe.is_some()) && chargeait {
                 if a_l_etroit {
                     arretes += 1;
                     self.ecrire(DIT_PLACE);

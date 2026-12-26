@@ -996,6 +996,20 @@ test('une conversation supprimée après sa question laisse le clavier à sa voi
   assert.equal(tenue(), 'Titre a', 'sinon la dernière');
 });
 
+test('une ligne de la Corbeille dit les souvenirs que « Supprimer définitivement » emporte, seulement quand il y en a', async t => {
+  const { $ } = poserPage(t);
+  const jetee = (id, plus) => ({ id, title: id, reason: 'user', deletedAt: '2026-12-25T10:00:00.000Z', ...plus });
+  const { refreshTrash } = corbeille({
+    $,
+    state: {},
+    node: (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text }),
+    api: async () => Response.json({ conversations: [jetee('a', { memories: 0 }), jetee('b', { memories: 1 }), jetee('c', { memories: 3 })] }),
+  });
+  await refreshTrash();
+  const fins = $('history-trash-list').children.map(ligne => ligne.querySelector('.history-trash-why').textContent.split(' · ').slice(2));
+  assert.deepEqual(fins, [[], ['avec 1 souvenir'], ['avec 3 souvenirs']]);
+});
+
 test('dans la Corbeille, au clavier, restaurer ou effacer garde le clavier : la ligne qui prend la place, sinon « Application »', async t => {
   const { $ } = poserPage(t);
   const page = document.createElement('div'),

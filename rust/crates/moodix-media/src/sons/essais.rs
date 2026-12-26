@@ -4,16 +4,14 @@ use super::*;
 use crate::essais_communs::{ffmpeg_d_essai, lavfi};
 
 #[test]
-fn un_nom_un_projet_un_fichier_verifies() {
+fn un_nom_un_fichier_verifies() {
     assert_eq!(nom_du_son(" pluie d’été.MP3 ").unwrap(), "pluie d’été.MP3");
     assert_eq!(nom_du_son("film.mkv").unwrap(), "film.mkv");
     assert_eq!(nom_du_son("../x.wav").unwrap_err().code, Code::NomFichierInvalide);
     assert_eq!(nom_du_son("").unwrap_err().code, Code::NomFichierInvalide);
     assert_eq!(nom_du_son("notes.txt").unwrap_err().code, Code::SonFormat);
-    assert!(projet("inbox").is_ok());
-    assert!(projet("129dd11b-90e5-48d3-9407-990310f8b175").is_ok());
-    assert!(projet("../autre").is_err());
-    assert!(projet("129DD11B-90E5-48D3-9407-990310F8B175").is_err());
+    assert!(!fichier_son("129DD11B-90E5-48D3-9407-990310F8B175.wav"));
+    assert!(!fichier_son("../129dd11b-90e5-48d3-9407-990310f8b175.wav"));
     assert!(fichier_son("129dd11b-90e5-48d3-9407-990310f8b175.wav"));
     assert!(!fichier_son("129dd11b-90e5-48d3-9407-990310f8b175.json"));
     assert!(!fichier_son("son.wav"));
@@ -49,7 +47,7 @@ async fn un_fichier_envoye_est_ecrit_a_cote_des_bobines_avec_sa_carte() {
     )
     .await;
     let carte = sons
-        .ajouter(&ffmpeg, "inbox", "Pluie été.mkv", &envoye, &travail, &annulation)
+        .ajouter(&ffmpeg, "Pluie été.mkv", &envoye, &travail, &annulation)
         .await
         .unwrap();
     assert!(!envoye.exists(), "ce qui a été envoyé part");
@@ -59,12 +57,12 @@ async fn un_fichier_envoye_est_ecrit_a_cote_des_bobines_avec_sa_carte() {
     );
     assert!((carte.seconds - 1.5).abs() < 0.01, "{}", carte.seconds);
     assert_eq!(Onde::depuis(&carte.wave).unwrap().levels.len(), 18);
-    let chemin = sons.chemin("inbox", &carte.file).unwrap();
+    let chemin = sons.chemin(&carte.file).unwrap();
     let lu = sonde::sonder(&ffmpeg, &chemin, &annulation).await.unwrap();
     assert!(lu.video.is_none());
     assert_eq!(lu.son.unwrap().frequence, 48_000);
-    assert_eq!(sons.carte("inbox", &carte.file).unwrap(), carte);
-    let liste = sons.liste("inbox").unwrap();
+    assert_eq!(sons.carte(&carte.file).unwrap(), carte);
+    let liste = sons.liste().unwrap();
     assert_eq!(liste.len(), 1);
     assert_eq!(liste[0].file, carte.file);
     assert_eq!(fs::read_dir(&travail).unwrap().count(), 0, "rien laissé");
@@ -77,7 +75,7 @@ async fn un_fichier_envoye_est_ecrit_a_cote_des_bobines_avec_sa_carte() {
     )
     .await;
     let carte = sons
-        .ajouter(&ffmpeg, "inbox", "mono.wav", &mono, &travail, &annulation)
+        .ajouter(&ffmpeg, "mono.wav", &mono, &travail, &annulation)
         .await
         .unwrap();
     assert_eq!((carte.rate, carte.channels), (22_050, 1));
@@ -114,24 +112,19 @@ async fn un_fichier_refuse_est_dit_et_rien_ne_reste() {
         (texte, "Ce fichier ne se lit pas : ce n’est ni un son ni une vidéo."),
     ] {
         let refus = sons
-            .ajouter(&ffmpeg, "inbox", "x.mp3", &fichier, &travail, &annulation)
+            .ajouter(&ffmpeg, "x.mp3", &fichier, &travail, &annulation)
             .await
             .unwrap_err();
         assert_eq!(refus.texte(), dit);
         assert!(!fichier.exists());
     }
-    assert!(sons.liste("inbox").unwrap().is_empty());
+    assert!(sons.liste().unwrap().is_empty());
     assert_eq!(fs::read_dir(&travail).unwrap().count(), 0);
     assert_eq!(
-        sons.carte("inbox", "129dd11b-90e5-48d3-9407-990310f8b175.wav")
-            .unwrap_err()
-            .code,
+        sons.carte("129dd11b-90e5-48d3-9407-990310f8b175.wav").unwrap_err().code,
         Code::SonImporteAbsent
     );
-    assert_eq!(
-        sons.chemin("inbox", "../x.wav").unwrap_err().code,
-        Code::SonImporteInvalide
-    );
+    assert_eq!(sons.chemin("../x.wav").unwrap_err().code, Code::SonImporteInvalide);
 }
 
 fn vieillir(chemin: &Path, jours: u64) {
@@ -144,11 +137,11 @@ fn vieillir(chemin: &Path, jours: u64) {
         .unwrap();
 }
 
-#[tokio::test]
-async fn un_son_qu_aucune_bobine_ne_nomme_part_une_semaine_apres() {
+#[test]
+fn un_son_qu_aucune_bobine_ne_nomme_part_une_semaine_apres() {
     let dossier = tempfile::tempdir().unwrap();
     let sons = Sons::new(dossier.path());
-    let ici = dossier.path().join("montages").join("inbox").join("sons");
+    let ici = dossier.path().join("montages").join("sons");
     fs::create_dir_all(&ici).unwrap();
     let ids = [
         "11111111-1111-4111-8111-111111111111",
@@ -166,29 +159,18 @@ async fn un_son_qu_aucune_bobine_ne_nomme_part_une_semaine_apres() {
     vieillir(&ici.join(format!("{}.json", ids[2])), 3);
     vieillir(&ici.join("x.json.abc.tmp"), 2);
     let nomme: BTreeSet<String> = [format!("{}.wav", ids[0])].into();
-    let partis = sons
-        .balayer(
-            |_| {
-                let nomme = nomme.clone();
-                async move { Some(nomme) }
-            },
-            SystemTime::now(),
-        )
-        .await;
-    assert_eq!(partis, [("inbox".to_owned(), format!("{}.wav", ids[1]))]);
+    let partis = sons.balayer(&nomme, SystemTime::now());
+    assert_eq!(partis, [format!("{}.wav", ids[1])]);
     assert!(ici.join(format!("{}.wav", ids[0])).exists());
     assert!(!ici.join(format!("{}.json", ids[1])).exists());
     assert!(ici.join(format!("{}.wav", ids[2])).exists());
     assert!(!ici.join("x.json.abc.tmp").exists());
-    // Une bobine illisible : rien ne part du projet.
     vieillir(&ici.join(format!("{}.json", ids[2])), 9);
-    assert!(sons.balayer(|_| async { None }, SystemTime::now()).await.is_empty());
     // Gardé de nouveau par une bobine : une semaine de plus.
-    sons.toucher("inbox", [format!("{}.wav", ids[2]).as_str()]);
+    sons.toucher([format!("{}.wav", ids[2]).as_str()]);
     assert!(
-        sons.balayer(|_| async { Some(BTreeSet::new()) }, SystemTime::now())
-            .await
+        sons.balayer(&BTreeSet::new(), SystemTime::now())
             .iter()
-            .all(|(_, fichier)| !fichier.starts_with("3333"))
+            .all(|fichier| !fichier.starts_with("3333"))
     );
 }

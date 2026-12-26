@@ -98,6 +98,8 @@ struct FauxModele {
     programmes: Mutex<Option<moodix_outils::programmes::Programmes>>,
     /// Le modèle est rappelé quand l'un d'eux finit (`Modeles::repond_a_la_fin_d_un_programme`).
     rappele: std::sync::atomic::AtomicBool,
+    /// L'ouvrir ferait demander Visual C++ à Windows (`Modeles::ouvrir_demanderait_windows`).
+    sans_visual_cpp: std::sync::atomic::AtomicBool,
     /// Sa mémoire est pleine jusqu'à ce que ceci soit ouvert (`Modeles::accueillir`), et les sous-agents qui l'ont rendue.
     plein: Mutex<Option<Annulation>>,
     congedies: Mutex<Vec<String>>,
@@ -304,6 +306,10 @@ impl Modeles for ModelesAgent {
 
     fn creation_tient_le_chat(&self) -> bool {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn ouvrir_demanderait_windows(&self) -> bool {
+        self.modele.sans_visual_cpp.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn repond_a_la_fin_d_un_programme(&self) -> bool {

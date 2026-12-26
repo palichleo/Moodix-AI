@@ -25,7 +25,7 @@ pub enum Genre {
     Prise,
     /// La file des créations : ce que `GET /api/file` répond, à chaque changement.
     Creations,
-    /// Une bobine écrite, par la page ou par le serveur : son projet, son identifiant, sa révision.
+    /// Une bobine écrite, par la page ou par le serveur : son identifiant, sa révision.
     Bobine,
     /// La conversion d'un modèle : où elle en est.
     Conversion,

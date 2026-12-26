@@ -4,9 +4,9 @@
 //! un projet supprimé envoie tout ce qui est à lui dans « Sans projet ».
 //!
 //! Chaque effacement est une transaction : la ligne, les prises, leurs numéros gardés seuls, leurs vignettes, et
-//! leurs fichiers mis dans la file des effacements ; puis la file est vidée hors de la transaction.
+//! leurs fichiers mis dans la file des effacements ; puis la file est vidée hors de la transaction (`effacement::finir`,
+//! `vider`).
 
-use std::borrow::Cow;
 use std::path::Path;
 
 use moodix_core::{Code, Probleme};
@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
-use crate::{Sql, conversations, journal, projets, souvenirs, vignettes};
+use crate::{Sql, conversations, journal, projets, souvenirs, tours, vignettes};
 
 /// Ce qui part avec des prises effacées pour de bon et vit dans un autre domaine : les références tirées de leurs
 /// images (« Première image · PRISE 12 »), dont l'origine commence par ces préfixes (`references::retirer_par_origines`,
@@ -77,8 +77,17 @@ pub struct Pourquoi<'a> {
     pub onglet: &'a str,
 }
 
-/// Une conversation de la corbeille effacée pour de bon, avec tout ce qui est à elle. Rien si elle n'y était plus ;
-/// sinon les origines des références à retirer avec ses prises (`origines`).
+/// Ce qu'un effacement laisse à faire hors de la base.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Suites {
+    /// Les origines des références à retirer avec ses prises (`origines`).
+    pub origines: Vec<String>,
+    /// Les conversations effacées, et celles qui en citaient une et ne la citent plus.
+    pub effacees: Vec<String>,
+    pub touchees: Vec<String>,
+}
+
+/// Une conversation de la corbeille effacée pour de bon, avec tout ce qui est à elle. Rien si elle n'y était plus.
 pub fn effacer_conversation(
     connexion: &mut Connection,
     session: &Session,
@@ -86,7 +95,7 @@ pub fn effacer_conversation(
     id: &str,
     pourquoi: &Pourquoi<'_>,
     occupe: bool,
-) -> Result<Option<Vec<String>>, Probleme> {
+) -> Result<Option<Suites>, Probleme> {
     let transaction = connexion.transaction().sql()?;
     let effacee = conversations::effacer(&transaction, id, pourquoi.raison, pourquoi.evenement, pourquoi.onglet)?;
     let Some(effacee) = effacee else {
@@ -102,12 +111,12 @@ pub fn effacer_conversation(
     )?;
     transaction.commit().sql()?;
     session.oublier_conversation(id);
-    for une in effacee.sous_agents.iter().map(String::as_str).chain([id]) {
-        conversations::effacer_dossier(dossiers.historique, une);
-    }
-    crate::base::vider_le_journal(connexion);
     vider(connexion, session, dossiers, occupe);
-    Ok(Some(origines(id, &parties)))
+    Ok(Some(Suites {
+        origines: origines(id, &parties),
+        effacees: vec![id.to_owned()],
+        touchees: effacee.touchees,
+    }))
 }
 
 /// Une prise de la corbeille des prises effacée pour de bon, avec son fichier. Rien si elle n'y était plus ;
@@ -130,43 +139,43 @@ pub fn effacer_prise(
     effacement::retenir(&transaction, &fichiers(&parties))?;
     autour(&transaction, dossiers, &conversation, &parties)?;
     transaction.commit().sql()?;
-    crate::base::vider_le_journal(connexion);
     vider(connexion, session, dossiers, occupe);
     Ok(Some(origines(&conversation, &parties)))
 }
 
 /// La file des effacements vidée de ce qui peut partir ; une erreur va au journal, jamais en travers.
 pub fn vider(connexion: &Connection, session: &Session, dossiers: &Dossiers<'_>, occupe: bool) -> Bilan {
-    match effacement::vider(connexion, session, &dossiers.lieux(), occupe) {
-        Ok(bilan) => bilan,
-        Err(erreur) => {
-            tracing::warn!("effacement des fichiers : {erreur}");
-            Bilan::default()
-        }
-    }
+    let bilan = effacement::vider(connexion, session, &dossiers.lieux(), occupe).unwrap_or_else(|erreur| {
+        tracing::warn!("effacement des fichiers : {erreur}");
+        Bilan::default()
+    });
+    effacement::finir(connexion);
+    bilan
 }
 
-/// Ce qui a attendu 30 jours dans les corbeilles (conversations et prises) effacé pour de bon ; puis ce que
-/// Windows tenait au passage d'avant. Combien, et les origines des références à retirer avec.
+/// Ce qui a attendu 30 jours dans les corbeilles (conversations et prises) effacé pour de bon, les copies de la base aussi
+/// vieilles aussi ; puis ce que Windows tenait au passage d'avant. Combien, et ce qui en reste à faire.
 pub fn purger(
     connexion: &mut Connection,
     session: &Session,
     dossiers: &Dossiers<'_>,
     maintenant_ms: i64,
     occupe: bool,
-) -> Result<(usize, Vec<String>), Probleme> {
+) -> Result<(usize, Suites), Probleme> {
     let mut purgees = 0;
-    let mut a_retirer = Vec::new();
+    let mut suites = Suites::default();
     for id in conversations::expirees(connexion, maintenant_ms)? {
         let pourquoi = Pourquoi {
-            raison: "trente-jours",
+            raison: conversations::EXPIREE,
             evenement: "purgée",
             onglet: "",
         };
         match effacer_conversation(connexion, session, dossiers, &id, &pourquoi, occupe) {
-            Ok(Some(origines)) => {
+            Ok(Some(siennes)) => {
                 purgees += 1;
-                a_retirer.extend(origines);
+                suites.origines.extend(siennes.origines);
+                suites.effacees.extend(siennes.effacees);
+                suites.touchees.extend(siennes.touchees);
             }
             Ok(None) => {}
             Err(erreur) => tracing::warn!("purge d'une conversation : {erreur}"),
@@ -185,18 +194,17 @@ pub fn purger(
             ) {
                 Ok(Some(origines)) => {
                     purgees += 1;
-                    a_retirer.extend(origines);
+                    suites.origines.extend(origines);
                 }
                 Ok(None) => {}
                 Err(erreur) => tracing::warn!("purge d'une prise : {erreur}"),
             }
         }
     }
-    if souvenirs::gestes::purger(connexion, maintenant_ms)? > 0 {
-        crate::base::vider_le_journal(connexion);
-    }
+    souvenirs::gestes::purger(connexion, maintenant_ms)?;
+    effacement::effacer_les_vieilles(connexion, maintenant_ms);
     vider(connexion, session, dossiers, occupe);
-    Ok((purgees, a_retirer))
+    Ok((purgees, suites))
 }
 
 /// Un projet supprimé : ses conversations vont dans « Sans projet », leurs prises y prennent les numéros qui
@@ -230,7 +238,9 @@ pub fn supprimer_projet(
     }
     souvenirs::suivre::projet_supprime(&transaction, id)?;
     projets::retirer(&transaction, id)?;
+    effacement::pour_de_bon(&transaction)?;
     transaction.commit().sql()?;
+    effacement::finir(connexion);
     Ok(deplacees)
 }
 
@@ -263,8 +273,8 @@ fn rendre_dans(connexion: &Connection, session: &Session, id: Option<&Value>, on
 }
 
 /// Une conversation enregistrée par une page (`conversations::enregistrer`). À la corbeille depuis une autre fenêtre, elle
-/// en sort d'abord, comme rendue ; la page qui l'a encore est prise telle quelle, sans révision à comparer : ce qu'elle
-/// n'avait pas relu reste dans une version gardée.
+/// en sort d'abord, comme rendue. Une réponse qui s'y fait l'écrit seule, et ce que la page n'avait pas lu ne se retire
+/// pas : périmée, elle relit la conversation, sortie de la corbeille quand même.
 pub fn enregistrer(
     connexion: &mut Connection,
     session: &Session,
@@ -273,15 +283,21 @@ pub fn enregistrer(
     options: &conversations::Options,
 ) -> Result<Value, Probleme> {
     let transaction = connexion.transaction().sql()?;
-    let id = entree.get("id");
-    let mut entree = Cow::Borrowed(entree);
-    if conversations::a_la_corbeille(&transaction, &conversations::verifier_id(id)?)? {
-        rendre_dans(&transaction, session, id, &options.onglet)?;
-        entree.to_mut().remove("revision");
+    let id = conversations::verifier_id(entree.get("id"))?;
+    let rendue = conversations::a_la_corbeille(&transaction, &id)?;
+    if rendue {
+        rendre_dans(&transaction, session, entree.get("id"), &options.onglet)?;
     }
-    let resume = conversations::enregistrer_dans(&transaction, historique, &entree, options)?;
-    transaction.commit().sql()?;
-    Ok(resume)
+    let resume = match tours::ouvert_de(&transaction, &id)? {
+        Some(_) => Err(conversations::perimee()),
+        None => conversations::enregistrer_dans(&transaction, historique, entree, options),
+    };
+    let perimee = matches!(&resume, Err(probleme) if probleme.code == Code::ConversationPerimee);
+    if resume.is_ok() || (rendue && perimee) {
+        transaction.commit().sql()?;
+        effacement::finir(connexion);
+    }
+    resume
 }
 
 /// Une conversation déplacée dans un autre projet : ses prises y prennent les numéros qui suivent (d'abord), sa

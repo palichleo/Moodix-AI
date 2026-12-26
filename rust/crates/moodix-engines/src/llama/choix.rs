@@ -23,7 +23,6 @@ use futures_util::future::BoxFuture;
 use moodix_core::{Code, Probleme};
 use moodix_models::besoin::Mesure;
 use moodix_models::gguf::Defaut;
-use moodix_models::moe::TypeContexte;
 
 use super::environnement::Variables;
 use super::sonde::{Aide, Ouverture};
@@ -37,7 +36,8 @@ pub struct AMesurer<'a> {
     /// Celui que toutes ses places se partagent.
     pub contexte: u32,
     pub places: u16,
-    pub genre: TypeContexte,
+    /// Son contexte en 16 bits : ce moteur refuse les 8 bits pour ce modèle (`Sondes::refuse_les_8_bits`).
+    pub seize: bool,
     pub remplacement: &'a str,
     /// Il a une table lue sur le disque à la demande.
     pub table: bool,
@@ -60,10 +60,7 @@ pub trait Sondes: Send + Sync {
     /// Les couches qu'il mettra sur la carte (-1 : toutes).
     fn couches_sur_la_carte<'a>(
         &'a self,
-        moteur: &'a Path,
-        modele: &'a str,
-        contexte: u32,
-        remplacement: &'a str,
+        demande: &'a AMesurer<'a>,
         variables: &'a Variables,
     ) -> BoxFuture<'a, Option<i64>>;
     /// La mémoire que ce modèle demande à ses cartes, tout entier.
@@ -74,6 +71,12 @@ pub trait Sondes: Send + Sync {
     fn mesure_connue(&self, _demande: &AMesurer<'_>) -> Option<Mesure> {
         None
     }
+    /// Ce moteur a déjà refusé d'ouvrir ce modèle avec un contexte en 8 bits.
+    fn refuse_les_8_bits(&self, _moteur: &Path, _modele: &Path) -> bool {
+        false
+    }
+    /// Il vient de le refuser.
+    fn retenir_le_refus(&self, _moteur: &Path, _modele: &Path) {}
     /// Un vrai lancement a démenti ce qui était su de ce modèle.
     fn oublier(&self, _moteur: &Path, _modele: &Path) {}
 }
@@ -102,19 +105,10 @@ impl Sondes for Systeme {
 
     fn couches_sur_la_carte<'a>(
         &'a self,
-        moteur: &'a Path,
-        modele: &'a str,
-        contexte: u32,
-        remplacement: &'a str,
+        demande: &'a AMesurer<'a>,
         variables: &'a Variables,
     ) -> BoxFuture<'a, Option<i64>> {
-        Box::pin(super::sonde::couches_sur_la_carte(
-            moteur,
-            modele,
-            contexte,
-            remplacement,
-            variables,
-        ))
+        Box::pin(super::sonde::couches_sur_la_carte(demande, variables))
     }
 
     fn mesure<'a>(&'a self, demande: &'a AMesurer<'a>, variables: &'a Variables) -> BoxFuture<'a, Option<Mesure>> {

@@ -12,6 +12,8 @@ import { T, taille } from './textes.mjs';
 function empechement() {
   const l = etat.lieux;
   if (l.refuse) return [T.refuse(l.refuse), T.refuseQuoiFaire];
+  // La phrase dit déjà quoi faire ; sa bulle dit quel dossier.
+  if (l.profond) return [l.tropProfond, l.profond];
   return l.disque?.manque ? [T.manque(l.disque.manque, l.disque.nom), T.manqueQuoiFaire] : null;
 }
 /** Le dossier qui dit le mieux où va Moodix : celui qui contient tout, sinon celui des créations (les plus lourdes). */
@@ -24,6 +26,8 @@ const oublierLAncien = () => {
   aller(etat.ecran);
   envoyer({ type: 'oublier-ancien' });
 };
+/** L'empêchement en une ligne : d'un dossier trop profond, sa bulle est le dossier, à part de la phrase. */
+const seule = non => (etat.lieux.profond ? non[0] : non.join(' '));
 export const avancee = () => (etat.parcours && !etat.parcours.fini ? etat.parcours.pourcent / 100 : null);
 
 export const ECRANS = {
@@ -46,7 +50,7 @@ export const ECRANS = {
           ? explique(T.sansCreation, T.sansCreationBulle(etat.creation.detail))
           : d.gardees && T.toujoursLa,
       gestes: [
-        oui(d.interrompue ? T.reprendre : T.installer, actions.installer, { eteint: non?.join(' ') ?? '', bulle: d.interrompue ? T.reprendreBulle : '' }),
+        oui(d.interrompue ? T.reprendre : T.installer, actions.installer, { eteint: non ? seule(non) : '', bulle: d.interrompue ? T.reprendreBulle : '' }),
       ],
       bas: [
         a && !a.lecture && !a.erreur && ligne(explique(T.reprise(a.conversations, a.prises), T.repriseBulle), doux(T.nePasReprendre, oublierLAncien)),
@@ -61,7 +65,7 @@ export const ECRANS = {
       d = l.disque,
       non = etat.lieux && empechement();
     const dossier = (nom, quoi) => {
-      const refuse = Boolean(l.refuse) && l[quoi] === l.refuse;
+      const refuse = Boolean(l.refuse || l.profond) && [l.refuse, l.profond].includes(l[quoi]);
       return rang({ nom, dessous: chemin(l[quoi] ?? ''), classe: refuse ? 'vise' : '' }, nomme((refuse ? noir : doux)(T.localiser, () => envoyer({ type: 'dossier', quoi })), nom));
     };
     const reglage = (nom, cle, dessous = '', change = () => {}) =>
@@ -98,11 +102,11 @@ export const ECRANS = {
             noeud('i', { style: `width:${(d.manque ? 99 : pris).toFixed(1)}%` }),
             noeud('b', { style: `width:${sienne.toFixed(1)}%` }),
           ),
-        (d || non) && note(non ? (l.refuse ? non[0] : non.join(' ')) : T.place(l.besoin, d.libre, d.nom), Boolean(non)),
+        (d || non) && note(non ? (l.refuse ? non[0] : seule(non)) : T.place(l.besoin, d.libre, d.nom), Boolean(non)),
       ],
       retour: doux(T.retour, () => aller('accueil'), { classe: 'echap' }),
       valider: oui(etat.depart?.interrompue ? T.reprendre : T.installer, actions.installer, {
-        eteint: !etat.lieux ? T.preparation : (non?.join(' ') ?? (a?.lecture ? T.ancienLecture : '')),
+        eteint: !etat.lieux ? T.preparation : ((non && seule(non)) ?? (a?.lecture ? T.ancienLecture : '')),
       }),
     };
   },

@@ -28,7 +28,7 @@ use tokio::io::AsyncWriteExt;
 use crate::Base;
 use crate::Sql;
 use crate::aides::{dossier_simple, fichier_sur, retirer_dossier};
-use crate::{instants, js};
+use crate::{effacement, instants, js};
 
 /// Les formats gardés, et l'extension de leur fichier.
 pub const FORMATS: [(&str, &str); 5] = [
@@ -580,12 +580,16 @@ pub async fn retirer(base: &Base, donnees: &Path, id: &str) -> Result<(), Proble
     let dossier = dossier(donnees).join(&id);
     base.faire(move |connexion| {
         // Déjà partie (« Supprimer » deux fois, ou dans deux onglets) : dite comme toute référence qui n'est plus.
-        let retirees = connexion
+        let transaction = connexion.transaction().sql()?;
+        let retirees = transaction
             .execute("DELETE FROM references_projet WHERE id = ?1", params![id])
             .sql()?;
         if retirees == 0 {
             return Err(Probleme::new(Code::RessourceIntrouvable));
         }
+        effacement::pour_de_bon(&transaction)?;
+        transaction.commit().sql()?;
+        effacement::finir(connexion);
         Ok(())
     })
     .await?;

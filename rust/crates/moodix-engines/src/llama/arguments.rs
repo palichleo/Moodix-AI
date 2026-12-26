@@ -11,6 +11,9 @@ use super::places;
 /// n'est perdu ; sur deux, qui se passent ces bouchées, la lecture perd un tiers.
 const BOUCHEE: &str = "512";
 
+/// Le contexte de tout modèle, sur la carte ou en mémoire vive (`moodix_models::moe` dit pourquoi).
+pub const HUIT_BITS: [&str; 4] = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"];
+
 /// Ce qu'un lancement décide avant d'écrire ses arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entrees<'a> {
@@ -21,6 +24,8 @@ pub struct Entrees<'a> {
     /// Le contexte de chaque réponse, combien il en écrit ensemble, et les couches sur la carte, une fois le placement passé.
     pub contexte: u32,
     pub places: u16,
+    /// Un contexte en 16 bits, sans rien en dire : ce moteur refuse les 8 pour ce modèle, ou c'est la voix.
+    pub seize: bool,
     /// Tout le modèle est sur une seule carte ; ne compte qu'avec plusieurs places.
     pub une_carte: bool,
     pub couches_gpu: i64,
@@ -44,11 +49,16 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
         &entrees.port.to_string(),
         "--api-key",
         entrees.cle,
-        "--ctx-size",
-        &places::total(entrees.contexte, entrees.places).to_string(),
     ]
     .map(String::from)
     .to_vec();
+    if !entrees.seize {
+        args.extend(HUIT_BITS.map(String::from));
+    }
+    args.extend([
+        "--ctx-size".to_string(),
+        places::total(entrees.contexte, entrees.places).to_string(),
+    ]);
     // Une carte que personne n'a pu mesurer : les couches laissées au placement de llama.cpp lui-même.
     if !entrees.placement.ajuste {
         args.extend(["--n-gpu-layers".to_string(), entrees.couches_gpu.to_string()]);
@@ -134,6 +144,7 @@ mod essais {
             cle: "cle",
             contexte: 8192,
             places: 1,
+            seize: false,
             une_carte: true,
             couches_gpu: 999,
             threads: None,
@@ -146,13 +157,22 @@ mod essais {
     }
 
     #[test]
-    fn un_modele_sans_profil_a_les_arguments_d_avant() {
+    fn un_modele_sans_profil_a_les_arguments_d_avant_et_son_contexte_en_8_bits() {
         let vide = Placement::vide();
-        assert_eq!(
-            arguments(&entrees(&vide)).join(" "),
-            "-m C:\\m\\modele.gguf --host 127.0.0.1 --port 4321 --api-key cle --ctx-size 8192 --n-gpu-layers 999 \
-             --parallel 1 --jinja --reasoning-format deepseek --offline"
-        );
+        let mut donnees = entrees(&vide);
+        for (seize, contexte) in [
+            (false, "--cache-type-k q8_0 --cache-type-v q8_0 --ctx-size 8192"),
+            (true, "--ctx-size 8192"),
+        ] {
+            donnees.seize = seize;
+            assert_eq!(
+                arguments(&donnees).join(" "),
+                format!(
+                    "-m C:\\m\\modele.gguf --host 127.0.0.1 --port 4321 --api-key cle {contexte} --n-gpu-layers 999 \
+                     --parallel 1 --jinja --reasoning-format deepseek --offline"
+                )
+            );
+        }
     }
 
     #[test]
@@ -163,7 +183,7 @@ mod essais {
         for (une_carte, bouchee) in [(true, "--batch-size 512 "), (false, "")] {
             donnees.une_carte = une_carte;
             assert_eq!(
-                arguments(&donnees)[8..].join(" "),
+                arguments(&donnees)[12..].join(" "),
                 format!(
                     "--ctx-size 163840 --n-gpu-layers 999 --parallel 3 --kv-unified --kv-unified-per-slot 131072 \
                      --no-cache-idle-slots --cache-ram 12288 {bouchee}--jinja --reasoning-format deepseek --offline"
@@ -185,7 +205,7 @@ mod essais {
         donnees.projecteur = "p.gguf";
         donnees.remplacement = "qwen35.nextn_predict_layers=int:0";
         assert_eq!(
-            arguments(&donnees)[12..].join(" "),
+            arguments(&donnees)[16..].join(" "),
             "--parallel 1 --jinja --reasoning-format deepseek --offline --threads 8 --threads-batch 14 --mmproj p.gguf \
              --no-mmproj-offload --override-kv qwen35.nextn_predict_layers=int:0 --override-tensor x=CPU"
         );

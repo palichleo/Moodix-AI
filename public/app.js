@@ -4,7 +4,7 @@ import { setupReferencePeek, setupReferencePicker } from './reference-picker.mjs
 import { setupUnexpectedErrors } from './unexpected-errors.mjs';
 import { setupLibrary } from './prises/archives.mjs';
 import { setupCitedTakes } from './cited-takes.mjs';
-import { setupProjectNavigation } from './project-navigation.mjs';
+import { projectLabel, setupProjectNavigation } from './project-navigation.mjs';
 import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
@@ -437,11 +437,13 @@ const assetsUI = (moodix.assetsUI = setupAssets({
   // too: it did not count as looked at there. `from`: the page it was opened over; `shown`, while its window shows it.
   onShown: (record, index) => {
     const output = record?.outputs?.[index ?? 0] ?? {},
-      media = ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image';
+      media = ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image',
+      projet = record?.projectId || state.projectId || 'inbox';
     state.corner?.looked({
       media,
       take: Number.isInteger(output.take) ? output.take : null,
       id: record?.id ?? '',
+      projet: projet === (state.projectId || 'inbox') ? '' : projectLabel((state.projects ?? []).find(un => un.id === projet)),
       index: index ?? 0,
       thumb: output.thumbUrl || output.previewUrl || (media === 'image' ? output.originalUrl : '') || '',
       from: ['library', 'studio'].includes(state.view) ? state.view : 'chat',
@@ -511,12 +513,12 @@ const libraryUI = (moodix.libraryUI = setupLibrary({
   busy: () => (state.work || state.generating ? 'Attendez la fin de la génération en cours pour supprimer.' : ''),
   notice,
   // (0.6.154) A bobine of the Archives: opened again in the Bobine.
-  openBobine: ({ project, id }) => void openBobine(project, id),
+  openBobine: ({ id }) => openBobine(id),
   // (0.6.928, Léo le 14/12) A right click on a take: the menu of the Studio, its actions in the Studio of its
   // conversation (inStudioOf).
-  takeMenu: (record, anchor, focus, hooks) => studioUI.takeMenu(record, anchor, focus, { ...hooks, act: run => inStudioOf(record, run) }),
-  // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
-  toBobine: records => void bobineFromArchives(records),
+  takeMenu: (record, anchor, focus, hooks) => studioUI.takeMenu(record, anchor, focus, { ...hooks, act: run => inStudioOf(record, run), lay: () => bobineFromArchives([record]) }),
+  // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine open.
+  toBobine: records => bobineFromArchives(records),
   castOf: record => castOfTake(record),
 }));
 // Une prise dans le fil (chat/creations/) : son image, son nom dedans, ses gestes dessous.
@@ -637,6 +639,7 @@ const studioUI = (moodix.studioUI = setupStudio({
   conversation: () => state.conversationId,
   // The Sortie of the Studio shows the creations of the whole project.
   project: () => state.projectId || 'inbox',
+  projects: () => state.projects ?? [],
   ensureConversation: async () => (state.conversationId ||= state.createdHere = crypto.randomUUID()),
   run: creerParLaFile,
   // (0.6.602) Over the Studio, the small window stays open: the Studio is seen beside it.
@@ -1197,7 +1200,7 @@ state.films = filmsDuChat({
     amener: toBobine,
     montrer: showBobine,
     travaille: () => state.corner?.say(),
-    ouvrir: ({ projet, id }) => void closeChat().then(() => openBobine(projet, id)),
+    ouvrir: ({ id }) => void closeChat().then(() => openBobine(id)),
     montre: bobine => state.view === 'studio' && state.studio?.bobine().state().montage?.id === bobine?.id,
     empeche() {
       if (state.updating || state.closingApp || state.loadingHistory) return 'Moodix est occupé : réessayez dans un instant.';
@@ -1207,6 +1210,7 @@ state.films = filmsDuChat({
   },
   garder: garderLeResultat,
   titreDe: titleOf,
+  projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
   misDeCote: id => Boolean(asideOf(id)),
   quandAttend: (talkId, oui) => moodix.tabsUI?.bloquee(talkId, oui),
   quandBouge: () => scrollToBottom(),

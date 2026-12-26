@@ -12,7 +12,7 @@ use moodix_models::profils::{self, Lancement as LancementProfil};
 use moodix_models::reglages::{self as reglages_llm, Mtp};
 use serde_json::json;
 
-use super::ajustement::{Ajustement, compte_sur_une_carte, entier_sur_sa_carte};
+use super::ajustement::{Ajustement, entier_sur_sa_carte};
 use super::carte::{self, EtatCarte};
 use super::constats::{self, Suivi};
 use super::devineur::Devineur;
@@ -146,8 +146,7 @@ impl Moteur {
                 tete: prise,
                 dense: contexte.dense,
                 savoir: contexte.savoir,
-                mesures: contexte.comptes.a(places),
-                conversation: lancement.options.kv_cache.genre(),
+                mesure: contexte.comptes.a(places),
             };
             (cartes, demande)
         };
@@ -243,7 +242,7 @@ impl Moteur {
             };
             let ordinaire = Ordinaire {
                 fichiers: contexte.fichiers,
-                mesure: compte_sur_une_carte(contexte),
+                mesure: contexte.comptes.a(1),
                 ou: if placement.ajuste {
                     Ou::Ajuste {
                         cartes: &vues,
@@ -270,13 +269,13 @@ impl Moteur {
             }
             (cle, facon)
         });
-        let ouvert = self.ouvert(contexte, &placement, devine);
+        let ouvert = self.ouvert(contexte, devine);
         if let Some(debuts) = &self.debuts {
             debuts.ouvrir(ouvert.as_ref().map(|ouvert| ouvert.modele.clone()));
         }
         let (entier_a_la_main, entier_si_dit) =
             entier_sur_sa_carte(contexte, couches, carte, prise, a_verifier, ajustable);
-        let poids = self.poids(contexte, &placement);
+        let poids = self.poids(contexte);
         let vive = Vive::new(ram, poids.de(u64::from(lancement.contexte)));
         let reserve = (places > 1).then(|| places::total(lancement.contexte, places));
         self.reserve.ouvrir(reserve, poids, vive);
@@ -286,6 +285,7 @@ impl Moteur {
             cle: &cle,
             contexte: lancement.contexte,
             places,
+            seize: contexte.seize,
             une_carte: cartes.len() < 2,
             couches_gpu: couches,
             threads: lancement.threads,

@@ -4,6 +4,7 @@
 //! film d'une prise (son onde et sa bande d'images), l'onde d'un son des Archives et le ZIP des prises choisies. Les fichiers
 //! des bobines : `exports.rs`.
 
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::time::SystemTime;
 
@@ -16,6 +17,7 @@ use futures_util::StreamExt;
 use moodix_core::file::{Demande, Genre, Politique};
 use moodix_core::{Code, Probleme};
 use moodix_media::sons::{self, Apporte, LIMITE};
+use moodix_store::bobines::d_avant::{SonRenomme, nommer_les_sons};
 use serde_json::{Value, json};
 
 use crate::etat::Etat;
@@ -25,10 +27,10 @@ use crate::securite::{cle_media, cle_media_valide};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/montage-sounds/{projet}", route_get(liste))
+        .route("/api/montage-sounds", route_get(liste))
         .route("/api/montages/import-sound", route_post(importer))
-        .route("/media/montage-sounds/{projet}/{fichier}", route_get(fichier_son))
-        .route("/media/montage-waves/{projet}/{fichier}", route_get(onde_son))
+        .route("/media/montage-sounds/{fichier}", route_get(fichier_son))
+        .route("/media/montage-waves/{fichier}", route_get(onde_son))
         .route(
             "/media/films/{conversation}/{creation}/{sortie}",
             route_get(film_de_prise),
@@ -341,14 +343,14 @@ async fn archive_servie(State(etat): State<Etat>, Path(id): Path<String>, RawQue
 }
 
 /// Un son apporté comme la Bobine le joue (`originalUrl`) et dessine son onde (`filmUrl`).
-fn vu(etat: &Etat, projet: &str, son: &Apporte) -> Value {
-    let a = format!("{projet}/{}", son.file);
+fn vu(etat: &Etat, son: &Apporte) -> Value {
+    let a = &son.file;
     json!({
         "file": son.file,
         "name": son.name,
         "seconds": son.seconds,
-        "originalUrl": format!("/media/montage-sounds/{a}?key={}", cle_media(&etat.secret_medias, &a, "montage-sound")),
-        "filmUrl": format!("/media/montage-waves/{a}?key={}", cle_media(&etat.secret_medias, &a, "montage-wave")),
+        "originalUrl": format!("/media/montage-sounds/{a}?key={}", cle_media(&etat.secret_medias, a, "montage-sound")),
+        "filmUrl": format!("/media/montage-waves/{a}?key={}", cle_media(&etat.secret_medias, a, "montage-wave")),
     })
 }
 
@@ -356,62 +358,54 @@ fn sons(etat: &Etat) -> sons::Sons {
     sons::Sons::new(&etat.dossiers.donnees)
 }
 
-/// GET /api/montage-sounds/{projet} : les sons apportés pour les bobines du projet, le dernier d'abord.
-async fn liste(State(etat): State<Etat>, Path(projet): Path<String>) -> Resultat {
-    let projet = sons::projet(&projet)?.to_owned();
+/// GET /api/montage-sounds : les sons apportés pour les bobines, le dernier d'abord.
+async fn liste(State(etat): State<Etat>) -> Resultat {
     let trouves = tokio::task::spawn_blocking({
         let sons = sons(&etat);
-        let projet = projet.clone();
-        move || sons.liste(&projet)
+        move || sons.liste()
     })
     .await
     .map_err(Probleme::interne)??;
-    let vus: Vec<Value> = trouves.iter().map(|son| vu(&etat, &projet, son)).collect();
+    let vus: Vec<Value> = trouves.iter().map(|son| vu(&etat, son)).collect();
     Ok(repondre(StatusCode::OK, &json!({ "sounds": vus })))
 }
 
 /// Une adresse de son apporté, vérifiée comme l'ancien serveur : sinon « Page introuvable. ».
-fn adresse_de_son<'a>(projet: &'a str, fichier: &'a str) -> Result<(&'a str, &'a str), Probleme> {
-    if sons::projet(projet).is_err() || !sons::fichier_son(fichier) {
+fn adresse_de_son(fichier: &str) -> Result<&str, Probleme> {
+    if !sons::fichier_son(fichier) {
         return Err(Probleme::new(Code::PageIntrouvable));
     }
-    Ok((projet, fichier))
+    Ok(fichier)
 }
 
-/// GET /media/montage-sounds/{projet}/{fichier}?key= : son fichier (avec `Range`).
+/// GET /media/montage-sounds/{fichier}?key= : son fichier (avec `Range`).
 async fn fichier_son(
     State(etat): State<Etat>,
-    Path((projet, fichier)): Path<(String, String)>,
+    Path(fichier): Path<String>,
     RawQuery(requete): RawQuery,
     entetes: HeaderMap,
 ) -> Resultat {
-    let (projet, fichier) = adresse_de_son(&projet, &fichier)?;
-    let id = format!("{projet}/{fichier}");
+    let fichier = adresse_de_son(&fichier)?;
     cle_media_valide(
         &etat.secret_medias,
         fichier_servi::cle_donnee(requete.as_deref()),
-        &id,
+        fichier,
         "montage-sound",
     )?;
-    let chemin = sons(&etat).chemin(projet, fichier)?;
+    let chemin = sons(&etat).chemin(fichier)?;
     Ok(fichier_servi::servir(&chemin, "audio/wav", &entetes).await?)
 }
 
-/// GET /media/montage-waves/{projet}/{fichier}?key= : son onde, `frames: 0` (ce que le film d'une prise donne).
-async fn onde_son(
-    State(etat): State<Etat>,
-    Path((projet, fichier)): Path<(String, String)>,
-    RawQuery(requete): RawQuery,
-) -> Resultat {
-    let (projet, fichier) = adresse_de_son(&projet, &fichier)?;
-    let id = format!("{projet}/{fichier}");
+/// GET /media/montage-waves/{fichier}?key= : son onde, `frames: 0` (ce que le film d'une prise donne).
+async fn onde_son(State(etat): State<Etat>, Path(fichier): Path<String>, RawQuery(requete): RawQuery) -> Resultat {
+    let fichier = adresse_de_son(&fichier)?;
     cle_media_valide(
         &etat.secret_medias,
         fichier_servi::cle_donnee(requete.as_deref()),
-        &id,
+        fichier,
         "montage-wave",
     )?;
-    let carte = sons(&etat).carte(projet, fichier)?;
+    let carte = sons(&etat).carte(fichier)?;
     let mut onde = carte.wave;
     if let Value::Object(champs) = &mut onde {
         champs.insert("frames".into(), json!(0));
@@ -455,7 +449,7 @@ fn trop_gros() -> Probleme {
 }
 
 /// POST /api/montages/import-sound : un fichier de l'ordinateur déposé sur la piste « Audio » de la Bobine, son son
-/// copié à côté des bobines du projet (aucune prise). La page le pose sur sa bobine.
+/// copié à côté des bobines (aucune prise). La page le pose sur sa bobine.
 async fn importer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     // L'arrêt ou une mise à jour en cours : « L’application est occupée. ».
     let place = etat
@@ -464,13 +458,7 @@ async fn importer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
         .await
         .map_err(|_| Probleme::new(Code::ApplicationOccupee))?;
     let nom = decode(entete(&entetes, "x-sound-name")).ok_or_else(|| Probleme::new(Code::NomFichierInvalide))?;
-    let projet = match entete(&entetes, "x-sound-project") {
-        "" => "inbox".to_owned(),
-        texte => decode(texte).ok_or_else(|| Probleme::new(Code::NomFichierInvalide))?,
-    };
-    let projet = sons::projet(&projet)?.to_owned();
     let nom = sons::nom_du_son(&nom)?;
-    moodix_store::bobines::projet_requis(&etat.base, &projet).await?;
     let longueur: Option<u64> = entete(&entetes, header::CONTENT_LENGTH.as_str()).parse().ok();
     if longueur.is_some_and(|longueur| longueur > LIMITE) {
         return Err(trop_gros().into());
@@ -502,7 +490,7 @@ async fn importer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
         }
     };
     let carte = sons(&etat)
-        .ajouter(&ffmpeg, &projet, &nom, &envoye, &travail, place.annulation())
+        .ajouter(&ffmpeg, &nom, &envoye, &travail, place.annulation())
         .await?;
     drop(place);
     let son = Apporte {
@@ -511,7 +499,7 @@ async fn importer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
         seconds: carte.seconds,
         created_at: carte.created_at,
     };
-    Ok(repondre(StatusCode::CREATED, &vu(&etat, &projet, &son)))
+    Ok(repondre(StatusCode::CREATED, &vu(&etat, &son)))
 }
 
 fn uuid_court() -> String {
@@ -540,24 +528,54 @@ async fn recevoir(corps: Body, vers: &std::path::Path) -> Result<u64, Probleme> 
     Ok(taille)
 }
 
-/// Au lancement, sans être attendu : les sons qu'aucune bobine n'a nommés depuis une semaine partent.
+/// Au lancement : les sons que chaque projet avait à lui viennent ensemble, une fois, chaque bobine disant les siens par leur
+/// nom d'ici. Pendant l'essai d'une mise à jour (`MOODIX_MAJ_JETON`), les fichiers restent où ils sont, et s'y lisent : la
+/// version d'avant, si elle revient, les retrouve.
+pub async fn ranger_les_sons(etat: &Etat) {
+    let essai = std::env::var_os("MOODIX_MAJ_JETON").is_some();
+    if let Err(erreur) = ranger(etat, essai).await {
+        tracing::warn!("sons des bobines pas encore rangés : {erreur}");
+    }
+}
+
+async fn ranger(etat: &Etat, essai: bool) -> Result<(), Probleme> {
+    let lus = sons(etat);
+    let d_avant = tokio::task::spawn_blocking(move || lus.d_avant())
+        .await
+        .map_err(Probleme::interne)?
+        .map_err(Probleme::interne)?;
+    let renommes = d_avant
+        .iter()
+        .filter_map(|son| {
+            let vers = son.vers.clone().filter(|vers| *vers != son.nom())?;
+            Some(SonRenomme {
+                projet: son.projet.clone(),
+                de: son.nom(),
+                vers,
+            })
+        })
+        .collect();
+    nommer_les_sons(&etat.base, renommes).await?;
+    if !essai && !d_avant.is_empty() {
+        let lus = sons(etat);
+        let ranges = tokio::task::spawn_blocking(move || lus.ranger())
+            .await
+            .map_err(Probleme::interne)?
+            .map_err(Probleme::interne)?;
+        tracing::info!("{ranges} son(s) des bobines rangé(s) ensemble");
+    }
+    Ok(())
+}
+
+/// Au lancement, sans être attendu : les sons qu'aucune bobine n'a nommés depuis une semaine partent. Aucun quand une bobine ne
+/// se lit pas : on ne sait pas ce qu'elle nomme.
 pub fn au_lancement(etat: &Etat) {
     let etat = etat.clone();
     tokio::spawn(async move {
-        let partis = sons(&etat)
-            .balayer(
-                |projet| {
-                    let base = etat.base.clone();
-                    async move {
-                        moodix_store::bobines::sons_importes(&base, &projet)
-                            .await
-                            .ok()
-                            .flatten()
-                    }
-                },
-                SystemTime::now(),
-            )
-            .await;
+        let Ok(Some(nommes)) = moodix_store::bobines::sons_importes(&etat.base).await else {
+            return;
+        };
+        let partis = sons(&etat).balayer(&nommes, SystemTime::now());
         if !partis.is_empty() {
             tracing::info!(
                 "{} sons apportés qu'aucune bobine ne nomme plus sont partis",
@@ -565,6 +583,25 @@ pub fn au_lancement(etat: &Etat) {
             );
         }
     });
+}
+
+/// Une bobine est effacée pour de bon : les sons apportés qu'elle seule nommait partent aussi ; un que Windows tient, au
+/// lancement suivant.
+pub async fn sans_leur_bobine(etat: &Etat, fichiers: BTreeSet<String>) {
+    if fichiers.is_empty() {
+        return;
+    }
+    let nommes = moodix_store::bobines::sons_importes(&etat.base).await.ok().flatten();
+    let sons = sons(etat);
+    let partir = move || {
+        sons.perimer(fichiers.iter().map(String::as_str));
+        if let Some(nommes) = nommes {
+            sons.balayer(&nommes, SystemTime::now());
+        }
+    };
+    if let Err(erreur) = tokio::task::spawn_blocking(partir).await {
+        tracing::warn!("sons d'une bobine effacée : {erreur}");
+    }
 }
 
 #[cfg(test)]

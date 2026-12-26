@@ -119,42 +119,34 @@ async fn arreter(lance: Lance) {
 async fn un_son_apporte_est_garde_liste_servi_avec_son_onde() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_dans(dossier.path()).await;
-    let vide = demander(&lance, "GET /api/montage-sounds/inbox", &[], b"").await;
+    let vide = demander(&lance, "GET /api/montage-sounds", &[], b"").await;
     assert_eq!((vide.statut, vide.json()), (200, serde_json::json!({ "sounds": [] })));
     // Les refus, avant toute conversion.
-    let importer = |nom: &'static str, projet: &'static str, corps: Vec<u8>| {
+    let importer = |nom: &'static str, corps: Vec<u8>| {
         let lance = &lance;
         async move {
             demander(
                 lance,
                 "POST /api/montages/import-sound",
-                &[
-                    ("X-Sound-Name", nom),
-                    ("X-Sound-Project", projet),
-                    ("Content-Type", "application/octet-stream"),
-                ],
+                &[("X-Sound-Name", nom), ("Content-Type", "application/octet-stream")],
                 &corps,
             )
             .await
         }
     };
-    let format = importer("notes.txt", "inbox", wav()).await;
+    let format = importer("notes.txt", wav()).await;
     assert_eq!(
         (format.statut, format.json()["code"].as_str()),
         (415, Some("son-format"))
     );
-    let inconnu = importer("la.wav", "129dd11b-90e5-48d3-9407-990310f8b175", wav()).await;
-    assert_eq!(
-        (inconnu.statut, inconnu.json()["error"].as_str()),
-        (404, Some("Projet introuvable."))
-    );
-    let vide = importer("la.wav", "inbox", Vec::new()).await;
+    let vide = importer("la.wav", Vec::new()).await;
     assert_eq!(
         (vide.statut, vide.json()["error"].as_str()),
         (400, Some("Ce fichier est vide."))
     );
-    let invalide = demander(&lance, "GET /api/montage-sounds/..", &[], b"").await;
-    assert!(invalide.statut == 400 || invalide.statut == 404);
+    // Un nom qui sortirait du dossier des sons.
+    let invalide = demander(&lance, "GET /media/montage-sounds/..%5C..%5Cmoodix.sqlite", &[], b"").await;
+    assert_eq!(invalide.statut, 404);
 
     if moodix_media::ffmpeg::Ffmpeg::trouver(&dossier.path().join("nulle-part"))
         .await
@@ -164,14 +156,14 @@ async fn un_son_apporte_est_garde_liste_servi_avec_son_onde() {
         arreter(lance).await;
         return;
     }
-    let fait = importer("pluie%20d%E2%80%99%C3%A9t%C3%A9.wav", "inbox", wav()).await;
+    let fait = importer("pluie%20d%E2%80%99%C3%A9t%C3%A9.wav", wav()).await;
     assert_eq!(fait.statut, 201, "{}", String::from_utf8_lossy(&fait.corps));
     let son = fait.json();
     assert_eq!(son["name"], "pluie d’été.wav");
     assert_eq!(son["seconds"], 1.0);
     let fichier = son["file"].as_str().unwrap().to_owned();
     assert!(fichier.ends_with(".wav"));
-    let liste = demander(&lance, "GET /api/montage-sounds/inbox", &[], b"").await.json();
+    let liste = demander(&lance, "GET /api/montage-sounds", &[], b"").await.json();
     assert_eq!(liste["sounds"][0], son);
     // Son fichier, en entier puis en partie.
     let original = son["originalUrl"].as_str().unwrap();
@@ -196,7 +188,7 @@ async fn un_son_apporte_est_garde_liste_servi_avec_son_onde() {
     // Une clé fausse : refusé.
     let refus = demander(
         &lance,
-        &format!("GET /media/montage-waves/inbox/{fichier}?key={}", "0".repeat(64)),
+        &format!("GET /media/montage-waves/{fichier}?key={}", "0".repeat(64)),
         &[],
         b"",
     )
@@ -590,7 +582,7 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
         (refus.statut, refus.json()["error"].as_str()),
         (400, Some("Bobine invalide."))
     );
-    let refus = demander(&lance, "GET /api/montages/autoexport?project=inbox&id=x", &[], b"").await;
+    let refus = demander(&lance, "GET /api/montages/autoexport?id=x", &[], b"").await;
     assert_eq!(refus.statut, 400);
     let refus = json_de(
         &lance,
@@ -656,7 +648,7 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
     let gardee = json_de(
         &lance,
         "POST /api/montages/save",
-        serde_json::json!({ "project": "inbox", "montage": bobine }),
+        serde_json::json!({ "montage": bobine }),
     )
     .await;
     assert_eq!(gardee.statut, 200, "{}", String::from_utf8_lossy(&gardee.corps));
@@ -664,12 +656,12 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
     let demandee = json_de(
         &lance,
         "POST /api/montages/autoexport",
-        serde_json::json!({ "project": "inbox", "id": bobine_id }),
+        serde_json::json!({ "id": bobine_id }),
     )
     .await;
     assert_eq!(demandee.statut, 202);
     let etat = attendre_au_plus(FILM, "l'assemblage de la bobine", async || {
-        let chemin = format!("GET /api/montages/autoexport?project=inbox&id={bobine_id}");
+        let chemin = format!("GET /api/montages/autoexport?id={bobine_id}");
         let etat = demander(&lance, &chemin, &[], b"").await.json();
         if etat["state"] == "idle" && !etat["assembly"].is_null() {
             Ok(etat)
@@ -723,7 +715,7 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
         let prises = json_de(
             &lance,
             "POST /api/montages/export-takes",
-            serde_json::json!({ "project": "inbox", "id": bobine_id }),
+            serde_json::json!({ "id": bobine_id }),
         )
         .await;
         assert_eq!(prises.statut, 200, "{}", String::from_utf8_lossy(&prises.corps));
@@ -782,9 +774,49 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
     arreter(lance).await;
 }
 
-/// Un projet qui part : les sons apportés pour ses bobines les suivent dans « Sans projet ».
+/// Une bobine supprimée définitivement emporte le son apporté pour elle seule ; celui qu'une autre joue aussi reste.
 #[tokio::test]
-async fn les_sons_d_un_projet_qui_part_suivent_ses_bobines() {
+async fn une_bobine_effacee_pour_de_bon_emporte_ses_sons() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let ici = dossier.path().join("données").join("montages").join("sons");
+    std::fs::create_dir_all(&ici).unwrap();
+    let son = |n: u32| format!("aaaaaaaa-0000-4000-8000-{n:012}.wav");
+    for n in [1, 2] {
+        std::fs::write(ici.join(son(n)), wav()).unwrap();
+        std::fs::write(ici.join(son(n)).with_extension("json"), b"{}").unwrap();
+    }
+    let lance = lancer_dans(dossier.path()).await;
+    let id = |n: u32| format!("{n:08}-0000-4000-8000-000000000000");
+    let geste = async |geste: &str, corps: Value| {
+        let fait = json_de(&lance, &format!("POST /api/montages/{geste}"), corps).await;
+        assert_eq!(fait.statut, 200, "{geste} : {}", String::from_utf8_lossy(&fait.corps));
+    };
+    for (bobine, siens) in [(1, vec![1, 2]), (2, vec![2])] {
+        let sons: Vec<Value> = siens
+            .into_iter()
+            .map(|n| {
+                serde_json::json!({
+                    "id": id(10 + n), "source": { "file": son(n) }, "track": "effects", "at": n, "from": 0, "to": 1,
+                })
+            })
+            .collect();
+        let montage = serde_json::json!({
+            "schemaVersion": 1, "id": id(bobine), "name": "Le phare", "format": "16:9", "width": 1344, "height": 768,
+            "fps": 24, "plans": [], "sounds": sons,
+        });
+        geste("save", serde_json::json!({ "montage": montage })).await;
+    }
+    geste("remove", serde_json::json!({ "id": id(1) })).await;
+    assert!(ici.join(son(1)).is_file(), "à la corbeille, elle peut revenir");
+    geste("erase", serde_json::json!({ "id": id(1), "confirm": true })).await;
+    assert!(!ici.join(son(1)).exists() && !ici.join(son(1)).with_extension("json").exists());
+    assert!(ici.join(son(2)).is_file());
+    arreter(lance).await;
+}
+
+/// Les sons que chaque projet avait à lui : rangés ensemble au lancement, et un projet qui part n'en emporte aucun.
+#[tokio::test]
+async fn les_sons_d_avant_sont_ranges_au_lancement_et_restent_quand_un_projet_part() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_dans(dossier.path()).await;
     let cree = json_de(
@@ -795,10 +827,15 @@ async fn les_sons_d_un_projet_qui_part_suivent_ses_bobines() {
     .await;
     assert_eq!(cree.statut, 200, "{}", String::from_utf8_lossy(&cree.corps));
     let projet = cree.json()["project"]["id"].as_str().unwrap().to_string();
+    arreter(lance).await;
     let son = "aaaaaaaa-0000-4000-8000-0000000000aa.wav";
-    let sons = lance.etat.dossiers.donnees.join("montages");
-    std::fs::create_dir_all(sons.join(&projet).join("sons")).unwrap();
-    std::fs::write(sons.join(&projet).join("sons").join(son), wav()).unwrap();
+    let montages = dossier.path().join("données").join("montages");
+    let avant = montages.join(&projet).join("sons");
+    std::fs::create_dir_all(&avant).unwrap();
+    std::fs::write(avant.join(son), wav()).unwrap();
+    let lance = lancer_dans(dossier.path()).await;
+    assert!(montages.join("sons").join(son).is_file());
+    assert!(!montages.join(&projet).exists());
     let parti = json_de(
         &lance,
         "POST /api/projects/delete",
@@ -806,7 +843,6 @@ async fn les_sons_d_un_projet_qui_part_suivent_ses_bobines() {
     )
     .await;
     assert_eq!(parti.statut, 200, "{}", String::from_utf8_lossy(&parti.corps));
-    assert!(sons.join("inbox").join("sons").join(son).is_file());
-    assert!(!sons.join(&projet).exists());
+    assert!(montages.join("sons").join(son).is_file());
     arreter(lance).await;
 }

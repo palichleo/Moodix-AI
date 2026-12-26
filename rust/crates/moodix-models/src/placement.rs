@@ -4,8 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::besoin::Mesures;
-use crate::moe::TypeContexte;
+use crate::besoin::Mesure;
 
 pub const MIO: f64 = 1024.0 * 1024.0;
 pub const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -64,9 +63,7 @@ pub struct Materiel {
     pub essai: u32,
     pub savoir: Savoir,
     /// Ce que son moteur a compté.
-    pub mesures: Mesures,
-    /// Avec quoi garder la conversation, choisi par l'utilisateur ; rien : ce qui tient le mieux.
-    pub conversation: Option<TypeContexte>,
+    pub mesure: Option<Mesure>,
 }
 
 /// Ce qu'un modèle prend encore une fois la place de ses poids réservée : la conversation, les tampons de calcul, le cache

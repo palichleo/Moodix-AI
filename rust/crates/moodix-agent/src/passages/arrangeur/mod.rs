@@ -7,6 +7,7 @@
 //! consignes, un autre modèle leur entier. Une réponse qui ne se lit pas comme un plan est redemandée une fois, avec
 //! ce qu'elle disait et ce qui n'allait pas ; jamais plus : l'utilisateur l'attend.
 
+pub mod ailleurs;
 pub mod au_fil;
 pub mod bobine;
 pub mod demande;

@@ -4,8 +4,6 @@
 use moodix_core::Annulation;
 use moodix_core::file::{Case, empreinte};
 use moodix_models::effort::Effort;
-use moodix_models::moe::TypeContexte;
-use moodix_models::placement::Placement;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -14,13 +12,6 @@ use super::reprise::{self, Ouvert};
 use super::reserve::{Depart, Poids, REPONSE, Voulue};
 use super::{Contexte, Lancement, Moteur, Pour, Raison};
 use crate::etat::EtatModele;
-
-/// Avec quoi ce lancement garde ses conversations.
-fn genre(placement: &Placement) -> TypeContexte {
-    let sien = |genre: &TypeContexte| placement.args.iter().any(|arg| arg == genre.nom());
-    let genres = [TypeContexte::Q8_0, TypeContexte::Q4_0];
-    genres.into_iter().find(sien).unwrap_or(TypeContexte::F16)
-}
 
 impl Moteur {
     /// Laisse la carte à une création. Ce que le modèle a lu à la place `garder` est gardé pour son retour quand il y gagne
@@ -156,13 +147,12 @@ impl Moteur {
     }
 
     /// Ce que ce lancement fera de sa conversation, d'après ce que son moteur sait garder et ce qu'elle pèse.
-    pub(super) fn ouvert(&self, contexte: &Contexte, placement: &Placement, devine: bool) -> Option<Ouvert> {
+    pub(super) fn ouvert(&self, contexte: &Contexte, devine: bool) -> Option<Ouvert> {
         self.reprise.as_ref().filter(|_| contexte.garde)?;
         let lancement = &contexte.lancement;
         let jetons = f64::from(lancement.contexte);
-        let genre = genre(placement);
-        let mesure = contexte.comptes.a(1).de(genre);
-        let mesure = mesure.or_else(|| moodix_models::moe::estimer(contexte.compte.as_ref()?, jetons, genre))?;
+        let comptee = contexte.comptes.a(1);
+        let mesure = comptee.or_else(|| moodix_models::moe::estimer(contexte.compte.as_ref()?, jetons))?;
         // Le même fichier au même endroit : un modèle ou un moteur remplacé ne reprend rien.
         let fichier = |chemin: &str| {
             let infos = std::fs::metadata(chemin).ok();
@@ -170,9 +160,8 @@ impl Moteur {
         };
         let distinguer = |lancement: &Lancement| {
             format!(
-                "{lancement:?} {} {} {:?} {:?}",
+                "{lancement:?} {} {:?} {:?}",
                 contexte.remplacement,
-                genre.nom(),
                 fichier(&contexte.modele),
                 fichier(&lancement.moteur)
             )
@@ -191,10 +180,9 @@ impl Moteur {
     }
 
     /// Ce que pèse une conversation de ce lancement, rangée en mémoire vive.
-    pub(super) fn poids(&self, contexte: &Contexte, placement: &Placement) -> Poids {
-        let genre = genre(placement);
-        let fixe = contexte.comptes.par_place(genre);
-        let toute = contexte.comptes.a(1).de(genre).map_or(0.0, |mesure| mesure.contexte);
+    pub(super) fn poids(&self, contexte: &Contexte) -> Poids {
+        let fixe = contexte.comptes.par_place;
+        let toute = contexte.comptes.a(1).map_or(0.0, |mesure| mesure.contexte);
         Poids {
             par_jeton: (toute - fixe).max(0.0) / f64::from(contexte.lancement.contexte),
             fixe,

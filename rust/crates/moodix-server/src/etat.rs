@@ -147,6 +147,11 @@ impl Etat {
         }
     }
 
+    pub fn oublier_les_essais_de_nom(&self, id: &str) {
+        let mut essais = self.essais_de_nom.lock().unwrap_or_else(PoisonError::into_inner);
+        essais.remove(id);
+    }
+
     /// Les demandes de nom déjà faites pour une conversation ; celle-ci comptée (deux au plus).
     pub fn essais_de_nom(&self, id: &str) -> u32 {
         let mut essais = self.essais_de_nom.lock().unwrap_or_else(PoisonError::into_inner);

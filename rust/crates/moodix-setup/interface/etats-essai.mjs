@@ -10,6 +10,7 @@ const MOI = 'C:\\Users\\moi\\AppData\\Local\\',
 const LIEUX = { type: 'emplacements', programme: MOI + 'Programs\\Moodix', donnees: MOI + 'Moodix', modeles: MOI + 'Moodix\\models', besoin: '9,1 Go', dictee: '2,6 Go', refuse: null, disque: { nom: 'C:', libre: '214 Go', total: '495 Go', pris: 0.57, moodix: 0.03, manque: null } };
 const PLEIN = { ...LIEUX, disque: { ...LIEUX.disque, libre: '2,4 Go', pris: 0.995, manque: '6,7 Go' } };
 const REFUSE = { ...LIEUX, programme: 'C:\\Program Files\\Moodix', refuse: 'C:\\Program Files\\Moodix' };
+const PROFOND = { ...LIEUX, programme: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Moodix', donnees: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Moodix\\Conversations', modeles: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Moodix\\Modeles', profond: 'D:\\Mes documents\\Programmes installés\\Intelligence artificielle\\Moodix', tropProfond: 'Ce dossier est trop profond pour Windows : choisissez-en un au chemin plus court.' };
 const DEPART = { type: 'depart', mode: 'installer', installee: null, porte: '0.7.344', nouvelle: null, plusAncien: false, aFinir: false, interrompue: false, reste: null, gardees: false, bureau: true, webkit: { presente: true }, desinstaller: null };
 const DEJA = { ...DEPART, mode: 'entretien', installee: '0.7.344', desinstaller: { donnees: 'F:\\Moodix\\Conversations', modeles: 'F:\\Moodix\\Modeles', modelesAVous: false, tailleDonnees: '12,4 Go', tailleModeles: '61,0 Go', octetsDonnees: 12.4 * GO, octetsModeles: 61 * GO } };
 const MAJ = { ...DEJA, installee: '0.7.146', nouvelle: '0.7.344' };
@@ -26,11 +27,13 @@ const ELEMENTS = ['programme', 'ffmpeg', 'moteur-chat', 'dictee', 'python'],
   PRET = { etat: 'pret' },
   rate = raison => ({ etat: 'echec', raison }),
   enCours = (fait, total) => ({ etat: 'en-cours', fait: fait * MO, total: total * MO });
-const vue = (pourcent, autres = {}, plus = {}) => ({
+/** Un Windows neuf : Visual C++ a sa ligne, après le programme. */
+const NEUF = ['programme', 'visual-cpp', ...ELEMENTS.slice(1)];
+const vue = (pourcent, autres = {}, plus = {}, lignes = ELEMENTS) => ({
   type: 'parcours',
   vue: {
     pourcent, journal: JOURNAL, fini: false, programme: true, annulee: false, modele: null, raccourci: true,
-    elements: ELEMENTS.map(element => ({ element, poids: 1, ...(autres[element] ?? { etat: 'attente' }) })),
+    elements: lignes.map(element => ({ element, poids: 1, ...(autres[element] ?? { etat: 'attente' }) })),
     ...plus,
   },
 });
@@ -58,6 +61,8 @@ export const ETATS = {
   '02-dossiers-les-dossiers': avec(NEUVE, "aller('dossiers');"),
   '02b-dossiers-ancien-moodix-sans-carte': avec([DEPART, LIEUX, SANS_CARTE, APERCU], "aller('dossiers');"),
   '02c-dossiers-dossier-refuse': avec([DEPART, REFUSE, MACHINE], "aller('dossiers');"),
+  '02f-accueil-dossier-trop-profond': avec([DEPART, PROFOND, MACHINE]),
+  '02g-dossiers-dossier-trop-profond': avec([DEPART, PROFOND, MACHINE], "aller('dossiers');"),
   '02d-dossiers-disque-plein': avec([DEPART, PLEIN, MACHINE], "aller('dossiers');"),
   '02e-dossiers-lecture-de-l-ancien': avec(NEUVE, "etat.ancien = { lecture: true }; aller('dossiers');"),
   '03-installation-en-cours': pendant(MOTEUR(46, 321), 'installation'),
@@ -65,6 +70,9 @@ export const ETATS = {
   '03c-installation-un-element-rate': pendant(vue(71, { programme: PRET, ffmpeg: PRET, 'moteur-chat': rate('La connexion à github.com s’est coupée.'), dictee: enCours(198, 2765) }), 'installation'),
   '10c-installation-mauvais-fichier-localise': pendant(vue(74, { programme: PRET, ffmpeg: PRET, 'moteur-chat': rate('La connexion à github.com s’est coupée.'), dictee: enCours(790, 2765) }), 'installation', "etat.moteurRefuse = 'Ce fichier n’est pas llama-server : ollama.exe ne répond pas comme llama-server. Choisissez llama-server.exe dans le dossier de llama.cpp (pas llama, llama-cli ni Ollama).';"),
   '03d-installation-trois-rates': pendant(vue(88, { programme: PRET, ffmpeg: rate('Le disque est plein.'), 'moteur-chat': rate('Le disque est plein.'), dictee: rate('Le disque est plein.'), python: enCours(0, 0) }), 'installation'),
+  '03h-installation-visual-cpp': pendant(vue(31, { programme: PRET, 'visual-cpp': enCours(9, 25) }, {}, NEUF), 'installation'),
+  '03i-installation-visual-cpp-refuse': pendant(vue(64, { programme: PRET, 'visual-cpp': rate('Visual C++ n’a pas pu être installé. Acceptez la demande de Windows, puis réessayez.'), ffmpeg: PRET, 'moteur-chat': enCours(321, 578) }, {}, NEUF), 'installation'),
+  '03j-installation-visual-cpp-hors-ligne': pendant(vue(64, { programme: PRET, 'visual-cpp': rate('Visual C++, dont le moteur a besoin, n’a pas pu être téléchargé. Vérifiez votre connexion, puis réessayez.'), ffmpeg: PRET, 'moteur-chat': enCours(321, 578) }, {}, NEUF), 'installation'),
   '03e-installation-details': pendant(MOTEUR(46, 321), 'details'),
   '03f-installation-on-ferme-la-fenetre': pendant(MOTEUR(46, 321), 'installation', '').replace(/ }$/, " r({ type: 'quitter' }); }"),
   '03g-installation-tout-retirer': pendant(MOTEUR(46, 321), 'installation').replace(/ }$/, " etat.descente = 0.46; aller('retrait'); }"),

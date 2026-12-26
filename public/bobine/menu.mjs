@@ -1,4 +1,4 @@
-/** Le menu des bobines du projet : en ouvrir une, une neuve, renommer, supprimer. `b` : la bobine (montage.mjs). */
+/** Le menu des bobines : en ouvrir une, une neuve, renommer, supprimer. `b` : la bobine (montage.mjs). */
 import { MONTAGE_LIMITS } from '../montage-model.mjs';
 import { completeStrip, filmStrip, posterOf } from '../reel-pictures.mjs';
 import { missingThumbnail } from '../thumbnails.mjs';
@@ -10,7 +10,7 @@ export function setupMenu(b) {
     return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
   };
   /**
-   * The menu of the bobines of the project: over the bobine, at its left, never over its timeline; 372 px, a line of 44 px
+   * The menu of all the bobines: over the bobine, at its left, never over its timeline; 372 px, a line of 44 px
    * for each (a strip of four of its pictures, its name, its length), the one open lit; under the pointer or the
    * keyboard a pencil and a bin in the place of its length. The pencil puts its name in a field, in its line; the bin
    * asks in its line, « Garder · Supprimer ». « Nouvelle bobine » is held at its foot; a long list scrolls over it.
@@ -23,7 +23,7 @@ export function setupMenu(b) {
       add = b.node('button', 'bobine-menu-new'),
       mark = b.node('span', 'bobine-menu-new-box');
     box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', 'Bobines du projet');
+    box.setAttribute('aria-label', 'Bobines');
     add.type = 'button';
     mark.setAttribute('aria-hidden', 'true');
     mark.append(b.icon('plus'));
@@ -69,7 +69,7 @@ export function setupMenu(b) {
     const { box } = sideMenu,
       document = b.page?.document,
       above = block.top - 7,
-      floor = (document?.getElementById?.('top')?.getBoundingClientRect?.()?.bottom ?? 0) + 8,
+      floor = (document?.getElementById?.('window-bar')?.getBoundingClientRect?.()?.bottom ?? 0) + 8,
       high = document?.documentElement?.clientHeight || b.page?.innerHeight || 0;
     box.style.left = Math.round(block.left + 8) + 'px';
     box.style.maxHeight = Math.max(120, Math.round(above - floor)) + 'px';
@@ -97,7 +97,7 @@ export function setupMenu(b) {
     b.side();
     if (refocus) b.live.side?.band.focus?.();
   }
-  /** The bobines of the menu: the one open first (as it is now), then those of the project as they were read. */
+  /** The bobines of the menu: the one open first (as it is now), then the others as they were read, the last changed first. */
   function menuItems() {
     return [
       {

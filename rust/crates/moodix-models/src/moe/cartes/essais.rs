@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use serde_json::{Map, json};
 
 use super::{Placement, *};
-use crate::besoin::{Mesure, Mesures};
-use crate::moe::TypeContexte;
+use crate::besoin::Mesure;
+use crate::moe::octets_calcul;
 use crate::placement::{GIO, MIO, Savoir};
 
 const MIO_U: u64 = 1024 * 1024;
@@ -70,8 +70,7 @@ fn materiel(contexte: u32, projecteur: f64) -> Materiel {
         couches_gpu: 999,
         essai: 0,
         savoir: Savoir::default(),
-        mesures: Mesures::default(),
-        conversation: None,
+        mesure: None,
     }
 }
 
@@ -193,8 +192,7 @@ fn ce_qu_un_modele_entier_prend_sur_chaque_carte() {
         calcul: 500.0 * MIO,
     };
     let mut materiel = materiel(131_072, 800.0 * MIO);
-    materiel.conversation = Some(TypeContexte::Q8_0);
-    materiel.mesures.poser(TypeContexte::Q8_0, Some(mesure));
+    materiel.mesure = Some(mesure);
     // 28 couches d'experts de 1 000 Mio : le reste des 30 000 est hors d'eux.
     let modele = modele(28, 0, 1000, &[]);
     let cartes = [carte(24_576.0, 23_500.0), carte(16_384.0, 15_800.0)];
@@ -383,7 +381,7 @@ fn les_experts_dans_une_memoire_vive_reservee() {
                 reserve,
                 allege: reserve,
             },
-            mesures: Mesures::default(),
+            mesure: None,
             essai,
             ..materiel(65536, 3.1 * GIO)
         };
@@ -393,7 +391,7 @@ fn les_experts_dans_une_memoire_vive_reservee() {
     assert_eq!(valeur(&avant, "--load-mode"), None);
     assert_eq!(valeur(&reserve, "--load-mode"), Some("none"), "{reserve:?}");
     assert!(reserve.dit.contains(" en mémoire vive réservée"), "{}", reserve.dit);
-    for nom in ["--n-cpu-moe", "--tensor-split", "--cache-type-k"] {
+    for nom in ["--n-cpu-moe", "--tensor-split"] {
         assert_eq!(valeur(&avant, nom), valeur(&reserve, nom), "{nom}");
     }
     assert_eq!(
@@ -472,7 +470,7 @@ fn le_cache_d_experts_tient_sur_toute_machine() {
                             libre: libre * GIO,
                         }),
                         savoir: COMPLET,
-                        mesures: Mesures::default(),
+                        mesure: None,
                         essai,
                         ..materiel(contexte, 0.0)
                     };
@@ -550,7 +548,7 @@ fn le_cache_suit_la_memoire_vive_et_le_moteur() {
                 libre: libre * GIO,
             }),
             savoir,
-            mesures: Mesures::default(),
+            mesure: None,
             ..materiel(65536, 3.1 * GIO)
         };
         placer(&gros(), &machine, &cartes)
@@ -587,7 +585,7 @@ fn le_cache_suit_la_memoire_vive_et_le_moteur() {
     );
 }
 
-/// Le contexte est en 8 bits, que des experts restent en mémoire vive ou que tout tienne sur les cartes.
+/// Le contexte est compté en 8 bits, que des experts restent en mémoire vive ou que tout tienne sur les cartes.
 #[test]
 fn le_contexte_en_8_bits_sur_plusieurs_cartes() {
     let long = modele(40, 0, 740, &[]);
@@ -595,11 +593,16 @@ fn le_contexte_en_8_bits_sur_plusieurs_cartes() {
     let mut plus = long.clone();
     plus.metadonnees
         .insert("faux_moe.attention.head_count_kv".into(), json!(8));
-    let serre = placer(&plus, &materiel(131_072, 0.0), &deux);
-    assert_eq!(valeur(&serre, "--cache-type-k"), Some("q8_0"), "{serre:?}");
-    let large = placer(&modele(40, 0, 400, &[]), &materiel(131_072, 0.0), &deux);
-    assert_eq!(valeur(&large, "--cache-type-k"), Some("q8_0"), "{large:?}");
-    assert!(large.entier);
+    for (modele, entier) in [(plus, false), (modele(40, 0, 400, &[]), true)] {
+        let placement = placer(&modele, &materiel(131_072, 0.0), &deux);
+        assert_eq!(placement.entier, entier, "{placement:?}");
+        assert_eq!(valeur(&placement, "--moe-cache-mib"), None, "{placement:?}");
+        let parts = parties(&modele).unwrap();
+        let en_8_bits = 131_072.0 * parts.valeurs * 34.0 / 32.0 + parts.etat;
+        let sur_les_cartes: f64 = placement.suite.as_ref().unwrap().cartes.iter().sum();
+        let calcul = 2.0 * octets_calcul(&parts, 131_072.0);
+        assert!((sur_les_cartes - calcul - en_8_bits).abs() < 2.0, "{placement:?}");
+    }
 }
 
 /// Ce qu'une carte prend après la lecture tient dans ce qu'elle avait de libre, cache d'experts et projecteur compris.
@@ -641,12 +644,7 @@ fn la_conversation_quitte_les_cartes_avant_le_modele() {
     let sortie = placer(&long, &materiel(1_048_576, 0.0), &cartes);
     assert!(sortie.conversation_en_vive && !sortie.entier, "{sortie:?}");
     assert!(sortie.args.contains(&"--no-kv-offload".to_string()));
-    assert_eq!(valeur(&sortie, "--cache-type-k"), Some("q8_0"));
-    assert!(
-        sortie.dit.contains(", contexte en 8 bits en mémoire vive"),
-        "{}",
-        sortie.dit
-    );
+    assert!(sortie.dit.contains(", contexte en mémoire vive"), "{}", sortie.dit);
     // Les cartes ne portent plus que le modèle : elles en gardent plus d'experts qu'avec elle.
     let comptes = split(&sortie);
     let couches = [comptes[0], comptes[1] - 2];

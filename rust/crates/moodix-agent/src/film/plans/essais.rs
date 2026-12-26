@@ -76,6 +76,37 @@ fn un_plan_neuf_se_demande_avec_son_texte_et_la_taille_du_film() {
 }
 
 #[test]
+fn les_noms_d_un_plan_ecrit_dans_un_autre_projet_ne_sont_pas_ceux_d_ici() {
+    let modeles = [ltx()];
+    let membres = [
+        json!({ "id": "m1", "name": "Nora", "kind": "person", "always": "manteau rouge" }),
+        json!({ "id": "m2", "name": "Milo", "kind": "person", "always": "chapeau" }),
+    ];
+    let mut plan = a_creer_ici("p1", 0.0, 6.0, "Nora marche sous la pluie");
+    plan["todo"]["cast"] =
+        json!({ "hand": ["m2"], "given": [{ "conversationId": "c", "runId": "nora", "output": 0 }] });
+    let film = bobine(json!([plan]));
+    let dits = |prise: Value| {
+        let prises = [prise];
+        let projet = Projet {
+            prises: &prises,
+            modeles: &modeles,
+            membres: &membres,
+        };
+        demande(&film, "p1", projet).expect("demande").arguments["cast"].clone()
+    };
+    let (nora, milo) = (
+        json!({ "name": "Nora", "always": "manteau rouge" }),
+        json!({ "name": "Milo", "always": "chapeau" }),
+    );
+    assert_eq!(dits(image("nora", 3)), json!([nora, milo]));
+    // Son image vient d'un autre projet : seul celui posé à la main est d'ici.
+    let mut la_bas = image("nora", 3);
+    la_bas["autreProjet"] = json!("Le renard");
+    assert_eq!(dits(la_bas), json!([milo]));
+}
+
+#[test]
 fn un_plan_fait_ou_parti_ne_se_demande_pas() {
     let film = bobine(json!([faite("p1", 0.0, 5.0, "v1"), a_creer_ici("p2", 5.0, 5.0, "  ")]));
     assert_eq!(code(demande(&film, "p1", rien())), Code::PlanDejaFait);

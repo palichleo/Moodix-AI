@@ -279,7 +279,7 @@ fn un_fichier_qu_une_autre_prise_nomme_n_est_jamais_efface() {
         corbeille::effacer_conversation(&mut lieu.base.tenir(), &lieu.session, &dossiers, CONV, &pourquoi, false)
             .unwrap();
     // Les références tirées de ses prises partent avec elles (le serveur les retire par ces origines).
-    assert_eq!(origines, Some(vec![format!("take/{CONV}/{}/0/", run(1))]));
+    assert_eq!(origines.unwrap().origines, [format!("take/{CONV}/{}/0/", run(1))]);
     assert!(sorties.join("image").join("commun.png").exists());
     assert!(lire(&lieu.base.tenir(), CONV, &run(1)).unwrap().is_none());
     assert_eq!(numeros_effaces(&lieu.base.tenir(), INBOX).unwrap(), [1]);

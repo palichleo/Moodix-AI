@@ -50,7 +50,7 @@ pub(super) async fn repondre(
         une_reponse_en_cours(&vivants, &conversation)
     };
     // La réponse en cours les lira ; finie sans les avoir lus, elle repasse par ici.
-    if occupee {
+    if occupee || services.modeles.ouvrir_demanderait_windows() {
         return;
     }
     let (nouveau, boite) = match preparer(&services, &vivants, &conversation).await {

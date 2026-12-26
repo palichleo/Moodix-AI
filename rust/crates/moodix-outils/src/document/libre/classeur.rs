@@ -3,6 +3,7 @@
 
 use super::recit::Recit;
 use crate::document::Refus;
+use crate::document::bords::Bords;
 use crate::document::excel::arrondi;
 use crate::document::feuille::{Feuille, Formules, MAX_COLONNES, classeur, lettres};
 use crate::document::redaction::MAX_TEXTE;
@@ -106,9 +107,9 @@ fn poser(feuille: &mut Feuille, formules: &Formules, ligne: u32, suites: &[Suite
     }
 }
 
-pub(super) fn lire(lecteur: &mut Lecteur<'_>) -> Result<String, Refus> {
+pub(super) fn lire(lecteur: &mut Lecteur<'_>, mut recit: Recit) -> Result<String, Refus> {
     let formules = Formules::new();
-    let mut recit = Recit::default();
+    let mut bords = Bords::default();
     let mut feuilles: Vec<Feuille> = Vec::new();
     let mut ouverte: Option<Feuille> = None;
     let mut reste = MAX_TEXTE;
@@ -118,8 +119,14 @@ pub(super) fn lire(lecteur: &mut Lecteur<'_>) -> Result<String, Refus> {
             Evenement::Debut(balise) => match balise.nom() {
                 "table" => {
                     let nom = balise.attribut("name").unwrap_or_default();
+                    let style = balise.attribut("style-name").unwrap_or_default();
                     lecteur.garder(size_of::<Feuille>() + nom.len())?;
-                    ouverte = Some(Feuille::new(nom, false, reste));
+                    let mut feuille = Feuille::new(nom, false, reste);
+                    for (pied, texte) in recit.pages.bords(recit.pages.commence("table", &style)) {
+                        let liste = if pied { &mut feuille.apres } else { &mut feuille.avant };
+                        liste.extend(bords.ligne(pied, &texte));
+                    }
+                    ouverte = Some(feuille);
                     rang = 1;
                 }
                 "table-row" => {
@@ -148,6 +155,10 @@ pub(super) fn lire(lecteur: &mut Lecteur<'_>) -> Result<String, Refus> {
                     rang = rang.saturating_add(nombre);
                 }
                 "tracked-changes" | "shapes" | "forms" => lecteur.passer()?,
+                "style" => {
+                    let poids = recit.pages.noter(&balise);
+                    lecteur.garder(poids)?;
+                }
                 _ => {}
             },
             Evenement::Fin(fin) if fin.nom() == "table" => {

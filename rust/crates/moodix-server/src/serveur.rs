@@ -305,6 +305,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         modeles,
     });
     routes::distants::suivre_les_cles(&etat);
+    routes::medias::ranger_les_sons(&etat).await;
     routes::donnees::au_lancement(&etat).await;
     routes::programmes::au_lancement(&etat).await;
     routes::lectures::mettre_en_pause(&etat, None).await;

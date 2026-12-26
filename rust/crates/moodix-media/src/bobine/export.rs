@@ -336,11 +336,10 @@ pub struct EntreeFilm {
     pub takes: Vec<String>,
 }
 
-/// Le manifeste d'un dossier de bobine (`.bobine.json`), tel qu'il est écrit depuis toujours.
+/// Le manifeste d'un dossier de bobine (`.bobine.json`), tel qu'il est écrit depuis toujours (un `project` d'avant n'y dit plus rien).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifeste {
     pub version: u32,
-    pub project: String,
     pub id: String,
     pub name: String,
     pub takes: Vec<EntreePrise>,
@@ -411,11 +410,6 @@ pub fn lire_manifeste(valeur: &Value) -> Option<Manifeste> {
     });
     Some(Manifeste {
         version: 1,
-        project: valeur
-            .get("project")
-            .and_then(Value::as_str)
-            .unwrap_or("inbox")
-            .to_owned(),
         id,
         name: valeur
             .get("name")
@@ -531,7 +525,6 @@ const ESSAIS_RENOMMAGE: u32 = 50;
 )]
 pub async fn exporter_bobine(
     bobine: &Bobine,
-    projet: &str,
     avant: Option<Manifeste>,
     sorties: &Path,
     place: &mut impl Place,
@@ -569,7 +562,6 @@ pub async fn exporter_bobine(
     }
     let avant = avant.unwrap_or(Manifeste {
         version: 1,
-        project: projet.to_owned(),
         id: bobine.id.clone(),
         name: bobine.nom.clone(),
         takes: Vec::new(),
@@ -583,7 +575,6 @@ pub async fn exporter_bobine(
     let la = |fichier: &str| existe(&ici.join(fichier));
     let mut manifeste = Manifeste {
         version: 1,
-        project: projet.to_owned(),
         id: bobine.id.clone(),
         name: bobine.nom.clone(),
         takes: Vec::new(),

@@ -85,6 +85,8 @@ export function setupStudio({
   conversation: shownConversation = () => null,
   // The project of that conversation: its Sortie shows the creations of all its conversations.
   project: shownProject = () => 'inbox',
+  // Tous les projets : la bobine montre des prises de n'importe lequel.
+  projects = () => [],
   // An id for the conversation, created when it has none yet: a creation belongs to it.
   ensureConversation = async () => shownConversation(),
   // (0.6.81) A creation made here begins (its conversation) or ends (null): the page follows it,
@@ -327,7 +329,7 @@ export function setupStudio({
   const studio = {
     etat, $, wait, api, node, icon, notice, oublierAvis, assets, viewOutput, showArchives, castInWindow, onCast,
     waitForModel, blocked, onChange, shownConversation, shownProject, ensureConversation, onWork, mayBegin, elsewhere,
-    paying, nameOf, onLock, run, reveal, stopTurn, afterMove, makePlateau, pace, gpuBlocked, missingFolder, gpuError,
+    paying, nameOf, projects, onLock, run, reveal, stopTurn, afterMove, makePlateau, pace, gpuBlocked, missingFolder, gpuError,
     gpuMade, recoverGPU, mark, onAnimate, onMade, onLooked, onScreen, onRemoved, openStudio, answer, making, sayTip,
     dictation, file, unknown, queueBlock, enCours,
   };
@@ -485,7 +487,8 @@ export function setupStudio({
     screenTake: () => {
       const record = etat.screenOn === 'media' ? onStage() : null,
         take = record?.outputs?.[0]?.take;
-      return Number.isInteger(take) ? { take, media: mediaOf(record) } : null;
+      // (Celle d'un autre projet n'a pas de numéro ici.)
+      return Number.isInteger(take) && !studio.montage.projetDe(record) ? { take, media: mediaOf(record) } : null;
     },
     /**
      * (0.6.811) Is what was looked at here (`look`, as onLooked gave it) on the screen now: its take there (neither the

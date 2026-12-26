@@ -49,6 +49,10 @@ fancy-regex = "0.21"
 # tiré par tauri-utils (BIBLIOTHEQUES.txt) ; licence MIT. « markdown » ne tire que memchr, déjà présent.
 dom_query = { version = "0.30", default-features = false, features = ["markdown"] }
 
+# Les écritures des vieilles pages web (moodix-outils::web) : celles des navigateurs. Déjà dans le programme, tirée par
+# le lecteur de PDF.
+encoding_rs = "0.8"
+
 # Les références, les bobines, la Distribution et les vignettes (étape 2).
 base64 = "0.22"
 tokio-util = { version = "0.7", features = ["io", "rt"] }

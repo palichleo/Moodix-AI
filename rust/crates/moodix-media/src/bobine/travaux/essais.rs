@@ -166,19 +166,13 @@ impl Monde for Faux {
     type Descriptions = Faux;
     type Fichiers = Faux;
     type Ecriture = Faux;
-    async fn bobine(&self, projet: &str, id: &str) -> Result<Option<Bobine>, Probleme> {
-        Ok(self
-            .0
-            .bobines
-            .lock()
-            .unwrap()
-            .get(&format!("{projet}/{id}"))
-            .and_then(Bobine::depuis))
+    async fn bobine(&self, id: &str) -> Result<Option<Bobine>, Probleme> {
+        Ok(self.0.bobines.lock().unwrap().get(id).and_then(Bobine::depuis))
     }
-    fn descriptions(&self, _: &str) -> Faux {
+    fn descriptions(&self) -> Faux {
         self.clone()
     }
-    fn fichiers(&self, _: &str) -> Faux {
+    fn fichiers(&self) -> Faux {
         self.clone()
     }
     fn ecriture(&self) -> &Faux {
@@ -263,13 +257,8 @@ impl Banc {
 
     /// Un changement gardé : demandé, puis fait une fois les changements arrêtés.
     async fn changer(&self, bobine: Value) {
-        self.faux
-            .0
-            .bobines
-            .lock()
-            .unwrap()
-            .insert(format!("inbox/{}", bobine_id()), bobine);
-        self.bobines.demander("inbox", &bobine_id());
+        self.faux.0.bobines.lock().unwrap().insert(bobine_id(), bobine);
+        self.bobines.demander(&bobine_id());
         self.attendre_repos().await;
     }
 
@@ -334,12 +323,8 @@ async fn les_fichiers_suivent_ses_prises_chacune_seule_puis_la_bobine_entiere() 
     assert!(!banc.sorties.join("bobines").join(EN_COURS).exists());
     let manifeste = banc.manifeste();
     assert_eq!(
-        (
-            manifeste.id.as_str(),
-            manifeste.project.as_str(),
-            manifeste.name.as_str()
-        ),
-        (bobine_id().as_str(), "inbox", DOSSIER)
+        (manifeste.id.as_str(), manifeste.name.as_str()),
+        (bobine_id().as_str(), DOSSIER)
     );
     // La même bobine gardée de nouveau : rien n'est fait.
     banc.faux.oublier();
@@ -514,8 +499,8 @@ async fn des_changements_proches_sont_faits_une_fois_sur_le_dernier() {
             .bobines
             .lock()
             .unwrap()
-            .insert(format!("inbox/{}", bobine_id()), bobine(plans, vec![]));
-        banc.bobines.demander("inbox", &bobine_id());
+            .insert(bobine_id(), bobine(plans, vec![]));
+        banc.bobines.demander(&bobine_id());
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     banc.attendre_repos().await;
@@ -531,8 +516,8 @@ async fn une_creation_d_abord_et_celle_qui_commence_arrete_les_fichiers() {
         .bobines
         .lock()
         .unwrap()
-        .insert(format!("inbox/{}", bobine_id()), bobine(vec![video(1, 12)], vec![]));
-    banc.bobines.demander("inbox", &bobine_id());
+        .insert(bobine_id(), bobine(vec![video(1, 12)], vec![]));
+    banc.bobines.demander(&bobine_id());
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(banc.faux.recus().is_empty(), "rien pendant une création");
     banc.faux.0.occupe.store(false, Ordering::SeqCst);
@@ -541,11 +526,13 @@ async fn une_creation_d_abord_et_celle_qui_commence_arrete_les_fichiers() {
     // Retenu en écrivant ; une création commence : il s'arrête, puis reprend après elle.
     banc.faux.oublier();
     banc.faux.0.retenir.store(true, Ordering::SeqCst);
-    banc.faux.0.bobines.lock().unwrap().insert(
-        format!("inbox/{}", bobine_id()),
-        bobine(vec![video(1, 12), video(2, 13)], vec![]),
-    );
-    banc.bobines.demander("inbox", &bobine_id());
+    banc.faux
+        .0
+        .bobines
+        .lock()
+        .unwrap()
+        .insert(bobine_id(), bobine(vec![video(1, 12), video(2, 13)], vec![]));
+    banc.bobines.demander(&bobine_id());
     banc.attendre_les_films(&[vec![13]]).await;
     banc.faux.0.occupe.store(true, Ordering::SeqCst);
     attendre_que("les fichiers arrêtés", async || {
@@ -571,8 +558,8 @@ async fn l_application_qui_se_ferme_arrete_le_fichier_en_cours_et_le_prochain_la
         .bobines
         .lock()
         .unwrap()
-        .insert(format!("inbox/{}", bobine_id()), bobine(vec![video(1, 12)], vec![]));
-    banc.bobines.demander("inbox", &bobine_id());
+        .insert(bobine_id(), bobine(vec![video(1, 12)], vec![]));
+    banc.bobines.demander(&bobine_id());
     banc.attendre_les_films(&[vec![12]]).await;
     tokio::time::timeout(AU_PLUS, banc.bobines.fermer()).await.unwrap();
     assert!(
@@ -580,7 +567,10 @@ async fn l_application_qui_se_ferme_arrete_le_fichier_en_cours_et_le_prochain_la
         "ses fichiers provisoires partent"
     );
     let attente: Value = serde_json::from_slice(&fs::read(chemin.join("reel-exports.json")).unwrap()).unwrap();
-    assert_eq!(attente["pending"][bobine_id()], json!("inbox"));
+    assert_eq!(attente["pending"], json!([bobine_id()]));
+    // Comme avant la 0.7.350, avec son projet : relu aussi.
+    let d_avant = json!({ "version": 1, "pending": { bobine_id(): "22222222-2222-4222-8222-222222222222" } });
+    fs::write(chemin.join("reel-exports.json"), d_avant.to_string()).unwrap();
     // Le lancement suivant : ce qu'un arrêt a laissé part, la bobine en attente est faite.
     fs::create_dir_all(banc.sorties.join("bobines").join(EN_COURS)).unwrap();
     fs::write(banc.sorties.join("bobines").join(EN_COURS).join("101.mp4"), b"x").unwrap();
@@ -597,7 +587,7 @@ async fn l_application_qui_se_ferme_arrete_le_fichier_en_cours_et_le_prochain_la
     attendre_que("la bobine en attente faite", async || {
         let attente = fs::read(chemin.join("reel-exports.json")).unwrap_or_default();
         let attente: Value = serde_json::from_slice(&attente).unwrap_or_default();
-        if attente["pending"] == json!({}) {
+        if attente["pending"] == json!([]) {
             Ok(())
         } else {
             Err(attente)

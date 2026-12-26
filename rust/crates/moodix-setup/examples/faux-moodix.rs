@@ -2,6 +2,7 @@
 //!
 //! - `serve --port P --data-dir D` : 0.7.1 et la suite changent le format de la base ; une version plus ancienne refuse une
 //!   base changée, comme le vrai. Un fichier `casse` à côté de lui : il s'arrête une fois la base changée, sans répondre.
+//!   Un fichier `bloque` : un Moodix resté pris en s'arrêtant (les données tenues, `moodix.instance` écrit, son port fermé).
 //! - Sans argument (la fenêtre) : il note sa version et ce que tient la base, à côté du lanceur.
 
 use std::fs;
@@ -11,6 +12,20 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const CHANGE: &str = "format suivant : ";
+
+/// Il s'arrête seul au bout d'une minute : un essai coupé n'en laisse aucun.
+fn rester_pris(donnees: &Path, port: &str) -> ExitCode {
+    let Ok(verrou) = fs::File::create(donnees.join("moodix.verrou")) else {
+        return ExitCode::FAILURE;
+    };
+    let pid = std::process::id();
+    let dit = format!(r#"{{"pid":{pid},"port":{port}}}"#);
+    if verrou.try_lock().is_err() || fs::write(donnees.join("moodix.instance"), dit).is_err() {
+        return ExitCode::FAILURE;
+    }
+    std::thread::sleep(std::time::Duration::from_secs(60));
+    ExitCode::SUCCESS
+}
 
 fn main() -> ExitCode {
     let lui = std::env::current_exe().unwrap_or_default();
@@ -31,6 +46,9 @@ fn main() -> ExitCode {
         };
     };
     let donnees = Path::new(donnees);
+    if ici.join("bloque").is_file() {
+        return rester_pris(donnees, port);
+    }
     let base = donnees.join("moodix.sqlite");
     let tenue = fs::read_to_string(&base).unwrap_or_default();
     let change = tenue.starts_with(CHANGE);

@@ -9,9 +9,9 @@ use moodix_core::{Code, Probleme};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::besoin::{Mesure, Mesures};
+use crate::besoin::Mesure;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
-use crate::moe::{self, TypeContexte};
+use crate::moe;
 use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte, utiles};
 use crate::reglages::Temperature;
 
@@ -146,9 +146,7 @@ pub struct Lancement {
     /// Ce que son llama.cpp sait faire des experts d'un modèle que Moodix compte.
     pub savoir: Savoir,
     /// Ce que son moteur a compté.
-    pub mesures: Mesures,
-    /// Avec quoi garder la conversation, choisi par l'utilisateur.
-    pub conversation: Option<TypeContexte>,
+    pub mesure: Option<Mesure>,
 }
 
 /// Un modèle de chat que Moodix ne compte pas (un modèle dense, le plus souvent), laissé à « toutes les couches » :
@@ -172,27 +170,6 @@ pub fn disposition_comptee(chemin: &Path) -> Option<Disposition> {
 /// dense du chat (`Dense`) laissé à l'ajustement de llama.cpp quand son moteur l'a ; les autres lancés tels que demandés.
 /// Après un manque de mémoire (`essai`), chacun descend d'un cran.
 pub fn placer(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> Placement {
-    let mut placement = placer_seul(compte, cartes, lancement);
-    // Un modèle que Moodix compte l'a déjà : sa mémoire dépend du type choisi.
-    if let Some(voulu) = lancement.conversation
-        && compte.is_none()
-    {
-        let mut gardes = Vec::new();
-        let mut args = placement.args.into_iter();
-        while let Some(argument) = args.next() {
-            if matches!(argument.as_str(), "--cache-type-k" | "--cache-type-v") {
-                args.next();
-            } else {
-                gardes.push(argument);
-            }
-        }
-        gardes.extend(moe::garde(voulu));
-        placement.args = gardes;
-    }
-    placement
-}
-
-fn placer_seul(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> Placement {
     let plusieurs = lancement.plusieurs && lancement.couches_gpu > 0;
     let Some(disposition) = compte else {
         return lancement
@@ -210,8 +187,7 @@ fn placer_seul(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lan
         couches_gpu: lancement.couches_gpu,
         essai: lancement.essai,
         savoir: lancement.savoir,
-        mesures: lancement.mesures,
-        conversation: lancement.conversation,
+        mesure: lancement.mesure,
     };
     if !plusieurs {
         return moe::placer(disposition, &materiel(lancement.carte));
@@ -260,9 +236,7 @@ fn placer_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Plac
 
 /// Ce qu'une couche d'un modèle dense demande à sa carte, tampons compris, d'après son moteur ; 0 quand il ne le dit pas.
 fn une_couche(dense: Dense, lancement: &Lancement) -> f64 {
-    let genre = lancement.conversation.unwrap_or(TypeContexte::Q8_0);
-    let mesure = lancement.mesures.de(genre).zip(dense.blocs);
-    mesure.map_or(0.0, |(mesure, blocs)| {
+    lancement.mesure.zip(dense.blocs).map_or(0.0, |(mesure, blocs)| {
         (mesure.poids + mesure.contexte) / (f64::from(blocs) + 1.0) + mesure.calcul
     })
 }
@@ -274,12 +248,12 @@ fn placer_dense_sur(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> 
             libre: lancement.carte_libre.unwrap_or(totale),
         });
         let siennes = if cartes.is_empty() { seule.as_slice() } else { cartes };
-        let (genre, entier) = garder_dense(dense, siennes, lancement);
-        let mut args = moe::garde(genre);
+        let entier = lancement.essai == 0 && tient_dense(dense, siennes, lancement).unwrap_or(false);
+        let mut args = Vec::new();
         if lancement.essai >= 2 && lancement.projecteur > 0.0 {
             args.push("--no-mmproj-offload".to_string());
         }
-        let mesure = lancement.mesures.de(genre).filter(|_| entier);
+        let mesure = lancement.mesure.filter(|_| entier);
         let suite = mesure.filter(|_| cartes.len() < 2);
         return Placement {
             args,
@@ -289,11 +263,6 @@ fn placer_dense_sur(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> 
                 vive: 0.0,
                 a_lire: mesure.poids,
             }),
-            dit: if genre == TypeContexte::F16 {
-                String::new()
-            } else {
-                format!("contexte en {}", genre.bits())
-            },
             ajuste: true,
             entier,
             ..Placement::vide()
@@ -323,46 +292,34 @@ fn prises_dense(mesure: Mesure, cartes: &[Memoire], lancement: &Lancement) -> Ve
     prises
 }
 
-/// Avec quoi garder la conversation d'un modèle dense : en 8 bits, sauf choix de l'utilisateur. Vrai : il tient entier sur ses
-/// cartes. Mesuré le 26/12 avec Glimmer INT4 et 80 000 jetons : autant de réponses justes qu'en 16 bits, une lecture aussi
-/// rapide, l'écriture 5 % plus lente, et deux fois plus de conversations dans la même place.
-/// Sans les comptes de son moteur : en 16 bits, et rien n'est sûr.
-fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (TypeContexte, bool) {
-    let tient = |genre: TypeContexte| -> Option<bool> {
-        let mesure = lancement.mesures.de(genre)?;
-        let corps = mesure.poids + mesure.contexte;
-        // Ses couches et la sortie.
-        let toutes = f64::from(dense.blocs?) + 1.0;
-        let places: Vec<f64> = cartes
+/// Un modèle dense tient-il entier sur ses cartes ? Rien : son moteur ne l'a pas compté, et rien n'est sûr.
+fn tient_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Option<bool> {
+    let mesure = lancement.mesure?;
+    let corps = mesure.poids + mesure.contexte;
+    // Ses couches et la sortie.
+    let toutes = f64::from(dense.blocs?) + 1.0;
+    let places: Vec<f64> = cartes
+        .iter()
+        .enumerate()
+        .map(|(rang, carte)| {
+            let projecteur = if rang == 0 {
+                moe::octets_projecteur(lancement.projecteur)
+            } else {
+                0.0
+            };
+            (carte.libre - marge_de_carte(carte.totale) - moe::MOTEUR - mesure.calcul - projecteur).max(0.0)
+        })
+        .collect();
+    // Entre des cartes, une couche ne se coupe pas.
+    let couches = match places[..] {
+        [place] => (place / corps * toutes).min(toutes),
+        _ => places
             .iter()
-            .enumerate()
-            .map(|(rang, carte)| {
-                let projecteur = if rang == 0 {
-                    moe::octets_projecteur(lancement.projecteur)
-                } else {
-                    0.0
-                };
-                (carte.libre - marge_de_carte(carte.totale) - moe::MOTEUR - mesure.calcul - projecteur).max(0.0)
-            })
-            .collect();
-        // Entre des cartes, une couche ne se coupe pas.
-        let couches = match places[..] {
-            [place] => (place / corps * toutes).min(toutes),
-            _ => places
-                .iter()
-                .map(|place| (place / corps * toutes).floor())
-                .sum::<f64>()
-                .min(toutes),
-        };
-        Some(couches >= toutes)
+            .map(|place| (place / corps * toutes).floor())
+            .sum::<f64>()
+            .min(toutes),
     };
-    if let Some(voulu) = lancement.conversation {
-        return (voulu, lancement.essai == 0 && tient(voulu) == Some(true));
-    }
-    match tient(TypeContexte::Q8_0) {
-        Some(entier) => (TypeContexte::Q8_0, lancement.essai == 0 && entier),
-        None => (TypeContexte::F16, false),
-    }
+    Some(couches >= toutes)
 }
 
 /// Ce que l'écran et les autres programmes gardent d'une carte, compté large.
@@ -578,6 +535,19 @@ pub fn cause_dite(journal: &[String]) -> Option<String> {
         .map(|(_, cause)| cause.trim())?;
     let dit: String = cause.chars().take(200).collect();
     (!dit.is_empty()).then(|| Probleme::new(Code::MoteurDit).avec("dit", dit).texte())
+}
+
+/// llama.cpp dit-il qu'il n'ouvre pas ce modèle avec un contexte en 8 bits ? « K cache type q8_0 with block size 32 does not
+/// divide n_embd_head_k=40 », « quantized V cache requires flash_attn to be enabled », « quantized V cache was requested, but
+/// this requires Flash Attention » (lus dans b13368 et b13712).
+pub fn refuse_les_8_bits(journal: &[String]) -> bool {
+    static MOTIF: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b[KV] cache type \S+ with block size \d+ does not divide|\bquantized V cache\b.*\brequires\b")
+            .ok()
+    });
+    MOTIF
+        .as_ref()
+        .is_some_and(|motif| journal.iter().any(|ligne| motif.is_match(ligne)))
 }
 
 /// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle ou ses images, ou que son fichier est abîmé, dit

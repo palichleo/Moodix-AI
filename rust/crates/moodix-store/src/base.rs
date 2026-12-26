@@ -79,10 +79,18 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 16,
         sql: include_str!("../migrations/0016.sql"),
     },
+    Migration {
+        version: 17,
+        sql: include_str!("../migrations/0017.sql"),
+    },
+    Migration {
+        version: 18,
+        sql: include_str!("../migrations/0018.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 16;
+pub const DERNIER: i64 = 18;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -198,18 +206,17 @@ fn format_de(connexion: &Connection) -> rusqlite::Result<i64> {
 }
 
 /// Après un effacement pour de bon, une fois écrit : le journal de SQLite (`-wal`) garde les pages d'avant jusqu'à être vidé.
-/// Une erreur va au journal de Moodix : l'effacement, lui, est fait.
-pub fn vider_le_journal(connexion: &Connection) {
-    if let Err(erreur) = connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
-        tracing::warn!("journal de la base non vidé après un effacement : {erreur}");
+/// Faux : il ne l'est pas, et `effacement::finir`, seul à l'appeler, recommencera.
+pub(crate) fn vider_le_journal(connexion: &Connection) -> bool {
+    let occupe = connexion.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |ligne| ligne.get::<_, i64>(0));
+    match occupe {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(erreur) => {
+            tracing::warn!("journal de la base non vidé après un effacement : {erreur}");
+            false
+        }
     }
-}
-
-/// La copie de la base faite avant de la faire passer du format `format` au suivant.
-fn sauvegarde_de(chemin: &Path, format: i64) -> PathBuf {
-    let mut nom = chemin.as_os_str().to_owned();
-    nom.push(format!(".format-{format}.sauvegarde"));
-    PathBuf::from(nom)
 }
 
 fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[Migration]) -> Result<(), Probleme> {
@@ -228,7 +235,7 @@ fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[
     }
     // Une base qui a déjà un format est copiée telle quelle avant d'être changée ; une base neuve n'a rien à garder.
     if format > 0 {
-        let sauvegarde = sauvegarde_de(chemin, format);
+        let sauvegarde = crate::effacement::avant_le_format(chemin, format);
         connexion
             .backup(rusqlite::MAIN_DB, &sauvegarde, None::<fn(rusqlite::backup::Progress)>)
             .map_err(|erreur| Probleme::new(Code::SauvegardeBaseImpossible).cause(erreur))?;
@@ -245,12 +252,15 @@ fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[
             })?;
         tracing::info!("base au format {}", migration.version);
     }
+    // Ce qu'un format a retiré quitte aussi le journal de SQLite.
+    vider_le_journal(connexion);
     Ok(())
 }
 
 #[cfg(test)]
 mod essais {
     use super::*;
+    use crate::effacement::avant_le_format as sauvegarde_de;
 
     fn tables(base: &Connection) -> Vec<String> {
         let mut requete = base
@@ -407,6 +417,33 @@ mod essais {
             b"ceci n'est pas une base, mais un texte assez long pour un en-tete"
         );
     }
+    #[test]
+    fn au_format_17_les_versions_gardees_et_les_anciens_noms_du_journal_quittent_le_fichier() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        let base = Base::ouvrir_avec(&chemin, &MIGRATIONS[..16]).unwrap();
+        base.tenir()
+            .execute_batch(
+                r#"INSERT INTO conversations (id, projet, titre, titre_montre, cree_le, modifie_le, revision, consignes, premier,
+                       apercu, nombre_messages) VALUES ('c', 'inbox', 'Le phare', 'Le phare', 'x', 'x', 1, '', '', '', 0);
+                   INSERT INTO versions_conversation (conversation, garde_le, json) VALUES ('c', 'x', '{"messages":"zyxoquar"}');
+                   INSERT INTO journal (le, evenement, conversation, json) VALUES
+                       ('x', 'version gardée', 'c', '{"id":"c","title":"zyxoquar","messages":2}'),
+                       ('x', 'corbeille', 'c', '{"id":"c","title":"Le phare"}');"#,
+            )
+            .unwrap();
+        drop(base);
+        let base = Base::ouvrir(&chemin).unwrap();
+        let journal = serde_json::json!(crate::journal::lignes(&base.tenir()).unwrap());
+        assert_eq!(
+            journal,
+            serde_json::json!([{"id": "c", "messages": 2}, {"id": "c", "title": "Le phare"}])
+        );
+        drop(base);
+        let octets = std::fs::read(&chemin).unwrap();
+        assert!(!octets.windows(8).any(|bout| bout == b"zyxoquar"));
+    }
+
     /// La boîte d'arrivée refaite pour les avis des programmes garde ce qui y attendait, à sa place.
     #[tokio::test]
     async fn une_base_au_format_12_garde_ses_messages_en_attente() {

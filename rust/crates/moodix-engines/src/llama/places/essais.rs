@@ -1,5 +1,4 @@
-use moodix_models::besoin::{Mesure, Mesures};
-use moodix_models::moe::TypeContexte;
+use moodix_models::besoin::Mesure;
 use moodix_models::placement::{GIO, MIO, Memoire, Savoir};
 use moodix_models::profils::{self, Dense, Lancement};
 
@@ -38,19 +37,15 @@ fn personne() -> Logis {
     Logis::default()
 }
 
-/// Un modèle ordinaire de 10 Gio dont la conversation prend 2 Gio en 8 bits et 4 en 16, à tant de places : 256 Mio pour
-/// chacune de plus (512 en 16 bits), et 64 qui ne dépendent pas de sa longueur.
+/// Un modèle ordinaire de 10 Gio dont la conversation prend 2 Gio, à tant de places : 256 Mio pour chacune de plus, et 64
+/// qui ne dépendent pas de sa longueur.
 fn placer(cartes: &[Memoire], places: u16) -> Placement {
     let de_plus = f64::from(places - 1);
-    let compte = |jetons: f64| Mesure {
+    let mesure = Mesure {
         poids: 10.0 * GIO,
-        contexte: jetons / 65_536.0 + de_plus * 64.0 * MIO,
+        contexte: f64::from(total(JETONS, places)) / 65_536.0 * 2.0 * GIO + de_plus * 64.0 * MIO,
         calcul: 512.0 * MIO,
     };
-    let jetons = f64::from(total(JETONS, places));
-    let mut mesures = Mesures::default();
-    mesures.poser(TypeContexte::F16, Some(compte(jetons * 4.0 * GIO)));
-    mesures.poser(TypeContexte::Q8_0, Some(compte(jetons * 2.0 * GIO)));
     let seule = cartes[0];
     let plusieurs = cartes.len() > 1;
     let demande = Lancement {
@@ -71,8 +66,7 @@ fn placer(cartes: &[Memoire], places: u16) -> Placement {
             blocs: Some(32),
         }),
         savoir: Savoir::default(),
-        mesures,
-        conversation: None,
+        mesure: Some(mesure),
     };
     profils::placer(None, if plusieurs { cartes } else { &[] }, &demande)
 }
@@ -166,21 +160,18 @@ fn seul_le_partage_entre_les_cartes_peut_bouger() {
         cartes,
         ..Placement::vide()
     };
-    let une = de("--cache-type-k q8_0 --tensor-split 28,14 --load-mode none", None);
+    let une = de("--lazy-mode on --tensor-split 28,14 --load-mode none", None);
     for (autre, attendues) in [
-        (
-            de("--cache-type-k q8_0 --tensor-split 27,15 --load-mode none", None),
-            11,
-        ),
-        (de("--cache-type-k q4_0 --tensor-split 28,14 --load-mode none", None), 1),
+        (de("--lazy-mode on --tensor-split 27,15 --load-mode none", None), 11),
+        (de("--lazy-mode off --tensor-split 28,14 --load-mode none", None), 1),
         (
             de(
-                "--cache-type-k q8_0 --tensor-split 28,14 --load-mode none --no-mmproj-offload",
+                "--lazy-mode on --tensor-split 28,14 --load-mode none --no-mmproj-offload",
                 None,
             ),
             1,
         ),
-        (de("--cache-type-k q8_0 --load-mode none", Some(1)), 1),
+        (de("--lazy-mode on --load-mode none", Some(1)), 1),
     ] {
         assert_eq!(
             choisir(une.clone(), &personne(), |_| autre.clone()).0,

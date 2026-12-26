@@ -4,7 +4,7 @@
  */
 import { pinChat } from './fil/ecrire.mjs';
 import { icone } from '../composants/noeud.mjs';
-import { DONE_MS, lookedBubble, lookedOnScreen, lookedSent, lookedWords, markTakes, pillView, sameLook, takeMark } from '../conversation-corner.mjs';
+import { DONE_MS, lookedBubble, lookedOnScreen, lookedSent, lookedWords, markTakes, numeroIci, pillView, sameLook, takeMark } from '../conversation-corner.mjs';
 
 export function moodixAilleurs(moodix) {
   const { $, state, mediaDialog, node, icon, busyHere, turnOf, updateControls } = moodix;
@@ -96,7 +96,7 @@ export function moodixAilleurs(moodix) {
     lookedShown = lookedOn();
     // Clicked while a message is being written in the small window: its chip at the place of the cursor.
     const prompt = $('prompt');
-    if (!again && document.body.dataset.chat === 'open' && Number.isInteger(looked?.take) && prompt.value.trim()) {
+    if (!again && document.body.dataset.chat === 'open' && numeroIci(looked) !== null && prompt.value.trim()) {
       const at = typeof prompt.selectionStart === 'number' ? prompt.selectionStart : prompt.value.length,
         before = prompt.value.slice(0, at),
         mark = (before && !/\s$/.test(before) ? ' ' : '') + takeMark(looked.take) + ' ';
@@ -123,7 +123,7 @@ export function moodixAilleurs(moodix) {
       delete frame.dataset.look;
       return null;
     }
-    const key =[looked.thumb, looked.media, looked.take, lookedShown].join('|');
+    const key =[looked.thumb, looked.media, looked.take, looked.projet, lookedShown].join('|');
     if (frame.dataset.look === key) return frame;
     frame.dataset.look = key;
     frame.className = 'conv-look' + (lookedShown ? '' : ' is-before');

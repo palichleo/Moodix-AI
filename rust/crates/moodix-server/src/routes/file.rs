@@ -54,9 +54,7 @@ pub async fn vue(etat: &Etat) -> Result<Value, Probleme> {
             && ligne.etat != EtatDeLigne::EnCours
         {
             if !films.iter().any(|(id, _)| id == bobine) {
-                let lue = bobines::lire(&etat.base, &ligne.projet, bobine)
-                    .await
-                    .unwrap_or(Value::Null);
+                let lue = bobines::lire(&etat.base, bobine).await.unwrap_or(Value::Null);
                 films.push((bobine.clone(), lue));
             }
             if let Some(dit) = films
@@ -85,7 +83,7 @@ pub async fn vue(etat: &Etat) -> Result<Value, Probleme> {
             element["jobId"] = travail.clone();
         }
         if let Some((bobine, plan)) = &ligne.plan {
-            element["bobine"] = json!({ "projet": ligne.projet, "id": bobine, "plan": plan });
+            element["bobine"] = json!({ "id": bobine, "plan": plan });
         }
         if let Some(appel) = pompe::appel_de(ligne) {
             element["callId"] = json!(appel);
@@ -152,12 +150,12 @@ fn texte(objet: &Map<String, Value>, cle: &str) -> String {
 
 /// La conversation et le projet d'une demande ; la conversation est nommée dans son projet, comme pour une création
 /// lancée tout de suite.
-fn ou(etat: &Etat, demande: &Map<String, Value>) -> Result<(String, String), Probleme> {
+fn ou(etat: &Etat, demande: &Map<String, Value>, projet: &str) -> Result<(String, String), Probleme> {
     let conversation = texte(demande, "conversationId");
     if !js::est_uuid(&conversation) {
         return Err(Probleme::new(Code::ActionInvalide));
     }
-    let projet = Some(texte(demande, "project"))
+    let projet = Some(texte(demande, projet))
         .filter(|projet| js::projet_valide(projet))
         .unwrap_or_else(|| projets::INBOX.into());
     etat.session.nommer_projet(&conversation, &projet);
@@ -171,7 +169,8 @@ fn ou(etat: &Etat, demande: &Map<String, Value>) -> Result<(String, String), Pro
 /// Avec `requestId` et `approvalToken` au lieu de `name` et `arguments` : une proposition déjà montrée, telle quelle.
 async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let recue = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let (conversation, projet) = ou(&etat, &recue)?;
+    etat.a_creer.un_geste_fait();
+    let (conversation, projet) = ou(&etat, &recue, "project")?;
     let lieu = match recue.get("trace") {
         None => Lieu::Studio,
         Some(lieu) => lieu
@@ -303,16 +302,16 @@ async fn dite(etat: &Etat, id: &str) -> Resultat {
 /// `POST /api/file/film` : tous les plans à créer d'une bobine, dans l'ordre du film, en une seule demande.
 async fn film(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let recue = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let (conversation, _) = ou(&etat, &recue)?;
-    let projet = texte(&recue, "projet");
+    let (conversation, projet) = ou(&etat, &recue, "projet")?;
+    etat.a_creer.un_geste_fait();
     ajouter_le_film(&etat, &conversation, &projet, &texte(&recue, "id")).await?;
     rendre(&etat).await
 }
 
 /// Les plans à créer d'une bobine mis au bout de la file ; le nombre ajouté (ceux qui y étaient déjà n'y vont pas deux
-/// fois).
+/// fois). Leurs prises iront dans cette conversation de ce projet, où que l'on soit ensuite.
 pub async fn ajouter_le_film(etat: &Etat, conversation: &str, projet: &str, bobine: &str) -> Result<usize, Probleme> {
-    let film = bobines::lire(&etat.base, projet, bobine).await?;
+    let film = bobines::lire(&etat.base, bobine).await?;
     let plans = moodix_agent::film::plans::a_faire(&film);
     if plans.is_empty() {
         return Err(Probleme::new(Code::FilmRienACreer));
@@ -358,6 +357,7 @@ async fn pause(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Res
         .get("pause")
         .and_then(Value::as_bool)
         .ok_or_else(|| Probleme::new(Code::ActionInvalide))?;
+    etat.a_creer.un_geste_fait();
     etat.base
         .faire(move |connexion| file_creations::mettre_en_pause(connexion, pause))
         .await?;
@@ -398,6 +398,7 @@ pub(super) fn du_chat(ligne: &Ligne) -> Option<moodix_boucle::creations::Confiee
 /// Un échec relancé attend de nouveau son tour : sa conversation ne dit plus cet échec, mais qu'il attend.
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let id = texte(&corps::objet(&entetes, corps, corps::LIMITE).await?, "id");
+    etat.a_creer.un_geste_fait();
     let relancee = etat
         .base
         .faire(move |connexion| {

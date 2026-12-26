@@ -173,6 +173,23 @@ pub fn est_un_avis(message: &Value) -> bool {
             .is_some_and(|dit| DEBUTS.iter().any(|debut| dit.starts_with(debut)))
 }
 
+/// Oublie l'avis de `de` (un numéro, une conversation), qui commence par `debut`, s'il attend encore dans la boîte.
+pub(crate) fn oublier_l_avis(
+    connexion: &Connection,
+    conversation: &str,
+    de: &str,
+    debut: &str,
+) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "DELETE FROM arrivees WHERE conversation = ?1 AND origine <> 'utilisateur' AND de = ?2
+             AND instr(json_extract(nouveau, '$.message.content'), ?3) = 1",
+            params![conversation, de, debut],
+        )
+        .sql()?;
+    Ok(())
+}
+
 /// Oublie les avis qui attendent dans la boîte de `conversation`.
 pub fn oublier_les_avis(connexion: &Connection, conversation: &str) -> Result<(), Probleme> {
     connexion

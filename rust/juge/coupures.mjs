@@ -970,11 +970,11 @@ else {
       const { corps } = await api.lire(`/api/history/${conversation}`);
       const garde = (corps?.messages ?? []).find(m => m.role === 'tool' && m.content.includes('film_sent'));
       const { bobine: ou } = JSON.parse(garde?.content ?? '{}');
-      return ou ? (await api.lire(`/api/montages/${ou.project}/${ou.id}`)).corps : null;
+      return ou ? (await api.lire(`/api/montages/${ou.id}`)).corps : null;
     };
     const plans = lue => (lue?.plans ?? lue?.bobine?.plans ?? []);
     const nombreDeBobines = async () => {
-      const { corps } = await api.lire('/api/montages/inbox');
+      const { corps } = await api.lire('/api/montages');
       return (Array.isArray(corps) ? corps : (corps?.montages ?? corps?.bobines ?? [])).length;
     };
     const entier = numero(40);
@@ -1034,7 +1034,7 @@ else {
         schemaVersion: 1, id, name: 'Mémoire', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
         plans: [{ id: numero(947), kind: 'video', from: 0, to: 2, todo: { prompt: 'Une rue sous la pluie, MÉMOIRE-JUGE, ' + DETAILS } }],
       };
-      await api.lire('/api/montages/save', { project: 'inbox', montage });
+      await api.lire('/api/montages/save', { montage });
       const vue = async () => (await api.lire(`/api/film?projet=inbox&id=${id}`)).corps;
       await api.lire('/api/file/film', { projet: 'inbox', id, conversationId: conversation });
       await fileFinie();

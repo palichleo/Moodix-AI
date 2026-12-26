@@ -1,7 +1,7 @@
 //! La reprise des conversations (`history/<id>/conversation.json`, et la corbeille `history/.corbeille/<id>/`) :
 //! chacune lue comme l'ancien serveur la lisait (`summary`, `#stored`), réparée comme il l'aurait réparée (sa
 //! version d'avant, `conversation.json.prev` ; la copie d'un premier enregistrement que Windows tenait), ses
-//! messages repris tels qu'écrits, ses versions gardées et ses pièces jointes copiées.
+//! messages repris tels qu'écrits, ses pièces jointes copiées.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -157,18 +157,6 @@ pub(super) fn medias(ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) -> 
     Ok(copies)
 }
 
-/// La date ISO d'un nom de version (« 2026-11-18T18-30-05-123Z.json »).
-fn date_de_version(nom: &str) -> Option<String> {
-    let tige = nom.strip_suffix(".json")?;
-    let (jour, heure) = tige.split_once('T')?;
-    let parties: Vec<&str> = heure.trim_end_matches('Z').split('-').collect();
-    let [h, m, s, ms] = parties.as_slice() else {
-        return None;
-    };
-    let date = format!("{jour}T{h}:{m}:{s}.{ms}Z");
-    instants::ms(&date).map(|_| date)
-}
-
 fn date_de_fichier(chemin: &Path) -> String {
     fs::metadata(chemin)
         .and_then(|info| info.modified())
@@ -239,7 +227,6 @@ pub(super) fn reprendre(
             None
         };
         ecrire(connexion, &id, &fiche, corbeille.as_ref())?;
-        versions(connexion, &id, &dossier, rapport)?;
         reprises.insert(id);
         rapport.compter(PARTIE, if a_la_corbeille { "a-la-corbeille" } else { "reprises" }, 1);
     }
@@ -302,33 +289,4 @@ fn ecrire(
         )
         .sql()?;
     crate::conversations::ecrire_messages(connexion, id, &messages)
-}
-
-/// Les versions gardées avant un enregistrement qui retirait des messages (`versions/`), les cinq dernières.
-fn versions(connexion: &Connection, id: &str, dossier: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
-    let Ok(entrees) = fs::read_dir(dossier.join("versions")) else {
-        return Ok(());
-    };
-    let mut noms: Vec<(String, PathBuf)> = entrees
-        .flatten()
-        .map(|entree| (entree.file_name().to_string_lossy().into_owned(), entree.path()))
-        .filter(|(nom, _)| nom.ends_with(".json"))
-        .collect();
-    noms.sort();
-    let debut = noms.len().saturating_sub(5);
-    for (nom, chemin) in &noms[debut..] {
-        match (lire_json(chemin, ENREGISTREMENT_MAX)?, date_de_version(nom)) {
-            (Lu::Json(version), Some(le)) => {
-                connexion
-                    .execute(
-                        "INSERT INTO versions_conversation (conversation, garde_le, json) VALUES (?1, ?2, ?3)",
-                        params![id, le, version.to_string()],
-                    )
-                    .sql()?;
-                rapport.compter(PARTIE, "versions", 1);
-            }
-            (Lu::Json(_) | Lu::Absent | Lu::Illisible, _) => rapport.ecarter(PARTIE, "version gardée illisible"),
-        }
-    }
-    Ok(())
 }

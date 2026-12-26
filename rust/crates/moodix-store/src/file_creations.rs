@@ -48,6 +48,7 @@ impl EtatDeLigne {
 pub struct Ligne {
     pub id: String,
     pub conversation: String,
+    /// Où elle ira : le projet où l'on travaillait en la demandant, d'une bobine aussi.
     pub projet: String,
     pub lieu: Lieu,
     pub etat: EtatDeLigne,
@@ -267,23 +268,12 @@ pub fn relancer(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
     Ok(relancees == 1)
 }
 
-/// Ce qui attend dans un projet qui part le suit, les plans de ses bobines avec elles.
-pub(crate) fn deplacer_projet(connexion: &Connection, de: &str, vers: &str) -> Result<(), Probleme> {
+/// Ce qui attend dans un projet qui part va là où vont ses conversations.
+pub fn deplacer_projet(connexion: &Connection, de: &str, vers: &str) -> Result<(), Probleme> {
     connexion
         .execute(
             "UPDATE file_creations SET projet = ?2 WHERE projet = ?1",
             params![de, vers],
-        )
-        .sql()?;
-    Ok(())
-}
-
-/// Les plans d'une bobine qui change d'identifiant en changeant de projet.
-pub(crate) fn renommer_la_bobine(connexion: &Connection, projet: &str, de: &str, vers: &str) -> Result<(), Probleme> {
-    connexion
-        .execute(
-            "UPDATE file_creations SET bobine = ?3 WHERE projet = ?1 AND bobine = ?2",
-            params![projet, de, vers],
         )
         .sql()?;
     Ok(())

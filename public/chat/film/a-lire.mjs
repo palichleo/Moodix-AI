@@ -3,10 +3,10 @@ import { montageSeconds, placed } from '../../montage-model.mjs';
 
 const lu = async (api, adresse) => (await api(adresse)).json();
 
-/** L'adresse de chaque son : une prise du projet, ou un fichier apporté de l'ordinateur. Absent, il ne se joue pas. */
-async function lesSons(api, projet, sons) {
+/** L'adresse de chaque son : une prise, ou un fichier apporté de l'ordinateur. Absent, il ne se joue pas. */
+async function lesSons(api, sons) {
   const poses = sons.filter(son => son.source),
-    apportes = poses.some(({ source }) => source.file) ? lu(api, `montage-sounds/${encodeURIComponent(projet)}`) : null,
+    apportes = poses.some(({ source }) => source.file) ? lu(api, 'montage-sounds') : null,
     adresseDe = async ({ source }) => {
       if (source.file) return (await apportes).sounds.find(un => un.file === source.file)?.originalUrl;
       const prise = await lu(api, `gallery/${encodeURIComponent(source.conversationId)}/${encodeURIComponent(source.runId)}`);
@@ -25,8 +25,8 @@ async function lesSons(api, projet, sons) {
  * `vue` : celle du film (`GET /api/film`), qui sait où est la prise de chaque plan. Rend `{ secondes, plans, sons }` ; un plan :
  * `{ id, genre: 'video' | 'image', debut, fin, de, volume, remplir, adresse }`, en secondes dans le film et dans sa prise.
  */
-export async function filmALire(api, { projet, id, plans }) {
-  const bobine = placed(await lu(api, `montages/${encodeURIComponent(projet)}/${encodeURIComponent(id)}`)),
+export async function filmALire(api, { id, plans }) {
+  const bobine = placed(await lu(api, `montages/${encodeURIComponent(id)}`)),
     prises = new Map(plans.map(plan => [plan.id, plan.prise]));
   return {
     secondes: montageSeconds(bobine),
@@ -40,6 +40,6 @@ export async function filmALire(api, { projet, id, plans }) {
       remplir: frame === 'fill',
       adresse: prises.get(plan)?.adresse ?? '',
     })),
-    sons: await lesSons(api, projet, bobine.sounds ?? []),
+    sons: await lesSons(api, bobine.sounds ?? []),
   };
 }

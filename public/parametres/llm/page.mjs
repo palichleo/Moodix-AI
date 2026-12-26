@@ -1,14 +1,8 @@
 /**
- * La page d'un LLM : son nom, ses fichiers, sa mémoire, son calcul, « Avancé ».
+ * La page d'un LLM : son nom, ses fichiers, son contexte, son calcul, « Avancé ».
  */
 import { computeNames } from '../../llm-lines.mjs';
 import { memoryOf, sameMemory } from './modele.mjs';
-
-/** « Avancé » de la page d'un LLM : deviner les mots suivants (MTP) et la mémoire de la conversation. */
-const ADVANCED = [
-  ['llm-mtp', 'mtp'],
-  ['llm-kv', 'kvCache'],
-];
 
 export function pageDUnLLM(moodix) {
   const { $, state, llmServerId, llmValues, updateControls, loadModelDraft, estCeluiDuChat } = moodix;
@@ -56,51 +50,47 @@ export function pageDUnLLM(moodix) {
       if (field && typeof field.scrollWidth === 'number') field.scrollLeft = field.scrollWidth;
     }
   }
-  const advancedValues = () =>
-    Object.fromEntries(
-      ADVANCED.flatMap(([id, key]) => {
-        const chosen = [...($(id)?.children ?? [])].find(one => one.getAttribute('aria-checked') === 'true');
-        return chosen ? [[key, chosen.dataset.value]] : [];
-      }),
-    );
+  /** « Avancé » : deviner les mots suivants (MTP). */
+  const guesses = () => [...($('llm-mtp')?.children ?? [])];
+  const advancedValues = () => {
+    const chosen = guesses().find(one => one.getAttribute('aria-checked') === 'true');
+    return chosen ? { mtp: chosen.dataset.value } : {};
+  };
+  /** `chosen` coché, seul atteint par la touche Tab. */
+  function check(chosen) {
+    for (const one of guesses()) {
+      one.setAttribute('aria-checked', String(one === chosen));
+      one.tabIndex = one === chosen ? 0 : -1;
+    }
+  }
   function paintAdvanced(values, item) {
     const id = llmServerId(item),
       // (Sans tête pour deviner, « Toujours » est grisé, avec sa raison.)
       able = Boolean((state.models || []).find(one => one.id === id)?.mtp ?? item?.mtp);
-    for (const [group, key] of ADVANCED) {
-      const chosen = values?.[key] ?? 'auto';
-      for (const one of $(group)?.children ?? []) {
-        one.setAttribute('aria-checked', String(one.dataset.value === chosen));
-        one.tabIndex = one.dataset.value === chosen ? 0 : -1;
-        if (key !== 'mtp' || one.dataset.value !== 'always') continue;
-        if (able) one.removeAttribute('aria-disabled');
-        else one.setAttribute('aria-disabled', 'true');
-        one.title = able
-          ? 'Devine à chaque fois. Un défaut connu du moteur peut l’arrêter après une réponse vide.'
-          : 'Ce modèle n’a pas de quoi deviner les mots suivants.';
-      }
-    }
+    check(guesses().find(one => one.dataset.value === (values?.mtp ?? 'auto')));
+    const always = guesses().find(one => one.dataset.value === 'always');
+    if (!always) return;
+    if (able) always.removeAttribute('aria-disabled');
+    else always.setAttribute('aria-disabled', 'true');
+    always.title = able
+      ? 'Devine à chaque fois. Un défaut connu du moteur peut l’arrêter après une réponse vide.'
+      : 'Ce modèle n’a pas de quoi deviner les mots suivants.';
   }
-  for (const [group] of ADVANCED) {
-    const pick = one => {
-      if (!one || one.getAttribute('aria-disabled') === 'true') return;
-      for (const other of $(group).children) {
-        other.setAttribute('aria-checked', String(other === one));
-        other.tabIndex = other === one ? 0 : -1;
-      }
-      keepLLMMemory();
-    };
-    $(group)?.addEventListener?.('click', event => pick(event.target.closest?.('button')));
-    $(group)?.addEventListener?.('keydown', event => {
-      const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-      if (!by) return;
-      event.preventDefault();
-      const all = [...$(group).children].filter(one => one.getAttribute('aria-disabled') !== 'true'),
-        next = all[(all.indexOf(event.target) + by + all.length) % all.length];
-      next?.focus?.();
-      pick(next);
-    });
-  }
+  const pick = one => {
+    if (!one || one.getAttribute('aria-disabled') === 'true') return;
+    check(one);
+    keepLLMMemory();
+  };
+  $('llm-mtp')?.addEventListener?.('click', event => pick(event.target.closest?.('button')));
+  $('llm-mtp')?.addEventListener?.('keydown', event => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const all = guesses().filter(one => one.getAttribute('aria-disabled') !== 'true'),
+      next = all[(all.indexOf(event.target) + by + all.length) % all.length];
+    next?.focus?.();
+    pick(next);
+  });
   /** Its memory or its computing changed in the page: in hand for that LLM, until it is kept (keepLLMMemory). */
   function rememberLLMValues() {
     let values;

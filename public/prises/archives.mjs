@@ -2,7 +2,7 @@
  * Les Archives : toutes les créations de tous les projets, la plus récente en haut à gauche. Ici, l'état commun et ce que
  * le reste de la page leur demande ; chaque partie a son module et lit cet état par « a ».
  */
-import { setupFiltres } from './filtres.mjs';
+import { conversationsDe, setupFiltres } from './filtres.mjs';
 import { setupTuiles } from './tuile.mjs';
 import { setupFiche } from './fiche.mjs';
 import { setupGrille } from './grille.mjs';
@@ -29,9 +29,9 @@ export function setupLibrary({
   removeAll = null,
   busy = () => '',
   notice = () => {},
-  // (0.6.154) `openBobine({ project, id })`: a bobine of the Archives opened again in the Bobine.
+  // (0.6.154) `openBobine({ id })`: a bobine of the Archives opened again in the Bobine.
   openBobine = null,
-  // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine of their project (« Mettre dans une
+  // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine open (« Mettre dans une
   // bobine »).
   toBobine = null,
   // (0.6.928, Léo le 14/12 : « il faut que ce soit homogène ») The menu of a take, as in the Prises of the Studio, at a
@@ -99,7 +99,7 @@ export function setupLibrary({
   };
   const takesById = new Map();
   a.runs = [];
-    // (0.6.154) The bobines put in the Archives, of every project: { id, name, format, project, archived }.
+    // (0.6.154) The bobines put in the Archives: { id, name, format, archived }.
     a.bobines = [];
     a.version = 0;
     a.failed = '';
@@ -148,16 +148,7 @@ export function setupLibrary({
     }
     a.loaded = true;
     // (0.6.870) The conversations of the takes read (the newest take first: so are they).
-    a.talks = new Map();
-    a.talksIn = new Map();
-    for (const record of a.runs) {
-      const id = record.conversationId,
-        project = record.projectId || 'inbox';
-      if (!id || a.talks.has(id)) continue;
-      a.talks.set(id, { project, record });
-      if (a.talksIn.has(project)) a.talksIn.get(project).push(id);
-      else a.talksIn.set(project, [id]);
-    }
+    Object.assign(a, conversationsDe(a.runs));
     // (0.6.624) The piles of all the takes read; those unfolded that are no more forgotten.
     a.piles = pilesOf(a.runs);
     const still = new Set(a.piles.values());

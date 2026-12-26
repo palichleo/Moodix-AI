@@ -167,6 +167,16 @@ export function placed(montage) {
   return next.every((plan, index) => plan === plans[index]) ? montage : { ...montage, plans: next };
 }
 
+/**
+ * Every take, image and sound a bobine shows (`{ conversationId, runId, output }`, or `{ file }` for a sound brought from the
+ * computer), repeated: as `sources` of moodix-store/bobines/modele.rs, without its version in the Archives.
+ */
+export const sourcesOf = ({ plans = [], sounds = [] }) =>
+  [
+    ...plans.flatMap(plan => [plan.source, plan.photos?.start, plan.photos?.end, plan.replaces?.source, ...(plan.todo?.subjects ?? [])]),
+    ...sounds.map(sound => sound.source),
+  ].filter(Boolean);
+
 /** How long the film is, in seconds: to the end of its last plan (a sound never makes it longer). */
 export function montageSeconds(montage) {
   const { plans } = placed(montage);

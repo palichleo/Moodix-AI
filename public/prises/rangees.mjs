@@ -159,17 +159,20 @@ export function facetsOf(record) {
     projects: record.projectId || 'inbox',
   };
 }
-/** (0.6.625) A bobine kept in the Archives, as the panel reads it: no opinion, its format, its project. */
-export const reelFacets = bobine => ({
+/**
+ * (0.6.625) A bobine kept in the Archives, as the panel reads it: no opinion, its format. It is of no project: under each of those
+ * whose takes it shows (`projects`).
+ */
+export const reelFacets = (bobine, projects = []) => ({
   kinds: 'bobine',
   roles: '',
   opinions: [],
   formats: bobine.format ?? '',
-  projects: bobine.project || 'inbox',
+  projects,
 });
 /** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout »; AVIS: opinionShown). */
 export const passes = (id, chosen, value) =>
-  id === 'opinions' ? opinionShown(chosen, value) : chosen ? chosen.has(value) : true;
+  id === 'opinions' ? opinionShown(chosen, value) : chosen ? [value].flat().some(one => chosen.has(one)) : true;
 
 /**
  * (0.6.596) The file a tile shows: a run of several takes (a batch) is shown take by take, each with its place in

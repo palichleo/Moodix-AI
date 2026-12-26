@@ -14,6 +14,8 @@ export function brouillons(studio) {
   const kept = {};
   const blank = () => ({
     workflow: null,
+    parModele: {}, // ce qu'on a réglé sur chaque modèle quitté, retrouvé en y revenant (regler/par-modele.mjs)
+    arrivee: null, // ce que le modèle en main montrait en arrivant
     prompt: '',
     before: null, // what was typed before « Enrichir le prompt », to come back to
     ecrit: null, // le dernier texte que Moodix AI a mis dans le prompt : tel quel, il n'est pas de l'utilisateur
