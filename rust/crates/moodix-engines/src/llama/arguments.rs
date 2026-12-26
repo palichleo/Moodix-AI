@@ -30,6 +30,8 @@ pub struct Entrees<'a> {
     /// Les valeurs du fichier remplacées en mémoire (`--override-kv`), ou rien.
     pub remplacement: &'a str,
     pub placement: &'a Placement,
+    /// Les Mio de mémoire vive où le moteur range les conversations qui n'ont plus de place (reserve) ; avec plusieurs places.
+    pub vive: u32,
 }
 
 pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
@@ -61,6 +63,8 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
                 "--kv-unified-per-slot",
                 &contexte,
                 "--no-cache-idle-slots",
+                "--cache-ram",
+                &entrees.vive.to_string(),
             ]
             .map(String::from),
         );
@@ -85,9 +89,15 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
     if !entrees.remplacement.is_empty() {
         args.extend(["--override-kv".to_string(), entrees.remplacement.to_string()]);
     }
-    // En dernier, après tous ceux d'avant.
+    // En dernier, après tous ceux d'avant. Ce qu'il disait de la mémoire vive valait pour une seule place.
+    let mut passer = false;
     for argument in &entrees.placement.args {
-        if argument != "--no-mmproj-offload" || !args.contains(argument) {
+        if std::mem::take(&mut passer) {
+            continue;
+        }
+        if argument == "--cache-ram" && entrees.places > 1 {
+            passer = true;
+        } else if argument != "--no-mmproj-offload" || !args.contains(argument) {
             args.push(argument.clone());
         }
     }
@@ -131,6 +141,7 @@ mod essais {
             projecteur: "",
             remplacement: "",
             placement,
+            vive: 12_288,
         }
     }
 
@@ -155,7 +166,7 @@ mod essais {
                 arguments(&donnees)[8..].join(" "),
                 format!(
                     "--ctx-size 163840 --n-gpu-layers 999 --parallel 3 --kv-unified --kv-unified-per-slot 131072 \
-                     --no-cache-idle-slots {bouchee}--jinja --reasoning-format deepseek --offline"
+                     --no-cache-idle-slots --cache-ram 12288 {bouchee}--jinja --reasoning-format deepseek --offline"
                 )
             );
         }

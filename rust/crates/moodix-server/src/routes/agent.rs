@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post as route_post;
 use serde_json::{Map, Value, json};
 
+use moodix_core::file::Case;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_store::prises;
 use moodix_store::reglages::{self, Cle};
@@ -668,7 +669,7 @@ pub(crate) async fn ecrire_la_scene(
     arguments: &Value,
     messages: &[Value],
     conversation: &str,
-    case: u16,
+    case: Case,
 ) -> Result<Value, String> {
     use moodix_agent::passages::scene;
     let (fournisseur, vue) = crate::routes::tours::modele_actuel(etat).await.map_err(|p| p.texte())?;

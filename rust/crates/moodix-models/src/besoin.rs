@@ -110,6 +110,19 @@ impl Mesures {
         self
     }
 
+    /// Ce que la conversation prend de plus que dans `autres`, partagé en `parts`.
+    pub fn de_plus_que(self, autres: &Mesures, parts: f64) -> Self {
+        let mut reste = Mesures::default();
+        for genre in [TypeContexte::F16, TypeContexte::Q8_0, TypeContexte::Q4_0] {
+            let de_plus = self.de(genre).zip(autres.de(genre)).map(|(sienne, autre)| Mesure {
+                contexte: (sienne.contexte - autre.contexte).max(0.0) / parts,
+                ..Mesure::default()
+            });
+            reste.poser(genre, de_plus);
+        }
+        reste
+    }
+
     /// Les poids : les mêmes dans toutes.
     pub fn poids(&self) -> Option<f64> {
         [self.f16, self.q8, self.q4]

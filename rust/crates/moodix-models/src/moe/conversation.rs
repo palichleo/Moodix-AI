@@ -77,43 +77,11 @@ impl Gardee {
     }
 }
 
-/// La première façon qui tient. Sur la carte : en 16 bits, ou en 8 quand elle ne tient pas en 16, ou quand cela y garde au
-/// moins une couche d'experts de plus (`hors` : les octets d'experts qui n'y sont pas). Après un manque de mémoire, en 8
-/// d'abord : un nouvel essai ne prend jamais plus que le précédent. Le type que l'utilisateur a choisi est suivi.
-pub(super) fn choisir<T>(
-    parties: &Parties,
-    materiel: &Materiel,
-    essayer: impl Fn(Gardee) -> Option<T>,
-    hors: impl Fn(&T) -> f64,
-) -> Option<T> {
-    let sur_carte = |genre| essayer(Gardee { genre, en_vive: false });
-    let trouve = match materiel.conversation {
-        Some(voulu) => sur_carte(voulu),
-        None if materiel.essai > 0 => sur_carte(TypeContexte::Q8_0),
-        None => {
-            let couche = parties
-                .experts
-                .iter()
-                .copied()
-                .filter(|octets| *octets > 0.0)
-                .fold(f64::INFINITY, f64::min);
-            match (sur_carte(TypeContexte::F16), sur_carte(TypeContexte::Q8_0)) {
-                (Some(large), Some(compact)) => {
-                    let tout = hors(&compact) == 0.0 && hors(&large) > 0.0;
-                    Some(if tout || hors(&large) - hors(&compact) >= couche {
-                        compact
-                    } else {
-                        large
-                    })
-                }
-                (large, compact) => large.or(compact),
-            }
-        }
-    };
-    trouve.or_else(|| {
-        essayer(Gardee {
-            genre: materiel.conversation.unwrap_or(TypeContexte::Q8_0),
-            en_vive: true,
-        })
-    })
+/// La première façon qui tient : sur la carte en 8 bits (`garder_dense` dit pourquoi), puis en mémoire vive. Le type que
+/// l'utilisateur a choisi est suivi.
+pub(super) fn choisir<T>(materiel: &Materiel, essayer: impl Fn(Gardee) -> Option<T>) -> Option<T> {
+    let genre = materiel.conversation.unwrap_or(TypeContexte::Q8_0);
+    [false, true]
+        .into_iter()
+        .find_map(|en_vive| essayer(Gardee { genre, en_vive }))
 }

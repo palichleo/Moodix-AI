@@ -587,9 +587,9 @@ fn le_cache_suit_la_memoire_vive_et_le_moteur() {
     );
 }
 
-/// Le contexte en 8 bits garde des experts sur les cartes ; en 16 quand tout y tient déjà.
+/// Le contexte est en 8 bits, que des experts restent en mémoire vive ou que tout tienne sur les cartes.
 #[test]
-fn le_contexte_en_8_bits_avant_des_experts_en_memoire_vive() {
+fn le_contexte_en_8_bits_sur_plusieurs_cartes() {
     let long = modele(40, 0, 740, &[]);
     let deux = [carte(24576.0, 22800.0), carte(12282.0, 11900.0)];
     let mut plus = long.clone();
@@ -598,7 +598,7 @@ fn le_contexte_en_8_bits_avant_des_experts_en_memoire_vive() {
     let serre = placer(&plus, &materiel(131_072, 0.0), &deux);
     assert_eq!(valeur(&serre, "--cache-type-k"), Some("q8_0"), "{serre:?}");
     let large = placer(&modele(40, 0, 400, &[]), &materiel(131_072, 0.0), &deux);
-    assert_eq!(valeur(&large, "--cache-type-k"), None, "{large:?}");
+    assert_eq!(valeur(&large, "--cache-type-k"), Some("q8_0"), "{large:?}");
     assert!(large.entier);
 }
 

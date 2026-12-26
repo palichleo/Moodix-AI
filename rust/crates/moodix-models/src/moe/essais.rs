@@ -475,7 +475,8 @@ fn le_placement_selon_la_carte_et_la_ram() {
     assert!(petite.attendu.unwrap() <= 7400.0 * MIO - 512.0 * MIO);
     assert_eq!(p(carte(8192.0, 7400.0), ram(31.8, 22.0)).avis.as_deref(), Some(""));
     let seul = place(&lue, None, ram(63.8, 50.0), 65536, PROJECTEUR, 0);
-    assert_eq!(seul.args, ["--lazy-mode", "on"]);
+    let en_huit = ["--lazy-mode", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"];
+    assert_eq!(seul.args, en_huit);
     assert_eq!(
         seul.avis.as_deref(),
         Some("Ce modèle sera lent sur cet ordinateur : il tourne sur le processeur seul.")
@@ -488,7 +489,7 @@ fn le_placement_selon_la_carte_et_la_ram() {
             .ends_with("processeur seul, et il lui manque environ 13 Go de mémoire vive.")
     );
     let grande = p(carte(32607.0, 31000.0), ram(63.8, 50.0));
-    assert_eq!(grande.args, ["--lazy-mode", "on"]);
+    assert_eq!(grande.args, en_huit);
     assert!(grande.dit.starts_with("tout le modèle sur la carte"));
     let minuscule = p(carte(2048.0, 1700.0), ram(31.8, 22.0));
     assert_eq!(minuscule.couches_gpu, Some(0));
@@ -746,13 +747,11 @@ fn la_conversation_en_memoire_vive_y_est_comptee() {
     );
 }
 
-/// Le contexte passe en 8 bits quand il garde ainsi au moins une couche d'experts de plus sur la carte, jamais en 4 ; il
-/// reste en 16 quand tout y tient déjà, ou quand il n'y gagne rien.
+/// Le contexte est en 8 bits, sur la carte ou en mémoire vive, jamais en 4 ; en 16 si l'utilisateur l'a choisi.
 #[test]
-fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
+fn le_contexte_en_8_bits_sauf_choix_de_l_utilisateur() {
     let dossier = tempfile::tempdir().unwrap();
     let lue = lire(&modele(dossier.path(), "qwen4.gguf", Vec::new())).unwrap();
-    let parts = parties(&lue).unwrap();
     let mut vus = [0, 0];
     for contexte in [8192, 32768, 65536, 131_072, 262_144] {
         for totale in [6144.0, 8192.0, 12282.0, 16384.0, 24576.0, 32768.0, 49152.0] {
@@ -777,25 +776,19 @@ fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
                 };
                 let plan = placer(&lue, &materiel);
                 let ou = format!("{totale} Mio, {contexte} : {plan:?}");
-                let compact = plan.args.iter().any(|arg| arg == "q8_0");
-                assert!(!plan.args.iter().any(|arg| arg == "q4_0"), "{ou}");
-                let gain = octets_contexte(&parts, f64::from(contexte), TypeContexte::F16)
-                    - octets_contexte(&parts, f64::from(contexte), TypeContexte::Q8_0);
-                if plan.entier && !compact {
-                    vus[0] += 1;
-                }
-                if compact {
-                    vus[1] += 1;
-                    assert!(plan.conversation_en_vive || gain > 0.0, "{ou}");
-                }
-                // Moins d'une demi-couche à gagner : le contexte reste en 16 bits, sauf si tout tient ainsi.
-                if gain < 200.0 * MIO && !plan.entier && !plan.conversation_en_vive {
-                    assert!(!compact, "{ou}");
-                }
+                let en = |plan: &Placement, genre: &str| plan.args.iter().any(|arg| arg == genre);
+                assert!(en(&plan, "q8_0") && !en(&plan, "q4_0"), "{ou}");
+                vus[usize::from(plan.entier)] += 1;
+                let voulu = Materiel {
+                    conversation: Some(TypeContexte::F16),
+                    ..materiel
+                };
+                let voulu = placer(&lue, &voulu);
+                assert!(!en(&voulu, "q8_0"), "{totale} Mio, {contexte} : {voulu:?}");
             }
         }
     }
-    assert!(vus[0] > 4 && vus[1] > 10, "{vus:?}");
+    assert!(vus[0] > 10 && vus[1] > 4, "{vus:?}");
 }
 
 /// Une architecture que la table des profils ne connaît pas : son placement est compté dès que ses tenseurs disent un

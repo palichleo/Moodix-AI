@@ -1081,7 +1081,7 @@ async fn lire_les_debuts(etat: Etat) {
                 return;
             };
             tokio::select! {
-                () = chat.lire_le_debut(place.case()) => return,
+                () = chat.lire_le_debut(place.case().numero) => return,
                 () = place.annulation().annulee() => {}
                 () = tant_que(|demandes| demandes == 1) => {}
             }

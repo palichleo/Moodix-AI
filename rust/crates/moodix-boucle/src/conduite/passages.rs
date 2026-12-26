@@ -1,6 +1,8 @@
 //! Ce qui mène un tour : un passage au modèle après l'autre, jusqu'à une réponse sans appel. Une réponse ratée, coupée ou qui
 //! tourne en rond se redemande ou s'arrête ici.
 
+use std::time::Duration;
+
 use serde_json::json;
 
 use super::manque::Coupure;
@@ -18,6 +20,8 @@ use moodix_store::etapes::Genre;
 
 /// Les refus de suite pour trop de demandes après lesquels le tour s'arrête.
 const TROP_MAX: u32 = 3;
+/// Un sous-agent que le modèle n'accueille pas dans ce temps attend son tour, et le dit.
+const ACCUEIL: Duration = Duration::from_millis(500);
 
 /// Un refus d'un service distant pour trop de demandes à la fois (429). La limite d'un abonnement ChatGPT n'en est pas
 /// un : elle dure des heures, et se dit tout de suite.
@@ -512,24 +516,42 @@ impl Conduite {
     async fn prendre_sa_place(&mut self) -> Result<Place, Arret> {
         let annulation = self.vivant.annulation.clone();
         let demande_de_place = self.demande_de_place();
-        match self
-            .services
-            .file
-            .prendre(demande_de_place.clone(), Politique::SiLibre)
-            .await
-        {
-            Ok(place) => Ok(place),
-            Err(_) => {
+        let (modeles, conversation) = (self.services.modeles.clone(), self.vivant.conversation.clone());
+        // Un sous-agent n'attend pas la mémoire en tenant une case : d'autres en ont besoin pour finir.
+        let enfant = self.vivant.parent().is_some();
+        let accueilli = async || {
+            let accueil = modeles.accueillir(&conversation, &annulation);
+            !enfant || tokio::time::timeout(ACCUEIL, accueil).await.is_ok()
+        };
+        let libre = if accueilli().await {
+            let demande = demande_de_place.clone();
+            self.services.file.prendre(demande, Politique::SiLibre).await.ok()
+        } else {
+            None
+        };
+        match libre {
+            Some(place) => Ok(place),
+            None => {
                 self.vivant.etape_commence(
                     Genre::Attend,
                     &moodix_core::textes::texte(Code::BoucleAttendSonTour, &[]),
                 );
                 self.ecrire(EtatTour::Modele, None, false).await?;
                 let file = self.services.file.clone();
-                let prise = tokio::select! {
-                    prise = file.prendre(demande_de_place, Politique::Attendre) => {
-                        prise.map_err(|_| Arret::Arrete)
+                let attendre = async {
+                    loop {
+                        if enfant {
+                            modeles.accueillir(&conversation, &annulation).await;
+                        }
+                        let prise = file.prendre(demande_de_place.clone(), Politique::Attendre).await;
+                        // La mémoire a pu se remplir pendant qu'il attendait la case : il la rend.
+                        if prise.is_err() || accueilli().await {
+                            return prise;
+                        }
                     }
+                };
+                let prise = tokio::select! {
+                    prise = attendre => prise.map_err(|_| Arret::Arrete),
                     () = annulation.annulee() => Err(Arret::Arrete),
                 };
                 self.vivant.etape_finie(None);

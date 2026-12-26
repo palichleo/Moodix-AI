@@ -41,13 +41,13 @@ const AIDE_PLACES: &str = "\n\
     --kv-unified-preempt, --no-kv-unified-preempt\n\
     \x20                                       when the unified KV cache is full, pause the newest request";
 
-/// Un modèle de quatre couches, dont la conversation de 8 192 jetons prend 3 000 Mio, et 1 000 de plus par place ; son moteur
+/// Un modèle de quatre couches, dont la conversation de 8 192 jetons prend 3 000 Mio en 8 bits, et 1 000 de plus par place ; son moteur
 /// sait en tenir plusieurs. Compté à plusieurs places, ses tampons de calcul paraissent trop grands : ce sont ceux d'une.
 fn lieu(nom: &str, plus: &Value) -> Lieu {
     let mut reglage = json!({
         "aide": format!("{}{}", faux::AIDE_DFLASH, AIDE_PLACES),
-        "mesure": { "f16": ["CUDA0 7000 3000 300"], "q8_0": ["CUDA0 7000 1594 300"] },
-        "mesurePlaces": { "f16": ["CUDA0 7000 6000 1100"], "q8_0": ["CUDA0 7000 3188 1100"] },
+        "mesure": { "f16": ["CUDA0 7000 5647 300"], "q8_0": ["CUDA0 7000 3000 300"] },
+        "mesurePlaces": { "f16": ["CUDA0 7000 11294 1100"], "q8_0": ["CUDA0 7000 6000 1100"] },
     });
     for (cle, valeur) in plus.as_object().unwrap() {
         reglage[cle] = valeur.clone();
@@ -65,7 +65,7 @@ fn avec_dflash(lieu: &Lieu) -> Lancement {
     lancement
 }
 
-/// Une carte de 24 Go où il reste `reste` Mio une fois ce modèle posé, en 16 bits, avec ses tampons et les marges.
+/// Une carte de 24 Go où il reste `reste` Mio une fois ce modèle posé avec ses tampons et les marges.
 fn carte(reste: f64) -> Option<EtatCarte> {
     let (totale, libre) = (24_576.0, 10_300.0 + 256.0 + 24_576.0 / 20.0 + reste);
     Some(EtatCarte {
@@ -122,7 +122,8 @@ async fn plusieurs_places_dans_ce_qui_reste() {
         (1100.0, 2, 16_384),
         (2100.0, 3, 24_576),
         (3100.0, 4, 32_768),
-        (9000.0, 4, 32_768),
+        (9000.0, 10, 81_920),
+        (11_000.0, 11, 90_112),
     ];
     for (reste, attendues, reserve) in cas {
         let (places, args) = ouvrir(&lieu, carte(reste), lieu.lancement_entier()).await;
@@ -134,7 +135,7 @@ async fn plusieurs_places_dans_ce_qui_reste() {
         if places > 1 {
             let plusieurs = format!(
                 "--ctx-size {reserve} --parallel {places} --kv-unified --kv-unified-per-slot 8192 \
-                 --no-cache-idle-slots --batch-size 512"
+                 --no-cache-idle-slots --cache-ram 19384 --batch-size 512"
             );
             attendu = attendu.replace("--ctx-size 8192 --parallel 1", &plusieurs);
         }
@@ -148,7 +149,7 @@ async fn plusieurs_places_dans_ce_qui_reste() {
     }
     // Son DFLASH passe avant elles, et il y en a une de moins quand il prend ce qui restait.
     let lancement = avec_dflash(&lieu);
-    for (reste, attendues) in [(200.0, 1), (3100.0, 3), (9000.0, 4)] {
+    for (reste, attendues) in [(200.0, 1), (3100.0, 3), (9000.0, 8)] {
         let (places, args) = ouvrir(&lieu, carte(reste), lancement.clone()).await;
         assert_eq!((places, args.contains("--spec-type")), (attendues, true), "{reste}");
     }
@@ -163,15 +164,15 @@ async fn plusieurs_places_sur_deux_cartes() {
         "version": "version: 13689 (faux)",
         "aide": format!("{RESERVE}{}", AIDE_PLACES),
         "mesure": {
-            "f16": ["CUDA0 13000 3200 500", "CUDA1 7000 1600 500"],
-            "q8_0": ["CUDA0 13000 1700 500", "CUDA1 7000 850 500"],
+            "f16": ["CUDA0 13000 6024 500", "CUDA1 7000 3012 500"],
+            "q8_0": ["CUDA0 13000 3200 500", "CUDA1 7000 1600 500"],
         },
         "mesurePlaces": {
-            "f16": ["CUDA0 13000 4400 500", "CUDA1 7000 2200 500"],
-            "q8_0": ["CUDA0 13000 2340 500", "CUDA1 7000 1170 500"],
+            "f16": ["CUDA0 13000 8282 500", "CUDA1 7000 4141 500"],
+            "q8_0": ["CUDA0 13000 4400 500", "CUDA1 7000 2200 500"],
         },
     });
-    for (petite, attendues) in [(12_282.0, 4), (4000.0, 1)] {
+    for (petite, attendues) in [(12_282.0, 9), (4000.0, 1)] {
         let lieu = lieu("places-deux", &reglage);
         let deux = Peripheriques {
             cpu: false,
@@ -214,14 +215,16 @@ async fn plusieurs_places_sur_deux_cartes() {
         let lance = lieu.lancements().pop().unwrap();
         let args = arguments_de(&lance);
         assert_eq!(moteur.places(), attendues, "{args}");
-        assert_eq!(moteur.pose().unwrap().entier, attendues == 4, "{args}");
+        assert_eq!(moteur.pose().unwrap().entier, attendues > 1, "{args}");
         assert!(!args.contains("--batch-size"), "{args}");
-        if attendues == 4 {
+        if attendues > 1 {
             assert!(
-                args.contains("--parallel 4 --kv-unified --kv-unified-per-slot 131072 --no-cache-idle-slots --jinja"),
+                args.contains(
+                    "--parallel 9 --kv-unified --kv-unified-per-slot 131072 --no-cache-idle-slots --cache-ram 37568 --jinja"
+                ),
                 "{args}"
             );
-            assert_eq!(valeur_de(&lance, "--ctx-size").as_deref(), Some("180224"));
+            assert_eq!(valeur_de(&lance, "--ctx-size").as_deref(), Some("262144"));
             let split = valeur_de(&lance, "--tensor-split").unwrap();
             let couches: u32 = split.split(',').map(|n| n.parse::<u32>().unwrap()).sum();
             assert_eq!(couches, 42, "{split}");
@@ -289,18 +292,18 @@ async fn les_places_cedent_avant_le_dflash() {
         (
             "places-refusees",
             json!({ "refusePlaces": true }),
-            &["4+", "1+", "1+", "1+"][..],
+            &["8+", "1+", "1+", "1+"][..],
         ),
         (
             "places-sans-memoire",
             json!({ "refusePlaces": "memoire" }),
-            &["4+", "1+", "4+", "1+", "1+"],
+            &["8+", "1+", "8+", "1+", "1+"],
         ),
         // Sans lui, ce n'est plus la même ouverture : elles y ont droit à leur essai.
         (
             "places-et-dflash",
             json!({ "refusePlaces": true, "refuseMtp": true }),
-            &["4+", "1+", "1", "4", "1", "1"],
+            &["8+", "1+", "1", "10", "1", "1"],
         ),
     ];
     for (nom, plus, attendues) in cas {
@@ -320,7 +323,7 @@ async fn les_places_cedent_avant_le_dflash() {
 /// seule, elle déborde encore : c'est lui qui laisse plus de place, comme toujours.
 async fn une_carte_pleine_retire_les_places() {
     let lieu = lieu("places-pleine", &json!({}));
-    for (places, notes) in [(4, (2, 0)), (1, (2, 1))] {
+    for (places, notes) in [(10, (2, 0)), (1, (2, 1))] {
         let lances = lieu.dossier.join("lancements.jsonl");
         let ouvertures = move || std::fs::read_to_string(&lances).map_or(0, |lances| lances.lines().count());
         let deja = ouvertures();
@@ -387,7 +390,7 @@ async fn un_moteur_tombe_avec_plusieurs_places() {
     let lieu = lieu("places-tombe", &json!({ "chargement": 500 }));
     let lancement = avec_dflash(&lieu);
     let moteur = lieu.moteur_avec(carte(9000.0));
-    for places in [4, 1] {
+    for places in [8, 1] {
         moteur.demarrer(lancement.clone()).await.unwrap();
         pret(&moteur).await;
         assert_eq!(moteur.places(), places);
@@ -403,7 +406,7 @@ async fn un_moteur_tombe_avec_plusieurs_places() {
         assert!(!moteur.tombe_en_devinant().await, "rouvert : plus rien à refaire");
         moteur.arreter().await;
     }
-    assert_eq!(ouvertures(&lieu)[..3], ["4+", "1+", "1+"]);
+    assert_eq!(ouvertures(&lieu)[..3], ["8+", "1+", "1+"]);
     assert_eq!(lieu.devines(), [true, true, true, false]);
     plus_rien(&lieu);
 }
@@ -454,8 +457,8 @@ async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
     for (place, occupee, reste, attendu) in cas {
         let reglage = json!({
             "aide": format!("{}{}\n--slot-save-path PATH   path to save slot kv cache", faux::AIDE_DFLASH, AIDE_PLACES),
-            "mesure": { "f16": ["CUDA0 7000 30 300"], "q8_0": ["CUDA0 7000 16 300"] },
-            "mesurePlaces": { "f16": ["CUDA0 7000 60 300"], "q8_0": ["CUDA0 7000 32 300"] },
+            "mesure": { "f16": ["CUDA0 7000 56 300"], "q8_0": ["CUDA0 7000 30 300"] },
+            "mesurePlaces": { "f16": ["CUDA0 7000 113 300"], "q8_0": ["CUDA0 7000 60 300"] },
             "jetons": 5000,
         });
         let lieu = lieu("places-reprise", &reglage);

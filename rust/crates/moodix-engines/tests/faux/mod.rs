@@ -12,7 +12,7 @@
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
 //!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
-//! - `mesurePlaces` : la même, quand elle lui est demandée pour plusieurs places ; absente : il ne sait pas le faire ;
+//! - `mesurePlaces` : la même, à quatre places ; à un autre nombre, la conversation suit ; absente : il ne sait pas le faire ;
 //! - `refusePlaces` : il s'arrête en lisant le modèle quand il doit tenir plusieurs places (« memoire » : la carte n'a plus
 //!   de place). À deux et plus, il écrit ce que llama-server dit de chaque réponse, à la place de `id_slot` ou à la première
 //!   libre : elle commence, ses vitesses (2 000 jetons lus par seconde, 100 écrits), elle finit ;
@@ -188,16 +188,26 @@ pub fn principal() {
             &dossier.join("mesures.jsonl"),
             &json!({ "args": args, "env": variables }),
         );
-        let compte = if valeur("--parallel").is_some() {
-            "mesurePlaces"
-        } else {
-            "mesure"
-        };
-        let Some(lignes) = reglage[compte][&genre].as_array() else {
+        let a_une = reglage["mesure"][&genre].as_array();
+        let places: Option<f64> = valeur("--parallel").and_then(|places| places.parse().ok());
+        let a_quatre = reglage["mesurePlaces"][&genre].as_array();
+        let Some(lignes) = places.map_or(a_une, |_| a_quatre) else {
             std::process::exit(1);
         };
-        for ligne in lignes {
-            println!("{}", ligne.as_str().unwrap_or_default());
+        let nombres = |ligne: &Value| -> Vec<f64> {
+            let mots = ligne.as_str().unwrap_or_default().split(' ').skip(1);
+            mots.map(|mot| mot.parse().unwrap()).collect()
+        };
+        for (rang, ligne) in lignes.iter().enumerate() {
+            let ligne_dite = ligne.as_str().unwrap_or_default();
+            let Some((places, une)) = places.zip(a_une.and_then(|lignes| lignes.get(rang))) else {
+                println!("{ligne_dite}");
+                continue;
+            };
+            let (une, quatre) = (nombres(une), nombres(ligne));
+            let contexte = une[1] + (quatre[1] - une[1]) * (places - 1.0) / 3.0;
+            let carte = ligne_dite.split(' ').next().unwrap_or_default();
+            println!("{carte} {} {contexte:.0} {}", quatre[0], quatre[2]);
         }
         std::process::exit(0);
     }

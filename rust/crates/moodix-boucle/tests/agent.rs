@@ -52,6 +52,8 @@ mod longue;
 mod manques;
 #[path = "agent/memoire.rs"]
 mod memoire;
+#[path = "agent/memoire_pleine.rs"]
+mod memoire_pleine;
 #[path = "agent/programmes.rs"]
 mod programmes;
 #[path = "agent/repartir.rs"]
@@ -96,6 +98,9 @@ struct FauxModele {
     programmes: Mutex<Option<moodix_outils::programmes::Programmes>>,
     /// Le modèle est rappelé quand l'un d'eux finit (`Modeles::repond_a_la_fin_d_un_programme`).
     rappele: std::sync::atomic::AtomicBool,
+    /// Sa mémoire est pleine jusqu'à ce que ceci soit ouvert (`Modeles::accueillir`), et les sous-agents qui l'ont rendue.
+    plein: Mutex<Option<Annulation>>,
+    congedies: Mutex<Vec<String>>,
 }
 
 impl FauxModele {
@@ -148,7 +153,7 @@ impl Fournisseur for FauxModele {
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         let morceaux = self.suivante(&demande.corps);
         self.recus.lock().unwrap().push(demande.corps.clone());
-        self.cases.lock().unwrap().push(demande.case);
+        self.cases.lock().unwrap().push(demande.case.numero);
         // Une réponse `{"refus": texte}` : le moteur refuse la demande, comme llama.cpp quand elle déborde.
         if let Some(texte) = morceaux.first().and_then(|m| m.get("refus")).and_then(Value::as_str) {
             let probleme = Probleme::new(moodix_core::Code::MoteurRefuseRequete)
@@ -303,6 +308,20 @@ impl Modeles for ModelesAgent {
 
     fn repond_a_la_fin_d_un_programme(&self) -> bool {
         self.modele.rappele.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn accueillir<'a>(&'a self, _: &'a str, _: &'a Annulation) -> BoxFuture<'a, ()> {
+        let plein = self.modele.plein.lock().unwrap().clone();
+        async move {
+            if let Some(plein) = plein {
+                plein.annulee().await;
+            }
+        }
+        .boxed()
+    }
+
+    fn congedier(&self, conversation: &str) {
+        self.modele.congedies.lock().unwrap().push(conversation.to_string());
     }
 
     fn trop_de_demandes(&self) {
@@ -2456,7 +2475,7 @@ impl Creations for CreationRatee {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
-        case: u16,
+        case: moodix_core::file::Case,
     ) -> BoxFuture<'_, Result<Value, String>> {
         SANS.ecrire_la_scene(arguments, messages, conversation, case)
     }

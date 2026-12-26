@@ -26,7 +26,7 @@ use crate::evenement::EvenementTour;
 use crate::passage;
 use crate::tour::EtatTour;
 use futures_util::StreamExt;
-use moodix_core::file::Politique;
+use moodix_core::file::{Case, Politique};
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Morceau, Reponse};
 
 /// Les conversations suivies, sous-agents compris ; au-delà, tout est oublié : la réponse suivante le réapprend.
@@ -389,7 +389,7 @@ impl Conduite {
                 creations: self.services.creations.as_ref(),
                 tours: self.services.creations.tours(&self.vivant.id),
                 lectures: &mut lectures,
-                case: 0,
+                case: Case::default(),
                 annulation: annulation.clone(),
                 agent: self.agent.as_deref(),
                 repete: &mut repete,

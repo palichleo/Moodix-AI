@@ -26,7 +26,7 @@ use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations
 use moodix_boucle::local::ModeleLocal;
 use moodix_boucle::passage::{self, Relais};
 use moodix_boucle::tour::DemandeDuTour;
-use moodix_core::file::{Acces, Demande as DemandeDePlace, Genre, Lieu, Politique, Rang, Refus};
+use moodix_core::file::{Acces, Case, Demande as DemandeDePlace, Genre, Lieu, Politique, Rang, Refus};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
 use moodix_engines::etat::EtatModele;
@@ -292,7 +292,7 @@ impl Creations for CreationsDuServeur {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
-        case: u16,
+        case: Case,
     ) -> BoxFuture<'_, Result<Value, String>> {
         async move {
             let etat = self.etat().map_err(|p| p.texte())?;
@@ -613,6 +613,24 @@ impl Modeles for ModelesDuServeur {
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
         self.etat()
             .map_or_else(|_| vec![(Lieu::ModeleChat, Acces::Seul)], |etat| cases_du_chat(&etat))
+    }
+
+    fn accueillir<'a>(&'a self, conversation: &'a str, annulation: &'a Annulation) -> BoxFuture<'a, ()> {
+        async move {
+            // Un modèle en ligne n'a que sa cadence.
+            if let Ok(etat) = self.etat()
+                && !self.distant()
+            {
+                etat.moteurs.chat.accueillir(conversation, annulation).await;
+            }
+        }
+        .boxed()
+    }
+
+    fn congedier(&self, conversation: &str) {
+        if let Ok(etat) = self.etat() {
+            etat.moteurs.chat.congedier(conversation);
+        }
     }
 
     fn trop_de_demandes(&self) {
@@ -1126,7 +1144,7 @@ pub(crate) struct PourUnPassage {
     pub(crate) fournisseur: Arc<dyn Fournisseur>,
     pub(crate) etat: EtatDuPassage,
     /// La case tenue dans la file.
-    pub(crate) case: u16,
+    pub(crate) case: Case,
 }
 
 impl Demander for PourUnPassage {

@@ -62,6 +62,9 @@ pub type Cartes = Arc<dyn Fn() -> BoxFuture<'static, Option<Peripheriques>> + Se
 /// La place du disque qui tient ce dossier.
 pub type LireDisque = Arc<dyn Fn(&Path) -> std::io::Result<Place> + Send + Sync>;
 
+/// La mémoire vive que prend un programme (son numéro donné), en octets.
+pub type LirePrise = Arc<dyn Fn(u32) -> Option<u64> + Send + Sync>;
+
 /// Ce que le moteur demande au monde : remplacé dans les essais.
 #[derive(Clone)]
 pub struct Options {
@@ -71,6 +74,7 @@ pub struct Options {
     pub lire_disque: LireDisque,
     /// Ce qu'un programme a lu depuis son départ (son numéro donné), en octets.
     pub lire_lus: Arc<dyn Fn(u32) -> Option<u64> + Send + Sync>,
+    pub lire_prise: LirePrise,
     /// Dit à qui écoute que l'état a changé (le fil d'événements).
     pub avertir: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Ce que Moodix tient lui-même sur une carte, et son nom ; rien : un autre programme qui l'occupe n'est jamais dit.
@@ -110,6 +114,7 @@ impl Options {
             lire_memoire: carte::memoire_systeme(),
             lire_disque: Arc::new(disque::place),
             lire_lus: Arc::new(processus::lus),
+            lire_prise: Arc::new(processus::memoire),
             avertir: None,
             lire_tenue: None,
             builds: None,

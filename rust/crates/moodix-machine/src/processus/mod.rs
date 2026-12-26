@@ -361,6 +361,18 @@ pub fn lus(pid: u32) -> Option<u64> {
         .map(|programme| programme.disk_usage().total_read_bytes)
 }
 
+/// La mémoire vive que prend le processus `pid`, en octets ; rien quand il ne tourne plus.
+pub fn memoire(pid: u32) -> Option<u64> {
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut systeme = sysinfo::System::new();
+    systeme.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing().with_memory(),
+    );
+    systeme.process(pid).map(sysinfo::Process::memory)
+}
+
 /// Le processus `pid` tourne-t-il encore ? (Un processus fini que personne n'a encore relevé ne tourne plus.)
 pub fn vivant(pid: u32) -> bool {
     #[cfg(windows)]

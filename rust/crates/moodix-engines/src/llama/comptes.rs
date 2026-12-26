@@ -1,5 +1,5 @@
-//! La mémoire que le modèle demande à ses cartes, comptée par son moteur avant de l'ouvrir (`sonde.rs`) : à une place, et au
-//! plus de places quand il sait en tenir plusieurs (`places.rs`). Entre les deux, seule la conversation s'allonge.
+//! La mémoire que le modèle demande à ses cartes, comptée par son moteur avant de l'ouvrir (`sonde.rs`) : à une place, puis à
+//! quelques autres nombres de places quand il sait en tenir plusieurs (`places.rs`). Entre deux, seule la conversation s'allonge.
 //!
 //! `llama-fit-params` ne connaît pas la réserve commune (`--kv-unified`) : à plusieurs places, il compte des conversations
 //! séparées. Leur mémoire est juste, pas ses tampons de calcul : 2 209 Mio au lieu des 1 784 d'une place, qui sont ceux que
@@ -13,11 +13,16 @@ use super::choix::{AMesurer, Sondes};
 use super::environnement::Variables;
 use super::places::{self, AU_PLUS};
 
+/// Les nombres de places comptés : les tampons de calcul montent avec la réserve, et ceux du plus grand seraient trop pour peu.
+const JALONS: [u16; 2] = [4, AU_PLUS];
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Comptes {
     une: Mesures,
     /// Rien : une seule place. Son moteur ne sait pas en tenir plusieurs, ne l'a pas compté, ou y a échoué.
-    au_plus: Option<Mesures>,
+    plusieurs: Option<[Mesures; JALONS.len()]>,
+    /// Ce qu'une place ajoute au même contexte.
+    par_place: Mesures,
 }
 
 impl Comptes {
@@ -29,14 +34,14 @@ impl Comptes {
         plusieurs: bool,
         variables: &Variables,
     ) -> Self {
-        let total = places::total(modele.contexte, AU_PLUS);
         let mut voulues = vec![(modele.contexte, 1)];
-        if plusieurs {
-            voulues.push((total, AU_PLUS));
-        }
-        // Un grand contexte ne s'allonge pas : déjà demandé.
-        if plusieurs && total != modele.contexte {
-            voulues.push((total, 1));
+        for places in JALONS.into_iter().filter(|_| plusieurs) {
+            let total = places::total(modele.contexte, places);
+            voulues.push((total, places));
+            // Un grand contexte ne s'allonge pas : déjà demandé.
+            if total != modele.contexte {
+                voulues.push((total, 1));
+            }
         }
         let demandes: Vec<_> = voulues
             .iter()
@@ -60,30 +65,47 @@ impl Comptes {
             }
             mesures
         };
+        let a = |places: u16| {
+            let total = places::total(modele.contexte, places);
+            (pour(total, places), pour(total, 1))
+        };
+        let (au_plus, seule) = a(AU_PLUS);
         Comptes {
             une: pour(modele.contexte, 1),
-            au_plus: toutes.then(|| pour(total, AU_PLUS).avec_les_tampons_de(&pour(total, 1))),
+            par_place: au_plus.de_plus_que(&seule, f64::from(AU_PLUS - 1)),
+            plusieurs: toutes.then(|| {
+                JALONS.map(|places| {
+                    let (ensemble, seule) = a(places);
+                    ensemble.avec_les_tampons_de(&seule)
+                })
+            }),
         }
     }
 
     /// Ce que le modèle demande avec tant de places.
     pub fn a(&self, places: u16) -> Mesures {
-        match &self.au_plus {
-            Some(au_plus) if places > 1 => {
-                let part = f64::from(places - 1) / f64::from(AU_PLUS - 1);
-                self.une.vers(au_plus, part)
-            }
-            Some(_) | None => self.une,
-        }
+        let comptes = self
+            .plusieurs
+            .iter()
+            .flat_map(|comptes| JALONS.into_iter().zip(comptes));
+        let suivant = comptes.filter(|_| places > 1).find(|(jalon, _)| places <= *jalon);
+        suivant.map_or(self.une, |(jalon, compte)| {
+            self.une.vers(compte, f64::from(places - 1) / f64::from(jalon - 1))
+        })
+    }
+
+    /// Ce que chaque place de plus prend, quelle que soit la longueur de sa conversation.
+    pub fn par_place(&self, genre: TypeContexte) -> f64 {
+        self.par_place.de(genre).map_or(0.0, |mesure| mesure.contexte)
     }
 
     pub fn a_plusieurs(&self) -> bool {
-        self.au_plus.is_some()
+        self.plusieurs.is_some()
     }
 
     /// Plusieurs places ne tiennent pas : ce démarrage n'en essaie plus.
     pub fn une_seule(&mut self) {
-        self.au_plus = None;
+        self.plusieurs = None;
     }
 }
 
@@ -149,9 +171,10 @@ mod essais {
     #[tokio::test]
     async fn les_tampons_de_plusieurs_places_sont_ceux_d_une() {
         // Un grand contexte sert de réserve : sa demande à une place dit déjà ses tampons. Un plus petit s'allonge.
-        for (contexte, total, demandes) in [
-            (524_288, 524_288, vec![(524_288, 1), (524_288, 4)]),
-            (131_072, 180_224, vec![(131_072, 1), (180_224, 4), (180_224, 1)]),
+        let petit = vec![(131_072, 1), (180_224, 4), (180_224, 1), (294_912, 11), (294_912, 1)];
+        for (contexte, demandes) in [
+            (524_288, vec![(524_288, 1), (524_288, 4), (524_288, 11)]),
+            (131_072, petit),
         ] {
             let compteur = Compteur::default();
             let modele = AMesurer {
@@ -171,7 +194,8 @@ mod essais {
             let kio = |jetons: u32| f64::from(jetons) / 1024.0;
             assert_eq!(compte(1).calcul, 1000.0 + kio(contexte));
             for places in 2..=AU_PLUS {
-                assert_eq!(compte(places).calcul, 1000.0 + kio(total), "{contexte} à {places}");
+                let compte_a = places::total(contexte, if places <= 4 { 4 } else { 11 });
+                assert_eq!(compte(places).calcul, 1000.0 + kio(compte_a), "{contexte} à {places}");
                 let jetons = places::total(contexte, places);
                 let attendu = kio(jetons) * 13.0 + 63.0 * f64::from(places);
                 assert!(

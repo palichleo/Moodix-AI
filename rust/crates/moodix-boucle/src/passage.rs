@@ -19,6 +19,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_agent::reflexion::borner_l_entiere;
 use moodix_agent::valeur::liste;
 use moodix_agent::{avis, film, references, remarques, sorties};
+use moodix_core::file::Case;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Echec, Fournisseur, Morceau, Reponse};
 use moodix_outils::Boite;
@@ -297,7 +298,7 @@ pub struct Entree<'a> {
     /// Les lectures comptées pour ce tour (`readsOf(turnId)`), augmentées ici.
     pub lectures: &'a mut i64,
     /// La case qu'il tient (`moodix_core::file`).
-    pub case: u16,
+    pub case: Case,
     pub annulation: Annulation,
     /// Les outils d'agent, quand la capacité Agent est allumée : donnés au modèle avec ceux de la création.
     pub agent: Option<&'a Boite>,
@@ -760,7 +761,7 @@ struct Lecture<'a> {
     page: &'a [Value],
     vue: &'a VueDuModele,
     lectures: &'a mut i64,
-    case: u16,
+    case: Case,
 }
 
 /// L'appel tel que la conversation le garde (`nativeFields`).

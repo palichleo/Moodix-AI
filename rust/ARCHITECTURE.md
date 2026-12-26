@@ -319,6 +319,21 @@ attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `P
 - La case va jusqu'au moteur de cet ordinateur (`id_slot`, à deux places et plus) : ce qu'une conversation a déjà lu y est (mesuré
   avec b13689). Rouvert, ses places sont vides : la file l'oublie (`File::vider`), sauf celle de la conversation rendue après une
   création, où l'utilisateur a parlé en dernier (`File::derniere_conversation`, `llama/reprise.rs`).
+- **La réserve commune se compte avant chaque départ (26/12, `llama/reserve`).** Les places se partagent une réserve de jetons.
+  Pleine, llama.cpp jette une conversation au repos, ou met la demande la plus récente en pause et retient toutes les autres : ce qu'il
+  avait lu est relu (le 25/12, une conversation et trois sous-agents : 840 000 jetons relus pour 390 000 utiles). Une demande
+  part donc quand ce qu'elle lira et écrira tient (`Moteur::preparer_la_place`, qui rend un `Depart` à garder jusqu'à la fin).
+  - Sinon, la conversation au repos depuis le plus longtemps est rangée en mémoire vive, celle de l'utilisateur en dernier : une
+    demande d'un jeton à sa place, et le moteur garde ce qui y était (`--cache-ram`). Elle revient seule, à n'importe quelle place.
+  - La mémoire vive : ce qui en est libre à l'ouverture, moins 4 Gio ou un huitième, la moitié de toute au plus. Le moteur en a un peu
+    plus, de quoi échanger deux conversations. Ce qu'il y garde est mesuré, pas calculé : ses points de reprise pèsent autant que la conversation (Glimmer, 80 000 jetons : 2 080 Mio, dont 944).
+  - Elle manque : les agents travaillent moins à la fois. Un sous-agent qui commence attend, avant de prendre une case, qu'elle tienne une
+    conversation de plus (`Modeles::accueillir`). N'est effacé que ce que personne ne reprendra : un sous-agent qui a rendu son travail
+    (`Modeles::congedier`), une conversation délaissée depuis une heure. Deux exceptions : l'utilisateur n'attend pas, un agent au repos
+    s'en va pour lui ; et si rien n'avance depuis dix secondes, la plus ancienne au repos s'en va.
+  - Les agents laissent à l'utilisateur de quoi dire son prochain message. Le fond ne range que ce qui dort depuis deux minutes ; une
+    petite question (un titre, un souvenir : 8 192 jetons au plus) range qui se repose, et n'efface personne.
+  - Une conversation rangée qui revient ne reçoit pas le début commun (`debut.rs`) : le moteur ne la reconnaîtrait plus.
 - Ce qui se prépare pour toutes les conversations (`Genre::Debut`, en fond) ne prend qu'une case qui n'a servi à personne, et la laisse
   telle (`Acces::Neuve`) ; qui y serait allé la prend aussitôt, avec ce que le modèle y a déjà lu.
 
@@ -1203,9 +1218,12 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix ; à un manque de mémoire, un cran plus bas, deux
   fois au plus (des couches choisies à la main sont suivies telles quelles). Ce qu'un moteur sait faire lui est demandé
   (`sonde.rs`), jamais déduit de sa version. La dictée et la voix comptent au contraire sur le refus de la carte.
+- La conversation est gardée en 8 bits, qu'il reste ou non de la place (26/12) : avec Glimmer INT4 et 80 000 jetons, autant de réponses
+  justes qu'en 16 bits, une lecture aussi rapide, l'écriture 5 % plus lente, et deux fois plus de conversations dans la même place.
+  « Entière », dans les réglages, remet les 16 bits ; jamais en 4 sans être choisi.
 - Le contexte réglé n'est jamais changé au lancement. Quand la place manque sur la carte, dans l'ordre (`moe/conversation.rs`) :
-  la conversation en 8 bits (jamais en 4), les experts en mémoire vive, le projecteur au processeur, la conversation en
-  mémoire vive (`--no-kv-offload`, et c'est dit), le processeur seul.
+  les experts en mémoire vive, le projecteur au processeur, la conversation en mémoire vive (`--no-kv-offload`, et c'est dit), le
+  processeur seul.
 - Un contexte réglé qui ralentit nettement le modèle est dit avec le plus grand qui lèverait ce frein (`propose.rs`). La
   page le propose d'un bouton sous « Le modèle se charge » ; seul ce clic change le réglage (`/api/llm/context`).
 - llama.cpp réserve ses poids sur les cartes, les lit, puis demande la conversation, ses tampons, le cache d'experts et le
@@ -1237,7 +1255,7 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   placé sur cette carte vide, et jamais de ce que Moodix y tient lui-même. La page garde l'avis une fois le modèle ouvert.
 - Une erreur de la carte pendant l'ouverture (« CUDA error ») vaut un seul nouvel essai, un cran plus bas ; puis l'erreur
   telle que le moteur la dit.
-- **Plusieurs réponses à la fois** (`llama/places.rs`, 24/12) : une à quatre places (`Moteur::places`), qui ne prennent que ce qui reste
+- **Plusieurs réponses à la fois** (`llama/places.rs`, 24/12) : une à onze places (`Moteur::places`), qui ne prennent que ce qui reste
   sur les cartes. Le modèle entier est placé de nouveau avec une réserve de plus (par place, un huitième du contexte choisi, au moins
   8 192 jetons ; rien à partir de 196 608, qu'une conversation n'emplit pas d'ordinaire) ; si autre chose que le partage des couches entre
   les cartes en change, ou si la dictée ou la voix installées y perdaient la leur (`llama/invites.rs`), une de moins est essayée. `contexte()` reste

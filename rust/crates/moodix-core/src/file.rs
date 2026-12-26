@@ -10,6 +10,7 @@
 //! rang d'un travail lui donne droit à certaines ; parmi celles qui sont libres, il prend celle qu'il avait si personne n'y est
 //! passé, sinon une qui n'a servi à personne, sinon celle qui a servi il y a le plus longtemps (ARCHITECTURE.md § 5).
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -409,6 +410,8 @@ impl File {
             demande.lieux.push((Lieu::Application, Acces::Partage));
         }
         let annulation = Annulation::new();
+        let qui = demande.qui.as_deref().map(empreinte);
+        let rang = demande.rang;
         let (envoi, reception) = oneshot::channel();
         let id = {
             let mut etat = self.verrou();
@@ -440,12 +443,12 @@ impl File {
             active: true,
         };
         // Un réveil perdu (la file lâchée) vaut une fermeture.
-        let case = reception.await.unwrap_or(Err(Refus::Fermee))?;
+        let numero = reception.await.unwrap_or(Err(Refus::Fermee))?;
         garde.active = false;
         Ok(Place {
             file: self.clone(),
             id,
-            case,
+            case: Case { numero, qui, rang },
             annulation,
         })
     }
@@ -554,17 +557,41 @@ impl Drop for Garde {
     }
 }
 
+/// La case d'un travail, et pour qui il s'y fait : ce que le modèle de cet ordinateur doit savoir pour ne rien relire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Case {
+    /// 0 pour qui tient son lieu autrement.
+    pub numero: u16,
+    /// L'empreinte de qui demande (`Demande::de`), la même tant que Moodix est ouvert ; rien : personne à reconnaître.
+    pub qui: Option<u64>,
+    pub rang: Rang,
+}
+
+/// Ce qui reconnaît `qui`, tant que Moodix est ouvert.
+pub fn empreinte(qui: &str) -> u64 {
+    let mut empreinte = DefaultHasher::new();
+    qui.hash(&mut empreinte);
+    empreinte.finish()
+}
+
+/// Une case se compare aussi par son seul numéro.
+impl PartialEq<u16> for Case {
+    fn eq(&self, numero: &u16) -> bool {
+        self.numero == *numero
+    }
+}
+
 /// Une place tenue : rendue quand elle est lâchée.
 pub struct Place {
     file: Arc<File>,
     id: u64,
-    case: u16,
+    case: Case,
     annulation: Annulation,
 }
 
 impl Place {
-    /// La case tenue ; 0 pour qui tient son lieu autrement.
-    pub fn case(&self) -> u16 {
+    /// La case tenue.
+    pub fn case(&self) -> Case {
         self.case
     }
 
@@ -763,7 +790,7 @@ mod essais {
             let mut tenues = Vec::new();
             for case in 1..n {
                 tenues.push(libre(&file, au_rang(n, rang)).await.unwrap());
-                assert_eq!(tenues.last().map(Place::case), Some(case));
+                assert_eq!(tenues.last().map(|tenue| tenue.case().numero), Some(case));
             }
             libre(&file, au_rang(n, rang)).await.unwrap_err();
             let un_de_plus = attendre(&file, au_rang(n, rang));
@@ -814,7 +841,7 @@ mod essais {
 
     /// La case où passe une réponse de `qui`, seule du début à la fin.
     async fn passe(file: &Arc<File>, n: u16, rang: Rang, qui: &str) -> u16 {
-        libre(file, au_rang(n, rang).de(qui)).await.unwrap().case()
+        libre(file, au_rang(n, rang).de(qui)).await.unwrap().case().numero
     }
 
     /// Ce qu'un modèle a lu pour quelqu'un est dans sa case. Il la retrouve après d'autres conversations, tant que les neuves ont

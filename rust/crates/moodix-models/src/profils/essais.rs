@@ -371,26 +371,29 @@ fn dense_compte(carte: f64) -> Lancement {
     demande
 }
 
-/// Sa conversation passe en 8 bits quand il tient ainsi entier sur la carte, ou qu'une couche de plus y tient ; jamais
-/// contre le choix de l'utilisateur.
+/// Sa conversation est en 8 bits, même quand la carte la tiendrait en 16 ; jamais contre le choix de l'utilisateur.
 #[test]
-fn un_modele_dense_garde_sa_conversation_en_8_bits_quand_la_carte_y_gagne() {
+fn un_modele_dense_garde_sa_conversation_en_8_bits() {
     let huit = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"];
-    let grande = placer(None, &[], &dense_compte(16.0));
-    assert!(grande.entier && grande.args.is_empty() && grande.dit.is_empty());
-    let juste = placer(None, &[], &dense_compte(11.0));
-    assert!(juste.entier && juste.ajuste);
-    assert_eq!(juste.args, huit);
-    assert_eq!(juste.dit, "contexte en 8 bits");
+    for carte in [16.0, 11.0] {
+        let place = placer(None, &[], &dense_compte(carte));
+        assert!(place.entier && place.ajuste, "{carte}");
+        assert_eq!(
+            (&place.args[..], &place.dit[..]),
+            (&huit.map(String::from)[..], "contexte en 8 bits")
+        );
+    }
     let petite = placer(None, &[], &dense_compte(8.0));
     assert!(!petite.entier && petite.ajuste);
     assert_eq!(petite.args, huit);
-    let voulu = Lancement {
-        conversation: Some(TypeContexte::F16),
-        ..dense_compte(11.0)
-    };
-    let voulu = placer(None, &[], &voulu);
-    assert!(!voulu.entier && voulu.args.is_empty());
+    for (carte, entier) in [(16.0, true), (11.0, false)] {
+        let voulu = Lancement {
+            conversation: Some(TypeContexte::F16),
+            ..dense_compte(carte)
+        };
+        let voulu = placer(None, &[], &voulu);
+        assert!(voulu.entier == entier && voulu.args.is_empty(), "{carte}");
+    }
     // Son moteur ne dit rien : comme avant, et rien n'est sûr.
     let muet = Lancement {
         mesures: Mesures::default(),

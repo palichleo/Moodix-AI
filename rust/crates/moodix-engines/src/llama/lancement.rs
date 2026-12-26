@@ -19,6 +19,7 @@ use super::devineur::Devineur;
 use super::lecture::Facon;
 use super::places::{self, EnCours};
 use super::reprise::Reprise;
+use super::reserve::Vive;
 use super::veille::Veille;
 use super::{Contexte, Entrees, Lance, Moteur, Pose, arguments, cle_placee, devine, joindre, occupee};
 use crate::etat::EtatModele;
@@ -275,6 +276,10 @@ impl Moteur {
         }
         let (entier_a_la_main, entier_si_dit) =
             entier_sur_sa_carte(contexte, couches, carte, prise, a_verifier, ajustable);
+        let poids = self.poids(contexte, &placement);
+        let vive = Vive::new(ram, poids.de(u64::from(lancement.contexte)));
+        let reserve = (places > 1).then(|| places::total(lancement.contexte, places));
+        self.reserve.ouvrir(reserve, poids, vive);
         let mut args = arguments(&Entrees {
             modele: &contexte.modele,
             port,
@@ -288,6 +293,7 @@ impl Moteur {
             projecteur: &lancement.projecteur,
             remplacement: &contexte.remplacement,
             placement: &placement,
+            vive: vive.en_mio(),
         });
         args.extend(devineur.iter().flat_map(|devineur| devineur.args.iter().cloned()));
         if let Some(dossier) = self
@@ -432,6 +438,7 @@ impl Moteur {
                 }
             }
         });
+        self.reserve.suivre(enfant.pid());
         // Sans le chargement allégé, le fichier est lu à travers la mémoire vive et cette lecture ne se compte pas : rien
         // ne dirait que le modèle a déjà pris la suite. Lu directement du disque, il se compte comme par le cache.
         let lecture_vue = args.iter().any(|arg| arg == "--load-mode");

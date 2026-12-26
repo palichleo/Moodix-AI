@@ -38,8 +38,8 @@ fn personne() -> Logis {
     Logis::default()
 }
 
-/// Un modèle ordinaire de 10 Gio dont la conversation prend 2 Gio en 16 bits et 1 en 8, à tant de places : 256 Mio pour
-/// chacune de plus (128 en 8 bits), et 64 qui ne dépendent pas de sa longueur.
+/// Un modèle ordinaire de 10 Gio dont la conversation prend 2 Gio en 8 bits et 4 en 16, à tant de places : 256 Mio pour
+/// chacune de plus (512 en 16 bits), et 64 qui ne dépendent pas de sa longueur.
 fn placer(cartes: &[Memoire], places: u16) -> Placement {
     let de_plus = f64::from(places - 1);
     let compte = |jetons: f64| Mesure {
@@ -49,8 +49,8 @@ fn placer(cartes: &[Memoire], places: u16) -> Placement {
     };
     let jetons = f64::from(total(JETONS, places));
     let mut mesures = Mesures::default();
-    mesures.poser(TypeContexte::F16, Some(compte(jetons * 2.0 * GIO)));
-    mesures.poser(TypeContexte::Q8_0, Some(compte(jetons * GIO)));
+    mesures.poser(TypeContexte::F16, Some(compte(jetons * 4.0 * GIO)));
+    mesures.poser(TypeContexte::Q8_0, Some(compte(jetons * 2.0 * GIO)));
     let seule = cartes[0];
     let plusieurs = cartes.len() > 1;
     let demande = Lancement {
@@ -77,7 +77,7 @@ fn placer(cartes: &[Memoire], places: u16) -> Placement {
     profils::placer(None, if plusieurs { cartes } else { &[] }, &demande)
 }
 
-/// Une carte dont il reste tant de Mio une fois posés le modèle, sa conversation en 16 bits, ses tampons, la marge et le
+/// Une carte dont il reste tant de Mio une fois posés le modèle, sa conversation, ses tampons, la marge et le
 /// moteur.
 fn carte(reste: f64) -> Memoire {
     let totale = 24.0 * GIO;
@@ -87,7 +87,7 @@ fn carte(reste: f64) -> Memoire {
     }
 }
 
-/// Une place de plus prend ici 320 Mio. Aucune n'enlève rien au modèle : ni son entier, ni ses 16 bits.
+/// Une place de plus prend ici 320 Mio. Aucune n'enlève rien au modèle.
 #[test]
 fn les_places_ne_prennent_que_ce_qui_reste() {
     for (reste, attendues) in [
@@ -97,7 +97,8 @@ fn les_places_ne_prennent_que_ce_qui_reste() {
         (639.0, 2),
         (641.0, 3),
         (961.0, 4),
-        (9000.0, 4),
+        (3199.0, 10),
+        (9000.0, 11),
     ] {
         let une = placer(&[carte(reste)], 1);
         let (places, placement) = choisir(une.clone(), &personne(), |places| placer(&[carte(reste)], places));
@@ -107,12 +108,9 @@ fn les_places_ne_prennent_que_ce_qui_reste() {
             assert_eq!(placement, une, "{reste}");
         }
     }
-    // Déjà en 8 bits, faute de place : elles prennent 192 Mio, et y restent.
-    let en_huit = placer(&[carte(-500.0)], 1);
-    assert!(en_huit.entier && en_huit.args.contains(&"q8_0".to_string()));
-    assert_eq!(
-        choisir(en_huit, &personne(), |places| placer(&[carte(-500.0)], places)).0,
-        3
+    assert!(
+        !placer(&[carte(-1.0)], 1).entier,
+        "un Mio de moins, et il ne tient plus"
     );
 }
 
@@ -170,7 +168,10 @@ fn seul_le_partage_entre_les_cartes_peut_bouger() {
     };
     let une = de("--cache-type-k q8_0 --tensor-split 28,14 --load-mode none", None);
     for (autre, attendues) in [
-        (de("--cache-type-k q8_0 --tensor-split 27,15 --load-mode none", None), 4),
+        (
+            de("--cache-type-k q8_0 --tensor-split 27,15 --load-mode none", None),
+            11,
+        ),
         (de("--cache-type-k q4_0 --tensor-split 28,14 --load-mode none", None), 1),
         (
             de(

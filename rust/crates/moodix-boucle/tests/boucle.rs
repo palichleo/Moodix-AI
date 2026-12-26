@@ -1177,7 +1177,7 @@ impl Creations for FaussesCreations {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
-        case: u16,
+        case: moodix_core::file::Case,
     ) -> BoxFuture<'_, Result<Value, String>> {
         SANS.ecrire_la_scene(arguments, messages, conversation, case)
     }

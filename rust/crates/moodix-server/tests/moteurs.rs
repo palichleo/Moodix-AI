@@ -1051,8 +1051,8 @@ async fn chat_a_places(lieu: &Lieu, lance: &Lance, plusieurs: bool, plus: Value)
             "-fit,  --fit [on|off]    whether to adjust\n--slot-save-path PATH    path to save slot kv cache{}",
             if plusieurs { sait } else { "" }
         ),
-        "mesure": { "f16": ["CUDA0 3000 2000 300"], "q8_0": ["CUDA0 3000 1062 300"] },
-        "mesurePlaces": { "f16": ["CUDA0 3000 3500 300"], "q8_0": ["CUDA0 3000 1859 300"] },
+        "mesure": { "f16": ["CUDA0 3000 3765 300"], "q8_0": ["CUDA0 3000 2000 300"] },
+        "mesurePlaces": { "f16": ["CUDA0 3000 6588 300"], "q8_0": ["CUDA0 3000 3500 300"] },
     });
     for (cle, valeur) in plus.as_object().unwrap() {
         reglage[cle] = valeur.clone();
@@ -1108,7 +1108,7 @@ async fn la_question_de_la_memoire_garde_sa_place() {
     let lance = lieu.lancer().await;
     let plus = json!({ "gabarit": { "pense": true }, "jetons": 5000 });
     let dossier = chat_a_places(&lieu, &lance, true, plus).await;
-    assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+    assert_eq!(ouvrir_avec(&lance, 8000.0).await, 4);
     let demandes = || -> (Vec<Value>, Vec<Value>) {
         let journal = std::fs::read_to_string(dossier.join("demandes.jsonl")).unwrap_or_default();
         let lignes = journal
@@ -1153,7 +1153,7 @@ async fn chaque_conversation_retrouve_sa_place() {
     let plus = json!({ "gabarit": { "pense": true }, "jetons": 5000 });
     let dossier = chat_a_places(&lieu, &lance, true, plus).await;
     sans_la_memoire(&lance).await;
-    assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+    assert_eq!(ouvrir_avec(&lance, 8000.0).await, 4);
     let lignes = |nom: &str| -> Vec<Value> {
         let journal = std::fs::read_to_string(dossier.join(nom)).unwrap_or_default();
         journal
@@ -1182,8 +1182,10 @@ async fn chaque_conversation_retrouve_sa_place() {
     let config = moodix_server_config(&lance).await;
     lance.etat.moteurs.reprendre_la_carte(true, &config).await.unwrap();
     attendre(&lance, "ready").await;
+    // Une question de fond (un titre) laissée à une place en part quand quelqu'un y vient : elle n'est pas de la reprise.
     let gardee = lignes("slots.jsonl")
         .iter()
+        .filter(|note| note["action"] != "erase")
         .map(|note| json!([note["action"], note["place"], note["fait"]]))
         .collect::<Vec<_>>();
     assert_eq!(gardee, [json!(["save", 2, true]), json!(["restore", 2, true])]);
@@ -1205,7 +1207,7 @@ async fn le_debut_se_lit_au_repos_et_sert_aux_suivantes() {
     let plus = json!({ "gabarit": { "pense": true }, "decoupe": true, "jetons": 5000 });
     let dossier = chat_a_places(&lieu, &lance, true, plus).await;
     sans_la_memoire(&lance).await;
-    assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+    assert_eq!(ouvrir_avec(&lance, 8000.0).await, 4);
     let notes = || -> Vec<Value> {
         let journal = std::fs::read_to_string(dossier.join("slots.jsonl")).unwrap_or_default();
         let notes = journal
@@ -1254,7 +1256,7 @@ async fn le_moteur_tombe_pendant_une_lecture_a_plusieurs() {
         let lieu = Lieu::new("chute");
         let lance = lieu.lancer().await;
         let dossier = chat_a_places(&lieu, &lance, true, json!({})).await;
-        assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+        assert_eq!(ouvrir_avec(&lance, 8000.0).await, 4);
         let fichiers = lieu.racine.join("notes");
         std::fs::create_dir_all(&fichiers).unwrap();
         for rang in 0..5 {
@@ -1310,7 +1312,7 @@ async fn une_conversation_et_une_lecture_a_cote_d_une_reponse() {
         let lance = lieu.lancer().await;
         let gabarit = json!({ "gabarit": { "pense": true } });
         let dossier = chat_a_places(&lieu, &lance, places > 1, gabarit).await;
-        assert_eq!(ouvrir_avec(&lance, 9000.0).await, places);
+        assert_eq!(ouvrir_avec(&lance, 8000.0).await, places);
         let dire = async |conversation: &str, mots: &str| {
             let message = json!({ "conversationId": conversation, "thinking": false, "message": { "role": "user", "content": mots } });
             let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
@@ -1965,7 +1967,7 @@ async fn la_dictee_et_la_voix_gardent_leur_place_a_cote_du_chat() {
         places
     };
     // Rien d'installé : tout ce qui reste.
-    assert_eq!((places(9000.0).await, places(9500.0).await), (4, 4));
+    assert_eq!((places(8000.0).await, places(9500.0).await), (4, 7));
     // La dictée : ses fichiers, un gibioctet, et la marge d'une carte de 12 Go.
     dictee_et_build_de_carte(&lieu, json!({}));
     assert_eq!((places(9000.0).await, places(7750.0).await), (3, 4));

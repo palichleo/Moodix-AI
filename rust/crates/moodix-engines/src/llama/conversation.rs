@@ -2,6 +2,7 @@
 //! d'avance ; et ce que son gabarit écoute de la réflexion.
 
 use moodix_core::Annulation;
+use moodix_core::file::{Case, empreinte};
 use moodix_models::effort::Effort;
 use moodix_models::moe::TypeContexte;
 use moodix_models::placement::Placement;
@@ -10,8 +11,16 @@ use sha2::{Digest, Sha256};
 
 use super::porte::Porte;
 use super::reprise::{self, Ouvert};
+use super::reserve::{Depart, Poids, REPONSE, Voulue};
 use super::{Contexte, Lancement, Moteur, Pour, Raison};
 use crate::etat::EtatModele;
+
+/// Avec quoi ce lancement garde ses conversations.
+fn genre(placement: &Placement) -> TypeContexte {
+    let sien = |genre: &TypeContexte| placement.args.iter().any(|arg| arg == genre.nom());
+    let genres = [TypeContexte::Q8_0, TypeContexte::Q4_0];
+    genres.into_iter().find(sien).unwrap_or(TypeContexte::F16)
+}
 
 impl Moteur {
     /// Laisse la carte à une création. Ce que le modèle a lu à la place `garder` est gardé pour son retour quand il y gagne
@@ -43,12 +52,58 @@ impl Moteur {
         }
     }
 
-    /// À appeler avant d'envoyer `corps` à cette place : vide, elle reçoit le début que le modèle a déjà lu (debut.rs).
-    pub async fn preparer_la_place(&self, place: u16, corps: &Value, pour: Pour, arret: &Annulation) {
-        if let (Some(debuts), Some(porte)) = (&self.debuts, self.porte()) {
-            let lecture = self.lecture();
-            debuts.preparer(&porte, place, corps, pour, lecture, arret).await;
+    /// À appeler avant d'envoyer `corps` à cette place : elle y attend que la réserve commune ait de quoi la tenir (reserve),
+    /// et, vide, reçoit le début que le modèle a déjà lu (debut.rs). Ce qui est rendu se garde jusqu'à la fin de la réponse.
+    pub async fn preparer_la_place(&self, case: Case, corps: &Value, pour: Pour, arret: &Annulation) -> Option<Depart> {
+        let porte = self.porte()?;
+        let depart = self.partir(&porte, case, corps, arret).await;
+        if let Some(debuts) = &self.debuts {
+            if depart.as_ref().is_some_and(|depart| depart.revient) {
+                debuts.revient(case.numero, corps);
+            } else {
+                let lecture = self.lecture();
+                debuts.preparer(&porte, case.numero, corps, pour, lecture, arret).await;
+            }
         }
+        depart
+    }
+
+    /// Avant de prendre une case pour un sous-agent : il y attend que la mémoire tienne une conversation de plus, s'il n'a encore
+    /// rien lu.
+    pub async fn accueillir(&self, conversation: &str, arret: &Annulation) {
+        if let Some(porte) = self.porte().filter(|_| self.reserve.compte()) {
+            self.reserve.accueillir(&porte, empreinte(conversation), arret).await;
+        }
+    }
+
+    /// Le sous-agent de cette conversation a rendu son travail : elle laisse sa place aux autres.
+    pub fn congedier(&self, conversation: &str) {
+        self.reserve.congedier(empreinte(conversation));
+    }
+
+    async fn partir(&self, porte: &Porte, case: Case, corps: &Value, arret: &Annulation) -> Option<Depart> {
+        if !self.reserve.compte() {
+            return None;
+        }
+        let (client, adresse) = (self.client().ok()?, self.adresse()?);
+        // Pas compté, un jeton fait deux octets au moins, presque toujours.
+        let lue = match crate::contexte::compter(client, &adresse, corps).await {
+            Ok(compte) => compte.used,
+            Err(_) => corps.to_string().len() as u64 / 2,
+        };
+        let ecrite = corps.get("max_tokens").and_then(Value::as_u64).unwrap_or(REPONSE);
+        let voulue = Voulue {
+            place: case.numero,
+            qui: case.qui,
+            rang: case.rang,
+            jetons: lue + ecrite.min(REPONSE),
+        };
+        let vider = |place| {
+            if let Some(debuts) = &self.debuts {
+                debuts.vider(place);
+            }
+        };
+        self.reserve.partir(porte, voulue, vider, arret).await
     }
 
     /// À appeler dès qu'il répond : un début manque peut-être.
@@ -105,10 +160,7 @@ impl Moteur {
         self.reprise.as_ref().filter(|_| contexte.garde)?;
         let lancement = &contexte.lancement;
         let jetons = f64::from(lancement.contexte);
-        let genre = [TypeContexte::Q8_0, TypeContexte::Q4_0]
-            .into_iter()
-            .find(|genre| placement.args.iter().any(|arg| arg == genre.nom()))
-            .unwrap_or(TypeContexte::F16);
+        let genre = genre(placement);
         let mesure = contexte.comptes.a(1).de(genre);
         let mesure = mesure.or_else(|| moodix_models::moe::estimer(contexte.compte.as_ref()?, jetons, genre))?;
         // Le même fichier au même endroit : un modèle ou un moteur remplacé ne reprend rien.
@@ -136,6 +188,17 @@ impl Moteur {
             modele: hex::encode(&modele[..8]),
             par_jeton: mesure.contexte / jetons,
         })
+    }
+
+    /// Ce que pèse une conversation de ce lancement, rangée en mémoire vive.
+    pub(super) fn poids(&self, contexte: &Contexte, placement: &Placement) -> Poids {
+        let genre = genre(placement);
+        let fixe = contexte.comptes.par_place(genre);
+        let toute = contexte.comptes.a(1).de(genre).map_or(0.0, |mesure| mesure.contexte);
+        Poids {
+            par_jeton: (toute - fixe).max(0.0) / f64::from(contexte.lancement.contexte),
+            fixe,
+        }
     }
 
     async fn garder_la_conversation(&self, place: u16) -> bool {

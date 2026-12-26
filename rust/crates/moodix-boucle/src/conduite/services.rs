@@ -45,6 +45,12 @@ pub trait Modeles: Send + Sync {
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>>;
     /// Les lieux qu'une réponse tient dans la file de travail, quel que soit son rang.
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)>;
+    /// Avant de prendre une case pour ce sous-agent : le modèle de cet ordinateur attend d'avoir la mémoire d'une conversation de plus.
+    fn accueillir<'a>(&'a self, _conversation: &'a str, _annulation: &'a Annulation) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+    /// Le sous-agent de cette conversation a rendu son travail : le modèle de cet ordinateur n'a plus à la garder.
+    fn congedier(&self, _conversation: &str) {}
     /// Les outils d'agent d'un tour dans le projet `projet`, quand la capacité Agent est allumée : sur son
     /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (le défaut de ce trait, pour les essais).
     /// `conversation` : celle du tour, pour ce qu'elle a déjà lu de ses dossiers de travail (`moodix_outils::dossiers`).

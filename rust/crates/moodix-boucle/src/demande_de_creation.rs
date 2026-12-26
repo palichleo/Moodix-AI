@@ -13,6 +13,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_agent::passages::video;
 use moodix_agent::textes::consignes;
 use moodix_agent::{film, images, prompt_mince, question, references};
+use moodix_core::file::Case;
 use moodix_core::{Code, Probleme};
 use moodix_store::references::Article;
 
@@ -36,7 +37,7 @@ pub struct Lecture<'a> {
     /// Les lectures déjà comptées pour ce tour (`readsOf`).
     pub lectures: &'a mut i64,
     /// La case du modèle que la réponse tient.
-    pub case: u16,
+    pub case: Case,
 }
 
 fn texte_de(demande: &Value, cle: &str) -> String {

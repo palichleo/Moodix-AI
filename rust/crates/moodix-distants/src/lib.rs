@@ -29,6 +29,7 @@ pub mod retour;
 mod essais;
 
 use futures_util::future::BoxFuture;
+use moodix_core::file::Case;
 use moodix_core::{Annulation, Code, Probleme};
 use serde::Serialize;
 use serde_json::Value;
@@ -106,7 +107,7 @@ pub struct Demande {
     /// Quelques mots demandés à côté de la conversation (son nom) : une réponse courte, la réflexion la plus faible.
     pub breve: bool,
     /// La case qu'elle tient dans la file de travail : le modèle de cet ordinateur y a déjà lu le début de ce demandeur.
-    pub case: u16,
+    pub case: Case,
     /// L'arrêt de l'utilisateur : la demande est coupée aussitôt.
     pub annulation: Annulation,
 }

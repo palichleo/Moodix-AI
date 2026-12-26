@@ -410,12 +410,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
 
 fn sur_une_carte(parties: &Parties, materiel: &Materiel, carte: Memoire) -> Option<Plan> {
     let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
-    conversation::choisir(
-        parties,
-        materiel,
-        |gardee| poser(parties, materiel, budget, gardee),
-        |plan| plan.hors,
-    )
+    conversation::choisir(materiel, |gardee| poser(parties, materiel, budget, gardee))
 }
 
 /// Le placement que personne ne peut compter : laissé à llama.cpp ; après un manque de mémoire, sans les experts sur les
@@ -455,19 +450,12 @@ fn a_l_aveugle(parties: &Parties, materiel: &Materiel, dit: &str) -> Placement {
 fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
     let contexte = f64::from(materiel.contexte);
     let libre = vive(materiel, false);
-    let hote = |genre| {
-        parties.experts.iter().sum::<f64>()
-            + parties.base
-            + parties.jetons
-            + materiel.projecteur
-            + octets_contexte(parties, contexte, genre)
-    };
-    let genre = materiel.conversation.unwrap_or(if hote(TypeContexte::F16) <= libre {
-        TypeContexte::F16
-    } else {
-        TypeContexte::Q8_0
-    });
-    let hote = hote(genre);
+    let genre = materiel.conversation.unwrap_or(TypeContexte::Q8_0);
+    let hote = parties.experts.iter().sum::<f64>()
+        + parties.base
+        + parties.jetons
+        + materiel.projecteur
+        + octets_contexte(parties, contexte, genre);
     let seul = "Ce modèle sera lent sur cet ordinateur : il tourne sur le processeur seul";
     let mut args = lecture_a_la_demande(parties);
     args.extend(garde(genre));

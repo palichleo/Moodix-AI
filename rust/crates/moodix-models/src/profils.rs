@@ -323,11 +323,12 @@ fn prises_dense(mesure: Mesure, cartes: &[Memoire], lancement: &Lancement) -> Ve
     prises
 }
 
-/// Avec quoi garder la conversation d'un modèle dense : en 16 bits, ou en 8 quand c'est ainsi qu'il tient entier sur ses
-/// cartes, ou qu'au moins une couche de plus y tient ; le choix de l'utilisateur d'abord. Vrai : il y tient entier.
+/// Avec quoi garder la conversation d'un modèle dense : en 8 bits, sauf choix de l'utilisateur. Vrai : il tient entier sur ses
+/// cartes. Mesuré le 26/12 avec Glimmer INT4 et 80 000 jetons : autant de réponses justes qu'en 16 bits, une lecture aussi
+/// rapide, l'écriture 5 % plus lente, et deux fois plus de conversations dans la même place.
 /// Sans les comptes de son moteur : en 16 bits, et rien n'est sûr.
 fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (TypeContexte, bool) {
-    let tient = |genre: TypeContexte| -> Option<(bool, f64)> {
+    let tient = |genre: TypeContexte| -> Option<bool> {
         let mesure = lancement.mesures.de(genre)?;
         let corps = mesure.poids + mesure.contexte;
         // Ses couches et la sortie.
@@ -353,23 +354,14 @@ fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (Typ
                 .sum::<f64>()
                 .min(toutes),
         };
-        Some((couches >= toutes, couches.floor()))
+        Some(couches >= toutes)
     };
     if let Some(voulu) = lancement.conversation {
-        return (
-            voulu,
-            lancement.essai == 0 && tient(voulu).is_some_and(|(entier, _)| entier),
-        );
+        return (voulu, lancement.essai == 0 && tient(voulu) == Some(true));
     }
-    let (Some(seize), Some(huit)) = (tient(TypeContexte::F16), tient(TypeContexte::Q8_0)) else {
-        return (TypeContexte::F16, false);
-    };
-    match lancement.essai {
-        0 if seize.0 => (TypeContexte::F16, true),
-        0 if huit.0 || huit.1 > seize.1 => (TypeContexte::Q8_0, huit.0),
-        0 => (TypeContexte::F16, false),
-        // Après un manque de mémoire, un nouvel essai ne prend jamais plus que le précédent.
-        _ => (TypeContexte::Q8_0, false),
+    match tient(TypeContexte::Q8_0) {
+        Some(entier) => (TypeContexte::Q8_0, lancement.essai == 0 && entier),
+        None => (TypeContexte::F16, false),
     }
 }
 

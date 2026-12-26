@@ -20,13 +20,15 @@ use serde_json::json;
 use super::invites::Logis;
 use super::sonde::Aide;
 
-/// Une pour la conversation, trois pour les autres : au-delà, plus rien ne va plus vite (mesuré).
-pub const AU_PLUS: u16 = 4;
+/// Dix agents et la conversation : le but fixé pour Moodix, pas une limite du moteur. En dessous, c'est la place libre sur les
+/// cartes qui décide. L'ensemble va encore plus vite à ce nombre (26/12) : onze réponses de Qwen 4 à 331 jetons par seconde, quatre
+/// à 218 ; dix de Glimmer à 433, quatre à 322 ; seule, une réponse garde sa vitesse. Au-delà, personne n'a mesuré.
+pub const AU_PLUS: u16 = 11;
 
 /// Un contexte à partir duquel la conversation laisse aux autres bien assez de place : rien ne s'y ajoute.
 const GRAND: u32 = 196_608;
 /// La part que chaque place de plus ajoute à un plus petit : un huitième, au moins tant de jetons. Une réponse qui en demande
-/// plus se sert de ce que les autres laissent ; la réserve pleine, le moteur en met une en pause.
+/// plus se sert de ce que les autres laissent ; ce qui ne tient plus est rangé en mémoire vive (reserve).
 const PART_MIN: u32 = 8_192;
 
 /// Le contexte donné au moteur pour `places` réponses, dont chacune peut prendre `contexte` jetons.

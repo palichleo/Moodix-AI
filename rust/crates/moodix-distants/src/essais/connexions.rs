@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use moodix_core::Annulation;
 use moodix_core::coffre::{Coffre, CoffreEnMemoire, NomDeCle};
+use moodix_core::file::Case;
 use moodix_store::Base;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Value, json};
@@ -740,7 +741,7 @@ async fn un_refus_passager_ne_laisse_plus_la_force_de_cote_jusqu_a_la_fermeture(
             .repondre(Demande {
                 corps: corps.clone(),
                 breve: false,
-                case: 0,
+                case: Case::default(),
                 annulation: Annulation::new(),
             })
             .await;
@@ -785,7 +786,7 @@ async fn un_refus_passager_ne_laisse_plus_la_force_de_cote_jusqu_a_la_fermeture(
         .repondre(Demande {
             corps: json!({ "messages": [], "stream": false, "temperature": 0.2 }),
             breve: true,
-            case: 0,
+            case: Case::default(),
             annulation: Annulation::new(),
         })
         .await;

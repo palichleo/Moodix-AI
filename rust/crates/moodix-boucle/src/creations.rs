@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::film::{AEcrire, Ecrit};
+use moodix_core::file::Case;
 use moodix_core::{Code, Probleme};
 
 /// Ce qu'une demande au créateur sait en plus de son appel (`runtime.request`).
@@ -117,7 +118,7 @@ pub trait Creations: Send + Sync {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
-        case: u16,
+        case: Case,
     ) -> BoxFuture<'_, Result<Value, String>>;
     /// Les résultats de créations de cette conversation arrivés pendant qu'une réponse s'y fait, `(appel, contenu)`, le
     /// plus récent en dernier : écrits à la fin de cette réponse, mais lus par le modèle dès maintenant.
@@ -234,7 +235,7 @@ impl Creations for SansCreations {
         _arguments: Value,
         _messages: Vec<Value>,
         _conversation: String,
-        _case: u16,
+        _case: Case,
     ) -> BoxFuture<'_, Result<Value, String>> {
         async { Err("raison inconnue".to_string()) }.boxed()
     }

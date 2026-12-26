@@ -72,6 +72,9 @@ impl Conduite {
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
     pub(super) async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
         self.ranger_les_dossiers();
+        if self.vivant.parent().is_some() {
+            self.services.modeles.congedier(&self.vivant.conversation);
+        }
         fin.arrete = etat == EtatTour::Interrompu && self.vivant.arret_demande.load(Ordering::SeqCst);
         if self.vivant.cachee() {
             return self.finir_cachee(etat, &fin).await;

@@ -395,6 +395,18 @@ impl Debuts {
         }
     }
 
+    /// La conversation de cette demande revient de la mémoire vive à cette place : un début y prendrait la sienne.
+    pub(super) fn revient(&self, place: u16, corps: &Value) {
+        verrou(&self.etat)
+            .places
+            .insert(place, Contenu::Demande(empreinte(corps)));
+    }
+
+    /// Cette place vient d'être vidée : qui y commence reçoit son début.
+    pub(super) fn vider(&self, place: u16) {
+        verrou(&self.etat).places.remove(&place);
+    }
+
     /// Cette demande, sans ses messages, dira à la prochaine ouverture ce qu'il faut lire d'avance.
     async fn retenir(&self, debut: &Debut, corps: &Value) {
         if std::mem::replace(&mut verrou(&self.etat).retenu, debut.nom.clone()) == debut.nom {

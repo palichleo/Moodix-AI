@@ -10,10 +10,11 @@ use futures_util::future::BoxFuture;
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 
+use moodix_core::file::Case;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::reseau::{LecteurSse, Lu, donnees};
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, Morceau, Precision, Reponse};
-use moodix_engines::llama::{Adresse, Moteur, Pour};
+use moodix_engines::llama::{Adresse, Depart, Moteur, Pour};
 use moodix_models::reglages::Temperature;
 
 /// Ce qu'un refus du moteur dit de son détail, au plus (`.slice(0, 3000)`).
@@ -50,8 +51,12 @@ impl Fournisseur for ModeleLocal {
             // Où sa conversation est déjà lue. Une place que le modèle n'a plus (rouvert avec moins) ne se dit pas : il
             // l'attendrait sans fin.
             let places = self.moteur.places();
-            let case = if places > 1 { demande.case } else { 0 };
-            if case < places {
+            let case = match places {
+                1 => Case { numero: 0, ..demande.case },
+                _ => demande.case,
+            };
+            let mut depart = None;
+            if case.numero < places {
                 // Les consignes de Moodix ne sont que dans ses conversations.
                 let consignes = corps.pointer("/messages/0/content").and_then(Value::as_str);
                 let siennes = &moodix_agent::textes::consignes().ligne_locale;
@@ -60,9 +65,12 @@ impl Fournisseur for ModeleLocal {
                     historique: self.historique,
                 };
                 let arret = &demande.annulation;
-                self.moteur.preparer_la_place(case, &corps, pour, arret).await;
+                depart = self.moteur.preparer_la_place(case, &corps, pour, arret).await;
+                if arret.est_annulee() {
+                    return Err(Echec::Arrete);
+                }
                 if places > 1 {
-                    corps["id_slot"] = json!(case);
+                    corps["id_slot"] = json!(case.numero);
                 }
             }
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
@@ -112,6 +120,7 @@ impl Fournisseur for ModeleLocal {
             Ok(Reponse::Flux(lire_flux(
                 LecteurSse::new(reponse, Some(TRAME_MAX)),
                 demande.annulation,
+                depart,
             )))
         }
         .boxed()
@@ -182,10 +191,10 @@ fn vrai_js(valeur: &Value) -> bool {
     }
 }
 
-/// Le flux de llama-server, trame par trame, coupé net par l'arrêt.
-fn lire_flux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
-    let suite = futures_util::stream::unfold(Some((lecteur, annulation)), |etat| async move {
-        let (mut lecteur, annulation) = etat?;
+/// Le flux de llama-server, trame par trame, coupé net par l'arrêt. `depart` : sa part de la réserve, tenue jusqu'à sa fin.
+fn lire_flux(lecteur: LecteurSse, annulation: Annulation, depart: Option<Depart>) -> Flux {
+    let suite = futures_util::stream::unfold(Some((lecteur, annulation, depart)), |etat| async move {
+        let (mut lecteur, annulation, depart) = etat?;
         loop {
             let lu = tokio::select! {
                 lu = lecteur.suivant() => lu,
@@ -213,7 +222,7 @@ fn lire_flux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
             match lire_trame(&bloc) {
                 Ok(Trame::Rien) => continue,
                 Ok(Trame::Fin) => return None,
-                Ok(Trame::Morceau(morceau)) => return Some((Ok(morceau), Some((lecteur, annulation)))),
+                Ok(Trame::Morceau(morceau)) => return Some((Ok(morceau), Some((lecteur, annulation, depart)))),
                 Err(echec) => return Some((Err(echec), None)),
             }
         }

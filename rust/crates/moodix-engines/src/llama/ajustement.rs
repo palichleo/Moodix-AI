@@ -151,7 +151,7 @@ impl Moteur {
 /// Ce que son moteur a compté du modèle sur une seule carte, avec le genre de conversation réglé.
 pub(super) fn compte_sur_une_carte(contexte: &Contexte) -> Option<Mesure> {
     let genre = contexte.lancement.options.kv_cache.genre();
-    contexte.comptes.a(1).de(genre.unwrap_or(TypeContexte::F16))
+    contexte.comptes.a(1).de(genre.unwrap_or(TypeContexte::Q8_0))
 }
 
 /// Le modèle tient-il entier sur sa carte ? D'après ce que son moteur a compté ; sinon, la ligne de son journal le dira

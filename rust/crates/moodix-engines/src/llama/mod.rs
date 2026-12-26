@@ -40,6 +40,7 @@ mod places;
 mod porte;
 mod preparation;
 mod reprise;
+mod reserve;
 pub mod retenues;
 pub mod sonde;
 mod suffisance;
@@ -67,6 +68,7 @@ pub use arret::Raison;
 pub use consultation::{Adresse, Pose};
 pub use debut::Pour;
 pub use options::{Cartes, Completer, Lancement, LireDisque, Options};
+pub use reserve::Depart;
 
 use carnet::Carnet;
 use comptes::Comptes;
@@ -77,6 +79,7 @@ use environnement::Variables;
 use invites::Invites;
 use lecture::Facon;
 use reprise::{Ouvert, Reprise};
+use reserve::Reserve;
 
 use crate::etat::EtatModele;
 
@@ -155,6 +158,8 @@ pub struct Moteur {
     reprise: Option<Reprise>,
     /// Ce que toutes ses conversations lisent d'abord.
     debuts: Option<Arc<Debuts>>,
+    /// Ce que ses places se partagent, compté avant chaque départ.
+    reserve: Arc<Reserve>,
     client: Result<reqwest::Client, String>,
 }
 
@@ -237,6 +242,7 @@ impl Moteur {
         let reprise = options.reprise.clone().map(|dossier| Reprise::new(dossier, disque()));
         let debuts = options.reprise.clone();
         let debuts = debuts.map(|dossier| Arc::new(Debuts::new(dossier, disque())));
+        let reserve = Reserve::new(options.lire_memoire.clone(), options.lire_prise.clone());
         Arc::new(Moteur {
             options,
             interieur: Mutex::new(Interieur {
@@ -275,6 +281,7 @@ impl Moteur {
             invites: OnceLock::new(),
             reprise,
             debuts,
+            reserve,
             client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
         })
     }

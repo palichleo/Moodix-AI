@@ -132,12 +132,7 @@ fn sur(parties: &Parties, materiel: &Materiel, cartes: &[Memoire], devine: usize
         };
         return Some((valeur, super::dire(&plan, parties, materiel)));
     }
-    let trouve = conversation::choisir(
-        parties,
-        materiel,
-        |gardee| essayer(parties, materiel, cartes, devine, gardee),
-        |trouve| trouve.hors,
-    )?;
+    let trouve = conversation::choisir(materiel, |gardee| essayer(parties, materiel, cartes, devine, gardee))?;
     let valeur = Valeur {
         conversation_en_vive: trouve.conversation.en_vive,
         manque: trouve.manque,

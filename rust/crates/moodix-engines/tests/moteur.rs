@@ -31,7 +31,7 @@ use moodix_engines::reglages::ConfigLlm;
 use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
-use moodix_models::reglages::Mtp;
+use moodix_models::reglages::{Conversation, Mtp};
 use serde_json::{Value, json};
 
 /// Un essai : une fonction qui rend son futur.
@@ -327,6 +327,7 @@ impl Lieu {
             lire_disque: disque(self.disque),
             // Ce que le faux lit ne se voit pas : aucune ouverture n'est arrêtée avant sa fin.
             lire_lus: Arc::new(|_| None),
+            lire_prise: Arc::new(|_| None),
             avertir: None,
             lire_tenue: None,
             builds: None,
@@ -1845,7 +1846,9 @@ async fn le_debut_commun_n_est_lu_qu_une_fois() {
     };
     let arret = moodix_core::Annulation::new();
     let actions = || -> Vec<String> { gardees(&lieu).0.into_iter().map(|(action, _)| action).collect() };
-    moteur.preparer_la_place(0, &corps, pour, &arret).await;
+    moteur
+        .preparer_la_place(moodix_core::file::Case::default(), &corps, pour, &arret)
+        .await;
     assert!(actions().is_empty(), "rien n'est encore gardé");
     moteur.arreter().await;
     moteur.demarrer(lancement.clone()).await.unwrap();
@@ -1875,7 +1878,9 @@ async fn le_debut_commun_n_est_lu_qu_une_fois() {
         assert_eq!(actions().len(), 2 + tour, "{:?}", actions());
         assert_eq!(actions().last().unwrap(), "restore");
     }
-    moteur.preparer_la_place(0, &corps, pour, &arret).await;
+    moteur
+        .preparer_la_place(moodix_core::file::Case::default(), &corps, pour, &arret)
+        .await;
     assert_eq!(actions().len(), 4, "il l'a déjà");
     moteur.ceder(Some(0)).await;
     moteur.demarrer(lancement).await.unwrap();
@@ -3251,8 +3256,8 @@ async fn une_boucle_de_couches_jusqu_au_processeur() {
     plus_rien(&lieu);
 }
 
-/// La mémoire d'un modèle, comptée par son moteur : il est dit entier sans la ligne « offloaded », sa conversation passe
-/// en 8 bits quand il tient ainsi, et rien n'est recompté au lancement suivant.
+/// La mémoire d'un modèle, comptée par son moteur : il est dit entier sans la ligne « offloaded », sa conversation est
+/// en 8 bits sauf si l'utilisateur la veut entière, et rien n'est recompté au lancement suivant.
 async fn dense_entier_d_apres_le_compte_de_son_moteur() {
     let mesure = json!({ "f16": ["CUDA0 7000 3500 300", "Host 900 0 40"], "q8_0": ["CUDA0 7000 1860 300"] });
     let lieu = Lieu::new("dense-compte", json!({ "mesure": mesure })).avec_fit_params();
@@ -3275,9 +3280,17 @@ async fn dense_entier_d_apres_le_compte_de_son_moteur() {
         })
     };
     let lancement = lieu.lancement_dense();
-    for (mio, huit, entier) in [(12282.0, true, true), (16384.0, false, true), (8192.0, true, false)] {
+    let mut en_seize = lancement.clone();
+    en_seize.options.kv_cache = Conversation::F16;
+    for (mio, voulu, huit, entier) in [
+        (12282.0, &lancement, true, true),
+        (16384.0, &lancement, true, true),
+        (8192.0, &lancement, true, false),
+        (16384.0, &en_seize, false, true),
+        (12282.0, &en_seize, false, false),
+    ] {
         let moteur = sur(mio);
-        let (lance, _) = lancer_et_lire(&lieu, &moteur, lancement.clone()).await;
+        let (lance, _) = lancer_et_lire(&lieu, &moteur, voulu.clone()).await;
         assert_eq!(arguments_de(&lance).contains("--cache-type-k q8_0"), huit, "{mio}");
         assert_eq!(moteur.pose().unwrap().entier, entier, "{mio}");
         assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "on");
