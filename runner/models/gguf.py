@@ -133,7 +133,7 @@ def refusal(kinds):
     return (
         'Ce fichier GGUF est quantifié en '
         + ', '.join(kinds)
-        + ', qu'Axolithe ne lit pas. Formats lus : '
+        + ', qu’Axolithe ne lit pas. Formats lus : '
         + ', '.join(BLOCKS)
         + '.'
     )

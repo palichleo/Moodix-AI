@@ -138,7 +138,7 @@ def preflight(job, config):
 
     if not Path(job['components']['tokenizer']).is_dir():
         raise ValueError(
-            'Le moteur d'Axolithe a besoin du tokenizer de Qwen2.5 (dossier qwen25_tokenizer) : '
+            'Le moteur d’Axolithe a besoin du tokenizer de Qwen2.5 (dossier qwen25_tokenizer) : '
             'choisissez-le dans le workflow.'
         )
     if not qwen_image.fusable():
